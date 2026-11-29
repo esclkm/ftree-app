@@ -197,6 +197,44 @@ def info(name: str, path: Path | None = None, file_tags: list | None = None) -> 
     return out if out["caption"] or out["rows"] else None
 
 
+YEAR = re.compile(r"(?<!\d)(1[6-9]\d\d|20[0-3]\d)(?!\d)(-е)?")
+WHEN = ("где и когда", "когда", "год", "дата")          # колонки описи и метки, где записан год снимка
+# скобка о том, кто и когда рассказал («со слов папы, 28.11.2026», «ответ в Телеграме») — это не год снимка
+TOLD = re.compile(r"\([^()]*(?:слов|ответ|папа,|мама,|Павел|присыл|Телеграм|А\d\d)[^()]*\)|\*[^*]*\*")
+ABOUT = re.compile(r"(?:около|≈|ок\.)\s*(1[6-9]\d\d|20[0-3]\d)(?!\d)", re.I)
+SAME_AS = re.compile(r"как на (?:снимке )?(\d+)")
+
+
+def _year_in(text: str) -> int | None:
+    """Первый год в тексте; «1960-е» — середина десятилетия (1965)."""
+    m = YEAR.search(TOLD.sub(" ", text or ""))
+    return (int(m[1]) + 5 if m[2] else int(m[1])) if m else None
+
+
+def year(name: str, inf: dict | None = None, _depth: int = 0) -> int | None:
+    """Год снимка — чтобы ставить фото человека по времени. Откуда: колонка описи «Где и когда» / «Год», дата в
+    выгрузке дерева или в самом файле; затем год в имени файла («…_1985-08-02_…»); затем подпись. «Как на 34» —
+    год снимка 34 той же присылки. Нет нигде — None (такие снимки идут в конец)."""
+    inf = inf if inf is not None else info(name)
+    rows_ = (inf or {}).get("rows", [])
+    for h, v in rows_:
+        if h.strip().lower().startswith(WHEN) and (y := _year_in(v)):
+            return y
+    stem = re.sub(r"_присылка-\d{4}-\d{2}-\d{2}.*$", "", Path(name).stem)
+    stem = re.sub(r"^I\d+_\d+_", "", stem)            # номер человека из выгрузки MyHeritage — не год
+    if (y := _year_in(stem.replace("_", " "))):
+        return y
+    if _depth == 0 and (m := PRESYLKA.search(Path(name).stem)):
+        for h, v in rows_:
+            if (s := SAME_AS.search(v)):
+                kind = f"-{m[2]}" if m[2] else ""
+                return year(f"x_присылка-{m[1]}{kind}-{int(s[1])}.jpg", _depth=1)
+    for h, v in rows_:                                 # «около 1968» в любой колонке («Кто»…) — оценка по возрасту детей
+        if (m := ABOUT.search(TOLD.sub(" ", v))):
+            return int(m[1])
+    return _year_in((inf or {}).get("caption", ""))
+
+
 def main(argv: list[str]) -> None:
     import avatar
     where = avatar.media_paths()

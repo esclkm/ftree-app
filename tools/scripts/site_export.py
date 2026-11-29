@@ -445,6 +445,7 @@ gal_places|Места|Miejsca|Lugares|Places
 gal_events|События|Wydarzenia|Eventos|Events
 gal_tabs_intro|Места, где жила семья, её дома и события её времени — каждое своей страницей.|Miejsca, w których żyła rodzina, jej domy i wydarzenia jej czasów — każde na osobnej stronie.|Los lugares donde vivió la familia, sus casas y los acontecimientos de su época, cada uno en su propia página.|The places where the family lived, its homes and the events of its time — each on its own page.
 gal_themes|Время и события|Czasy i wydarzenia|Épocas y acontecimientos|Times and events
+place_family_photos|Семейные снимки — по годам|Zdjęcia rodzinne — według lat|Fotos familiares — por años|Family photos — by year
 gal_place_photos|Фото места разных лет|Zdjęcia miejsca z różnych lat|Fotos del lugar en distintas épocas|Photos of the place over the years
 gal_life_photos|Фото мест из жизни|Zdjęcia miejsc z życia|Fotos de los lugares de su vida|Photos of the places in their life
 gal_all|Все фото|Wszystkie zdjęcia|Todas las fotos|All photos
@@ -1729,8 +1730,22 @@ class SiteExtras(export.Extras):
         return {"file": N(ref.split("#")[0]), "ru": shown, "lifeline": rows3(rows), "memory": rows3(mem),
                 "recollections": rec, "questions": qs, "tr": tr}
 
-    def media(self, pid):
-        urls = [u for u in (photo(m) for m in as_list(by_id[pid]["f"].get("media"))) if u]
+    def media(self, pid, by_year=True):
+        """Фото человека. by_year — по году снимка, от ранних к поздним, чтобы возраст на снимках не прыгал
+        (photo_info.year: опись «Где и когда», имя файла, «около …»); без года — в конце, в порядке карточки."""
+        return self._photos(as_list(by_id[pid]["f"].get("media")), by_year)
+
+    def place_media(self, place_id):
+        """Семейные снимки из media карточки места (двор, дом, улица) — так же по году, от ранних к поздним."""
+        return self._photos(as_list(places[self.place_stem[place_id]]["f"].get("media")))
+
+    def _photos(self, items, by_year=True):
+        ms = [m for m in items if photo(m)]
+        if by_year:
+            import photo_info
+            ys = {m: photo_info.year(link_target(m)) for m in ms}
+            ms.sort(key=lambda m: (ys[m] is None, ys[m] or 0))
+        urls = [photo(m) for m in ms]
         return [("/" + u, "/" + N(u) in self.private) for u in dict.fromkeys(urls)]
 
     def avatar(self, pid):
@@ -1740,7 +1755,7 @@ class SiteExtras(export.Extras):
         if (u := photo(f.get("avatar") or "")):
             origin = photo(f.get("avatar_from") or "")
             return ("/" + u, "/" + N(u) in self.private or bool(origin and "/" + N(origin) in self.private))
-        return (self.media(pid) or [None])[0]
+        return (self.media(pid, by_year=False) or [None])[0]   # без поля avatar — первое фото карточки, как раньше
 
     def media_url(self, name):
         u = photo(name) or file_url(name)  # снимок — уменьшенной копией, PDF и прочее — файлом
@@ -1756,7 +1771,7 @@ class SiteExtras(export.Extras):
         if not hasattr(self, "_info"):  # опись, выгрузка дерева, метки jpg — для снимков из карточек людей (photo_info.py)
             import photo_info
             names = {}
-            for x in by_id.values():
+            for x in [*by_id.values(), *places.values()]:  # снимки из карточек людей и мест
                 for m in as_list(x["f"].get("media")):
                     if (u := photo(m)):
                         n = N(link_target(m))

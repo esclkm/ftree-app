@@ -797,6 +797,9 @@ export interface PlaceFile {
     main?: boolean;
   }[];
   states_from?: Id;
+  /**
+   * Семейные снимки из media карточки места — по году съёмки, от ранних к поздним.
+   */
   media?: Media[];
   /**
    * Кто здесь родился, жил, умер.

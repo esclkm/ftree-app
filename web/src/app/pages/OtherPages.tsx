@@ -14,6 +14,7 @@ import {PlacePhotos} from '../PlacePhotos'
 import {PlaceAbout, PlaceLinks, PlaceText} from '../PlaceParts'
 import {HouseChips, HouseResidents} from '../Houses'
 import {PersonLink} from './PersonPage'
+import {MediaGallery} from './PersonParts'
 import {Pin} from '../notes/Pin'
 import {NoteScope} from '../notes/scope'
 
@@ -47,6 +48,7 @@ export function PlacePage() {
         <li key={i}><span className="date">{dateIn(s.date, lang)}</span> — {s.main ? <b>{nameIn(s.state, lang)}</b> : nameIn(s.state, lang)}
           <Pin kind="state" where={from ? t('nw_states_from', from.names.ru) : t('nw_states')} text={`${s.date.ru} — ${s.state.ru}`} /></li>)}</ul>
     </section>}
+    {pl.media && <MediaGallery media={pl.media} ix={ix} title={t('place_family_photos')} />}
     <PlacePhotos placeId={pl.id} />
     <PlaceText pl={pl} />
     <PlaceLinks pl={pl} ix={ix} />

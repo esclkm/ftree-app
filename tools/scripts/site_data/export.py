@@ -174,6 +174,10 @@ class Extras:
         """→ [(адрес от корня сайта, закрыт паролем?)] — фото из media карточки, первое — портрет"""
         return []
 
+    def place_media(self, place_id):
+        """→ [(адрес, закрыт паролем?)] — семейные снимки из media карточки места, по году"""
+        return []
+
     def avatar(self, pid):
         """→ (адрес, закрыт?) лица в кружке у имени или None; по умолчанию — первое фото"""
         return (self.media(pid) or [None])[0]
@@ -413,6 +417,7 @@ class Export:
             "tr": {lang: _drop_empty({"md": self.text(m) if (m := place_text_md(tb)) else None, "ai": ai or None,
                                       "stale": stale or None}) for lang, (tb, ai, stale) in self.extras.place_tr(pl.id).items()} or None,
             "house": self.house(pl),
+            "media": [self.media_item(u, private) for u, private in self.extras.place_media(pl.id)] or None,
             "residents": [_drop_empty({"person": r.person, "date": date_json(r.date), "what": r.what})
                           for r in self.tree.residents.get(pl.id, [])],
         }, keep=("real", "people"))

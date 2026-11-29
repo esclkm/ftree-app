@@ -106,11 +106,20 @@ export function Recollections({bio}: {bio: Bio}) {
 }
 
 export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
-  const t = useT(), lb = useLightbox(), lang = useLang()
+  const t = useT()
   const shown = (p.media ?? []).filter(m => !m.private)
   // одно фото — уже в шапке; но если в шапке лицо, вырезанное из общего снимка, сам снимок показываем здесь
   const inHeader = !p.avatar || p.avatar.private || p.avatar.url === shown[0]?.url
   if (!shown.length || (shown.length < 2 && inHeader)) return null
+  return <MediaGallery media={shown} ix={ix} title={t('photos')} />
+}
+
+/** Сетка снимков из media карточки (человека или места) с окном просмотра: подпись, кто где, всё о снимке.
+ *  Порядок — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year). */
+export function MediaGallery({media, ix, title}: {media: Media[]; ix: Lookup; title: string}) {
+  const t = useT(), lb = useLightbox(), lang = useLang()
+  const shown = media.filter(m => !m.private)
+  if (!shown.length) return null
   // кто где на общем фото: рамки с именами (на сайте только те, кто есть в списке людей)
   const shots = shown.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
     info: m.details?.length || m.origin ? <PhotoAbout m={m} /> : undefined, faces: (m.faces ?? []).flatMap(f => {
@@ -118,7 +127,7 @@ export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
     return x ? [{name: `${nameIn(x.names, lang)}${x.life ? ` ${x.life}` : ''}`, box: f.region, body: f.body}] : []
   })}))
   return <section className="card">
-    <h2><Icon name="pics" />{t('photos')}</h2>
+    <h2><Icon name="pics" />{title}</h2>
     <div className="gallery">{shown.map((m, i) =>
       <a key={m.url} href={m.url} className="pin-host" onClick={e => { e.preventDefault(); lb(shots, i) }}><img loading="lazy" src={m.url} alt="" />
         <PhotoPin photo={{url: m.url, family: true}} where={t('nw_media')} /></a>)}</div>

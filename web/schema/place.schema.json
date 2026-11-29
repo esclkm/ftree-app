@@ -272,6 +272,13 @@
       },
       "additionalProperties": false
     },
+    "media": {
+      "description": "Семейные снимки из media карточки места — по году съёмки, от ранних к поздним.",
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/Media"
+      }
+    },
     "house": {
       "description": "Только у дома (type: house): что за жильё, когда построен и когда его не стало, первый и последний год, когда в нём жили наши.",
       "type": "object",
