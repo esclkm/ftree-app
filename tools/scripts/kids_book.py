@@ -11,8 +11,8 @@
                       всё после «## По каким правилам» / «## Откуда факты» в книгу не идёт.
                       «### Страница 1» / «### Страница 2» внутри разворота — две страницы «полстраницы»: картинка
                       4:3 на всю ширину и короткий текст; на левой картинка сверху, на правой снизу; картинки —
-                      sNNa и sNNb. «## Карта. …» — разворот с картинкой map (её рисует kids_map.py); без абзацев —
-                      одна страница: текст нарисован в самой карте.
+                      sNNa и sNNb. «## Карта. …» — одна страница: абзацы сверху, под ними карта map целиком (её рисует
+                      kids_map.py); без абзацев — только карта, текст нарисован в самой карте.
                       Другой язык — свой файл (--text): «## Cover / Spread N / Last page» (английский),
                       «## Portada / Desplegable N / Última página» (испанский), «## Okładka / Rozkładówka N / Ostatnia strona» (польский); картинки те же.
   pages/book/<id>.png|jpg|jpeg — картинки: cover, s01…sNN, last (для другого языка сначала ищется <id>_<язык>, напр. map_pl). Нет картинки — на её месте рамка с описанием,
@@ -124,18 +124,20 @@ class Book:
             return im.crop((x0 + 4, y0 + 4, x1 - 4, y1 - 4))
         return im
 
-    def picture(self, pid, desc, size):
+    def picture(self, pid, desc, size, fit=False):
+        """fit=True — картинка всегда целиком, без обрезки краёв (карта под текстом)."""
         K = self.K
         names = [f"{pid}_{self.lang}", pid] if self.lang != "ru" else [pid]  # map_pl.png — своя карта для языка
         for p in [self.dir / "pages" / "book" / f"{n}.{e}" for n in names for e in ("png", "jpg", "jpeg")]:
             if p.exists():
                 im = self.trim(Image.open(p).convert("RGB"))
-                if abs(im.width / im.height - size[0] / size[1]) < 0.12:  # та же форма — на всю страницу
+                if not fit and abs(im.width / im.height - size[0] / size[1]) < 0.12:  # та же форма — на всю страницу
                     r = max(size[0] / im.width, size[1] / im.height)
                     im = im.resize((round(im.width * r), round(im.height * r)), Image.LANCZOS)
                     x, y = (im.width - size[0]) // 2, (im.height - size[1]) // 2
                     return im.crop((x, y, x + size[0], y + size[1])), True
-                r = min((size[0] - 60 * K) / im.width, (size[1] - 60 * K) / im.height)  # другая форма — целиком
+                pad = 20 * K if fit else 60 * K
+                r = min((size[0] - pad) / im.width, (size[1] - pad) / im.height)  # другая форма — целиком
                 im = im.resize((round(im.width * r), round(im.height * r)), Image.LANCZOS)
                 page = Image.new("RGB", size, PAPER)
                 page.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
@@ -172,6 +174,23 @@ class Book:
             y += step if ln else gap
         d.text((W // 2, H - round(50 * K)), str(num), font=self.font(22), fill=INK, anchor="mm")
         return pg
+
+    def map_page(self, paras, desc):
+        """Карта с абзацами — одна страница: короткий текст сверху, под ним вся карта целиком."""
+        K, W, H, M = self.K, self.W, self.H, self.M
+        pg = Image.new("RGB", (W, H), PAPER)
+        d = ImageDraw.Draw(pg)
+        f = self.font(22)
+        step, gap = round(22 * 1.4 * K), round(10 * K)
+        y = round(M * 0.7)
+        for p in paras:
+            for ln in self.wrap(d, p, f, W - 2 * M):
+                d.text((M, y), ln, font=f, fill=INK)
+                y += step
+            y += gap
+        pic, ok = self.picture("map", desc, (W, H - y), fit=True)
+        pg.paste(pic, (0, y))
+        return pg, ok
 
     def half_page(self, pid, paras, desc, num, pic_top):
         """Страница «полстраницы»: картинка 4:3 на всю ширину (сверху или снизу) и короткий текст под/над ней."""
@@ -339,6 +358,9 @@ class Book:
             if pid == "adults":
                 info = self.info_pages(title, paras)
                 for i in range(0, len(info), 2):
+                    if i + 1 == len(info):  # нечётная последняя — одной страницей, без пустой половины
+                        pages.append(info[i])
+                        break
                     spread = Image.new("RGB", (self.W * 2, self.H), PAPER)
                     for j, pg in enumerate(info[i:i + 2]):
                         spread.paste(pg, (self.W * j, 0))
@@ -349,6 +371,11 @@ class Book:
                 pic, ok = self.picture(pid, desc, (self.W, self.H))
                 have += ok
                 pages.append(pic)
+                continue
+            if pid == "map":  # карта с абзацами — текст сверху, карта целиком под ним, одна страница
+                pg, ok = self.map_page(paras, desc)
+                have += ok
+                pages.append(pg)
                 continue
             spread = Image.new("RGB", (self.W * 2, self.H), PAPER)
             spread.paste(self.text_page(paras, 1 + 2 * (len(pages) - 1)), (0, 0))
