@@ -168,13 +168,13 @@ def choice(person: dict) -> tuple[dict | None, str]:
 def crop_face(src: Path, face: dict | None, box: tuple[int, int, int, int] | None, margin: float = 2.2) -> Image.Image:
     im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
     W, H = im.size
-    if face:  # голова с плечами: квадрат в margin раз шире лица (на общем фото — теснее, без соседей), лицо чуть выше середины
-        cx, cy, side = face["x"] + face["w"] / 2, face["y"] + face["h"] * 0.6, max(face["w"], face["h"]) * margin
-    elif box:
+    if box and not face:  # рамка лица руками или из «кто где» (photo_faces) — та же рамка лица, что у распознавания
         x0, y0, x1, y1 = box
-        cx, cy, side = (x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, y1 - y0) * margin / 2.2
-    else:
+        face = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
+    if not face:
         return im
+    # голова с плечами: квадрат в margin раз шире лица (на общем фото — теснее, без соседей), лицо чуть выше середины
+    cx, cy, side = face["x"] + face["w"] / 2, face["y"] + face["h"] * 0.6, max(face["w"], face["h"]) * margin
     side = min(side, W, H)
     x0 = min(max(cx - side / 2, 0), W - side)
     y0 = min(max(cy - side / 2, 0), H - side)
@@ -221,7 +221,7 @@ def set_avatar(card_name: str, file: str, face_no: int | None = None, box=None, 
     name = N(f"{card_name}_аватар.jpg").replace(" ", "-")
     if not dry:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        im = crop_face(src, face, box, margin=1.5 if group else 2.2)
+        im = crop_face(src, face, box, margin=1.9 if group else 2.2)
         im.thumbnail((600, 600))
         im.save(OUT_DIR / name, "JPEG", quality=90)
         write_fields(card, name, N(file))
