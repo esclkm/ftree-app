@@ -16,6 +16,7 @@ import {readGens, saveGens} from '../charts/Ancestors'
 import {ancestorSlots, fanCount, genOf, yearsOf} from '../charts/ancestry'
 import {FamilySpan} from '../charts/FamilySpan'
 import '../charts/charts.scss'
+import {Face} from '../Faces'
 import {dateIn, nameIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
 import {type IndexPerson, type Lookup, useIndex, useLinks} from '../useIndex'
@@ -184,7 +185,7 @@ function Pedigree({sel, ix, pick}: {sel: IndexPerson; ix: Lookup; pick: (p: Inde
   const gkids = kids.flatMap(k => k.children.flatMap(id => { const p = get(id); return p ? [p] : [] }))
   const Box = ({p, main}: {p?: IndexPerson; main?: boolean}) => p
     ? <button className={`ped-box ${p.sex === 'F' ? 'f' : 'm'}${main ? ' main' : ''}`} onClick={() => pick(p)}>
-      <b>{nameIn(p.names, lang)}</b><small>{p.life || '?'}</small></button>
+      <Face p={p} /><span className="tx"><b>{nameIn(p.names, lang)}</b><small>{p.life || '?'}</small></span></button>
     : <span className="ped-box empty">?</span>
   const row = (label: string, xs: ReactNode) => <div className="ped-row"><span className="ped-label">{label}</span><div className="ped-cells">{xs}</div></div>
   return <div className="ped">

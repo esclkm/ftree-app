@@ -14,6 +14,7 @@ import {Profiles} from '../Profiles'
 import {Avatar, Biography, Documents, LifePhotos, Lifeline, Photos, Questions, Recollections, Stays} from './PersonParts'
 import {cleanSlug, type Lookup, useIndex, useLinks} from '../useIndex'
 import {Pin} from '../notes/Pin'
+import {Face} from '../Faces'
 import {Homes} from '../Houses'
 import {NoteScope} from '../notes/scope'
 import {Ancestors} from '../charts/Ancestors'
@@ -50,15 +51,15 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
   const male = p.sex === 'M'
 
   const family: [string, ReactNode[]][] = [
-    ['father', father.map(id => <PersonLink key={id} id={id} ix={ix} />)],
-    ['mother', mother.map(id => <PersonLink key={id} id={id} ix={ix} />)],
+    ['father', father.map(id => <PersonLink key={id} id={id} ix={ix} face />)],
+    ['mother', mother.map(id => <PersonLink key={id} id={id} ix={ix} face />)],
     ['spouse', couples.map(c => {
       const other = c.person1 === p.id ? c.person2 : c.person1
-      return <span key={other}><PersonLink id={other} ix={ix} />
+      return <span key={other}><PersonLink id={other} ix={ix} face />
         {c.divorced && <span className="life"> · {t('divorced')}{c.divorced !== true ? ' ' + dateIn(c.divorced, lang) : ''}</span>}</span>
     })],
-    ['children', children.map(id => <PersonLink key={id} id={id} ix={ix} />)],
-    ['siblings', siblings.map(id => <PersonLink key={id} id={id} ix={ix} />)],
+    ['children', children.map(id => <PersonLink key={id} id={id} ix={ix} face />)],
+    ['siblings', siblings.map(id => <PersonLink key={id} id={id} ix={ix} face />)],
   ]
 
   const subject = {type: 'person' as const, id: p.id, name: nameIn(p.names.display, 'ru'), path: `/people/${p.slug}`, file: p.biography?.file}
@@ -186,15 +187,16 @@ function FactRow({f, ix}: {f: Fact; ix: Lookup}) {
 }
 
 /** Ссылка на человека; `short` — вместо имени инициалы («ЕБ», полное имя — подсказкой): там, где имён много в столбик;
+ *  `face` — с маленьким фото перед именем (таблица «Семья»);
  *  `color` — цвет человека (линии жизни: имя того же цвета, что его полоса) */
-export function PersonLink({id, ix, short, color}: {id: string; ix: Lookup; short?: boolean; color?: string}) {
+export function PersonLink({id, ix, short, color, face}: {id: string; ix: Lookup; short?: boolean; color?: string; face?: boolean}) {
   const href = useLinks()
   const lang = useLang(), x = ix.people.get(id)
   if (!x) return null
   const name = nameIn(x.names, lang)
   const style = color ? {color} : undefined
   if (short) return <span className="plink"><Link to={href.person(x.slug)} title={name} style={style} className="initials">{initials(name)}</Link></span>
-  return <span className="plink"><Link to={href.person(x.slug)} style={style}>{name}</Link>
+  return <span className="plink"><Link to={href.person(x.slug)} style={style}>{face && <Face p={x} />}{name}</Link>
     {x.life && <span className="life"> {x.life}</span>}</span>
 }
 

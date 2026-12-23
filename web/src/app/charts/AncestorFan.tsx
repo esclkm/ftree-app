@@ -11,7 +11,7 @@ import {Tip, useTip} from './Tip'
 
 const R0 = 46                                   // центр — полукруг самого человека
 const RING = [0, 78, 70, 62, 58, 54, 50, 46, 42] // ширина кольца по поколениям
-const PAD = 8
+const PAD = 2                                   // только на толщину линий: веер — от края до края карточки
 
 const pt = (r: number, a: number): [number, number] => [r * Math.cos(a), -r * Math.sin(a)]
 /** Кусок кольца между углами a0 > a1 (радианы, π — слева, 0 — справа) */

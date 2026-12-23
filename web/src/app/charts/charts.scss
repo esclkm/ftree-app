@@ -1,10 +1,9 @@
 @use '../../styles/mixins' as *;
 // Графики предков и семьи (charts/): веер, глубина линий, семья на шкале. Цвета — только переменными (тёмная тема).
 .anc-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.anc-tabs { display: flex; gap: 6px; button { cursor: pointer; } }
 
 .fan { position: relative; }
-.fan-svg { user-select: none; -webkit-user-select: none; display: block; width: 100%; max-width: 860px; height: auto; margin: 0 auto; overflow: visible; font-family: var(--f-display); }
+.fan-svg { user-select: none; -webkit-user-select: none; display: block; width: 100%; height: auto; overflow: visible; font-family: var(--f-display); }
 .fan-sum { text-align: center; margin: 6px 0 0; }
 
 .fan-cell {
@@ -128,12 +127,16 @@
 .ped-label { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
 .ped-cells { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .ped-pair { flex: 1; display: flex; gap: 8px; justify-content: center; }
-.ped-box { min-width: 110px; max-width: 200px; display: grid; gap: 2px; padding: 6px 10px; border-radius: 10px; font: inherit; font-size: 13px;
+.ped-box { min-width: 110px; max-width: 200px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 10px; font: inherit; font-size: 13px;
   border: 1px solid var(--outline); background: var(--surface-1); color: var(--on-surface); cursor: pointer; text-align: center;
-  small { color: var(--muted); } &:hover { background: var(--surface-2); }
+  .tx { display: grid; gap: 2px; min-width: 0; } small { color: var(--muted); } &:hover { background: var(--surface-2); }
   &.m { border-left: 4px solid var(--male); } &.f { border-left: 4px solid var(--female); }
   &.main { border: 2px solid var(--like); background: var(--like-bg); font-size: 15px; }
-  &.empty { cursor: default; border-style: dashed; color: var(--muted); background: transparent; } }
+  &.main .face { --face: 44px; font-size: 16px; }
+  &.empty { cursor: default; border-style: dashed; color: var(--muted); background: transparent; }
+  // телефон: фото слева от имени — строки остаются невысокими
+  @include phone { &:not(.empty) { flex-direction: row; gap: 8px; padding: 6px 8px; text-align: left; } &.main { max-width: 100%; } } }
+@include phone { .ped-cells > .ped-box:not(.main) { max-width: calc(50% - 4px); } }  // дети и внуки — по двое в ряд
 .explore { margin-bottom: 16px; }
 .ex-choose { margin-bottom: 16px; .psearch { max-width: 480px; } }
 
@@ -141,7 +144,7 @@
 main:has(.explore.wide) { max-width: none; }
 .ex-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .explore.wide { grid-template-columns: minmax(0, 1fr) 340px;
-  .fan-svg { max-width: none; max-height: calc(100vh - 170px); }
+  .fan-svg { max-height: calc(100vh - 170px); }
   @media (max-width: 1000px) { grid-template-columns: minmax(0, 1fr); } }
 .fan-cell:focus:not(:focus-visible), .depth-wedge:focus:not(:focus-visible), .fs-row:focus:not(:focus-visible) { outline: none; }
 
@@ -166,4 +169,12 @@ main:has(.explore.wide) { max-width: none; }
   .fam-card.has-span { > h2, > .kv { display: none; } .maybe { margin-top: 0; } }
   .fam-card.has-span:not(:has(.maybe)) { display: none; }
 }
+// таблица «Семья»: каждый — своей строкой с маленьким фото; перенос длинного имени — под имя, а не под фото
+.fam-card td.list {
+  > span { display: block; padding-left: 30px; }
+  > span + span { margin-top: 4px; &::before { content: none; } }
+  .life { white-space: nowrap; }
+  .face { --face: 22px; font-size: 9px; margin: 0 8px 0 -30px; vertical-align: middle; }
+}
+@include phone { .fam-card table.kv th { width: 24%; } }  // имени с годами — одна строка
 @include phone { .fs-person { display: none; } }
