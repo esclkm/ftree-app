@@ -34,7 +34,7 @@ describe('любой язык и запись', () => {
   })
   it('другая запись латиницей — по скелету', () => {
     expect(matchesName(hleb, queryWords('Hleb Karaško'))).toBe(true)
-    expect(matchesName(['Алёна Борисова'], queryWords('Barysava Alyona'))).toBe(true)
+    expect(matchesName(['Клёна Борисова'], queryWords('Barysava Klyona'))).toBe(true)
     expect(matchesName(['Прокоп Ракитин'], queryWords('Prakop'))).toBe(true)
     expect(matchesName(['Иван Харак'], queryWords('Charak'))).toBe(false)  // польское ch = х — пока не умеем
     expect(matchesName(['Иван Харак'], queryWords('Kharak Ivan'))).toBe(true)

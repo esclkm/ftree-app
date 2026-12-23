@@ -1,6 +1,6 @@
-"""Опись медиа и облако: фото, сканы, PDF и звук живут вне git, их копия — в хранилище, которое задал владелец дерева.
+"""Опись медиа и облако: фото, сканы, PDF, звук и видео живут вне git, их копия — в хранилище, которое задал владелец дерева.
 
-Что это. Картинки, PDF и звук больше не хранятся в git (там им тесно и опасно: GitHub, история). Вместо них в git —
+Что это. Картинки, PDF, звук и короткие видео не хранятся в git (там им тесно и опасно: GitHub, история). Вместо них в git —
 опись `media/manifest.jsonl`: по строке на файл — путь, контрольная сумма, размер, вид, куда и под каким именем ушёл
 в облако. Сам файл лежит на диске, как раньше. Хранилищ два, оба — в ftree.toml дерева (destinations.py); значений по
 умолчанию в коде нет: не задано — медиа никуда не уходит, `media.py push` говорит, что вписать.
@@ -9,6 +9,7 @@
   • закрытое `[storage.private]` — **звук и PDF** (записи разговоров, документы живых) и старое из истории git. Файл
     назван по контрольной сумме (`media/ab/ab12….pdf`): одинаковое не дублируется. `encrypted = true` — remote rclone
     вида crypt (имена и содержимое зашифрованы): в remote другого вида с этой пометкой отправка не пойдёт.
+    **Видео** (mp4, mov) — тоже сюда, как есть: на нём видны и слышны живые люди.
     Звук идёт сжатой копией (Opus 24 кбит/с, моно: 100 МБ → ~10 МБ); оригинал — только на Mac.
 Подробно — документ дерева проект/ХРАНЕНИЕ.md (опись медиа и облако; пароль шифрования).
 
@@ -66,7 +67,8 @@ import paths  # раскладка этажей (пути от корня оди
 _R = paths.rel
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".gif"}
 AUDIO_EXT = {".m4a", ".wav", ".mp3"}
-MEDIA_EXT = PHOTO_EXT | AUDIO_EXT | {".pdf", ".opus"}
+VIDEO_EXT = {".mp4", ".mov"}
+MEDIA_EXT = PHOTO_EXT | AUDIO_EXT | VIDEO_EXT | {".pdf", ".opus"}
 # Где искать медиа. Остальное (web/, web/site_assets/ — картинки кода; 4_outputs/ — собирается заново) — не медиа.
 SCAN_DIRS = tuple(map(_R, (paths.SOURCES, paths.TRANSCRIPTS, paths.RESEARCH)))
 _GASO_OLD = _R(paths.ARCHIVES_ONLINE / "gaso_smolensk")
@@ -91,7 +93,7 @@ OPEN, CRYPT = "open", "crypt"
 @dataclass
 class Ctx:
     root: Path
-    remote: str | None        # закрытое хранилище (звук, PDF, история); None — не задано, туда ничего не уходит
+    remote: str | None        # закрытое хранилище (звук, видео, PDF, история); None — не задано, туда ничего не уходит
     open_remote: str | None   # открытое хранилище (фото); None — не задано
     cache: Path
     encrypted: bool = False   # закрытое помечено encrypted = true: remote обязан быть вида crypt
@@ -256,7 +258,7 @@ def wanted_in_cloud(row: dict, refs: set[str]) -> bool:
 
 
 def store_of(rel: str, kind: str) -> str:
-    """Фото — в открытое хранилище (родня смотрит в приложении); звук, PDF и старое из истории — в шифрованное."""
+    """Фото — в открытое хранилище (родня смотрит в приложении); звук, видео, PDF и старое из истории — в шифрованное."""
     return OPEN if Path(rel).suffix.lower() in PHOTO_EXT and kind != "history" else CRYPT
 
 
@@ -354,7 +356,7 @@ def encryption_problem(ctx: Ctx) -> str | None:
     if kind == "crypt":
         return None
     return (f"[storage.private] encrypted = true, а {redact(ctx.remote)} — " + (f"rclone вида {kind}" if kind else "не remote rclone")
-            + ": звук и PDF ушли бы незашифрованными. Нужен remote вида crypt (rclone config) или encrypted = false")
+            + ": звук, видео и PDF ушли бы незашифрованными. Нужен remote вида crypt (rclone config) или encrypted = false")
 
 
 def remote_listing(ctx: Ctx) -> dict[tuple[str, str], int] | None:

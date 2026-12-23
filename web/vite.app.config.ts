@@ -9,7 +9,8 @@ import {defineConfig, type Plugin} from 'vite'
 const SITE = process.env.FTREE_SITE_EXPORT ?? join(__dirname, '..', '4_outputs', 'site_export')
 const SHARED = ['/data/', '/media/', '/files/']  // как на хостинге — от корня
 const TYPES: Record<string, string> = {'.json': 'application/json; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.m4a': 'audio/mp4'}
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.m4a': 'audio/mp4',
+  '.mp4': 'video/mp4'}
 
 /** Отдаёт из папки выгрузки то, что приложение читает от корня. Файла нет — 404 (на хостинге было бы 200 и главная). */
 function site(): Plugin {

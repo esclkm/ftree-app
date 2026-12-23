@@ -73,6 +73,25 @@ function loggedIn(request, env) {
   return false
 }
 
+// Видео — кусками (Range → 206): без этого Safari на iPhone не играет, а в других браузерах не мотается. Сам Cloudflare Pages
+// на Range отдаёт файл целиком с кодом 200, поэтому кусок вырезаем здесь, уже после проверки пароля. Файл — не больше 25 МБ.
+async function piece(request, res) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '')
+  if (res.status !== 200 || request.method !== 'GET' || !m || (!m[1] && !m[2])) return res
+  const body = await res.arrayBuffer(), size = body.byteLength
+  const from = m[1] ? +m[1] : Math.max(0, size - +m[2])
+  const to = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1
+  const headers = new Headers(res.headers)
+  headers.delete('Content-Length')
+  headers.set('Accept-Ranges', 'bytes')
+  if (from > to) {
+    headers.set('Content-Range', `bytes */${size}`)
+    return new Response(null, { status: 416, headers })
+  }
+  headers.set('Content-Range', `bytes ${from}-${to}/${size}`)
+  return new Response(body.slice(from, to + 1), { status: 206, headers })
+}
+
 export async function onRequest({ request, env, next }) {
   const path = new URL(request.url).pathname
   // «страница 2.html» — копии, которые оставляет iCloud; у настоящих файлов сайта пробелов в имени нет
@@ -103,7 +122,8 @@ export async function onRequest({ request, env, next }) {
       headers: { 'WWW-Authenticate': `Basic realm="${REALM}", charset="UTF-8"`, 'Content-Type': 'text/plain; charset=utf-8', ...HIDDEN },
     })
   }
-  const res = await next()
+  const file = await next()
+  const res = path.startsWith('/media/v/') ? await piece(request, file) : file
   const out = new Response(res.body, res)
   for (const [k, v] of Object.entries(HIDDEN)) out.headers.set(k, v)
   // страницу не держат общие кэши по дороге; сам браузер может

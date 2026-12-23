@@ -9,6 +9,7 @@ import {dateIn, nameIn, titleIn, trIn, useLang, useT} from '../i18n'
 import {Md} from '../Md'
 import {Status} from '../Layout'
 import {Kin} from './Legacy'
+import {Videos} from '../Videos'
 import {Avatar, Biography, Documents, LifePhotos, Lifeline, Photos, Questions, Recollections, Stays} from './PersonParts'
 import {cleanSlug, type Lookup, useIndex, useLinks} from '../useIndex'
 import {Pin} from '../notes/Pin'
@@ -111,6 +112,7 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
     {p.biography && <Recollections bio={p.biography} />}
     {p.biography && <Questions bio={p.biography} />}
     <Photos p={p} ix={ix} />
+    <Videos media={p.media} />
     <Documents p={p} />
     {p.facts.length > 0 && <details className="card fold" key={`facts-${p.id}`}>
       <summary><h2><Icon name="source" />{t('facts')} <span className="count">{p.facts.length}</span></h2></summary>

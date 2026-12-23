@@ -65,24 +65,7 @@
     "media": {
       "type": "array",
       "items": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          },
-          "kind": {
-            "const": "photo"
-          },
-          "private": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "url",
-          "kind",
-          "private"
-        ],
-        "additionalProperties": false
+        "$ref": "common.schema.json#/$defs/Media"
       }
     },
     "files": {

@@ -6,6 +6,7 @@ import type {Lang, PersonFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
 import {BioMd} from '../BioMd'
 import {useLightbox} from '../Lightbox'
+import {type Media, photosOf} from '../Videos'
 import {dateIn, nameIn, titleIn, useLang, useT} from '../i18n'
 import {Md} from '../Md'
 import {PersonMap} from '../PersonMap'
@@ -107,7 +108,7 @@ export function Recollections({bio}: {bio: Bio}) {
 
 export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
   const t = useT()
-  const shown = (p.media ?? []).filter(m => !m.private)
+  const shown = photosOf(p.media)
   // одно фото — уже в шапке; но если в шапке лицо, вырезанное из общего снимка, сам снимок показываем здесь
   const inHeader = !p.avatar || p.avatar.private || p.avatar.url === shown[0]?.url
   if (!shown.length || (shown.length < 2 && inHeader)) return null
@@ -118,7 +119,7 @@ export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
  *  Порядок — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year). */
 export function MediaGallery({media, ix, title}: {media: Media[]; ix: Lookup; title: string}) {
   const t = useT(), lb = useLightbox(), lang = useLang()
-  const shown = media.filter(m => !m.private)
+  const shown = photosOf(media)
   if (!shown.length) return null
   // кто где на общем фото: рамки с именами (на сайте только те, кто есть в списке людей)
   const shots = shown.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
@@ -133,8 +134,6 @@ export function MediaGallery({media, ix, title}: {media: Media[]; ix: Lookup; ti
         <PhotoPin photo={{url: m.url, family: true}} where={t('nw_media')} /></a>)}</div>
   </section>
 }
-
-type Media = NonNullable<PersonFile['media']>[number]
 
 /** Всё, что известно о снимке, кроме подписи (photo_info.py): колонки строки описи («Кто», «Где и когда»), подписи из выгрузки
  *  дерева и метки внутри jpg, откуда подпись. В окне просмотра — под снимком. */

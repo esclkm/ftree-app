@@ -62,6 +62,21 @@ img.inl { max-width: 100%; max-height: 420px; display: block; margin: .6em 0; bo
 .strip-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; font-weight: 500; }
 .strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; img { height: 96px; width: auto; border-radius: 10px; display: block; } }
 
+// короткие семейные видео: заставка с кнопкой, после нажатия — плеер (Videos.tsx)
+.videos { display: flex; flex-wrap: wrap; gap: 18px; }
+.video {
+  margin: 0; width: 360px; max-width: 100%;
+  .video-box { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 220px; padding: 0; border: 0;
+    border-radius: 12px; overflow: hidden; background: var(--surface-2); color: var(--on-surface); font: inherit; }
+  button.video-box { cursor: pointer; }
+  img, video { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
+  .video-play { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .6); color: #fff; .ic { width: 36px; height: 36px; } }
+  .video-note { padding: 16px; text-align: center; font-size: 14px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .video-wait { position: absolute; border-radius: 12px; background: rgba(0, 0, 0, .6); color: #fff; }
+  figcaption { margin-top: 8px; font-size: 14.5px; line-height: 1.4; }
+}
+
 // всплывающее фото
 .lb {
   position: fixed; inset: 0; z-index: 2000; background: rgba(14, 18, 15, .94); display: none; align-items: center; justify-content: center;

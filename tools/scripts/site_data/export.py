@@ -190,6 +190,10 @@ class Extras:
         """Кто где на снимке (photo_faces.py): [(cr_id, лицо, фигура — [x0, y0, x1, y1] в долях)] по адресу снимка"""
         return []
 
+    def video(self, url):
+        """Адрес на сайте — это видео? {"src": имя файла, "url", "poster": адрес заставки (без «/» впереди)} или None"""
+        return None
+
     def photo_info(self, url):
         """Что известно о снимке (photo_info.py) по адресу на сайте: {"caption", "rows": [(колонка, значение)],
         "origin"} — строки как в описи, со ссылками Obsidian; ничего нет — None"""
@@ -377,6 +381,9 @@ class Export:
 
     def media_item(self, url, private):
         """Снимок для сайта; на общем фото — кто где (рамки лиц), только люди, что есть на сайте."""
+        if v := self.extras.video(url):
+            return _drop_empty({"url": url, "kind": "video", "private": private, "thumb": "/" + v["poster"],
+                                "caption": self.video_caption(v["src"])}, keep=("private",))
         faces = [{"person": pid, "region": box, "body": body} for pid, box, body in self.extras.photo_faces(url)
                  if pid in self.tree.people]
         about = None if private else self.extras.photo_info(url)  # подпись, строка описи, метки файла
@@ -386,6 +393,12 @@ class Export:
                             "caption": {"ru": cap} if about and (cap := self.text(about["caption"]).strip()) else None,
                             "details": details or None, "origin": self.text.clean(about["origin"]) if about else None},
                            keep=("private",))
+
+    def video_caption(self, name):
+        """Подпись видео на языках — название карточки источника, в чьей media оно лежит; нет такой — без подписи."""
+        s = next((s for s in self.tree.sources.values() if name in {link_target(m) for m in as_list(s.fm.get("media"))}), None)
+        return s and {"ru": self.text.clean(s.title),
+                      **{k: self.text.clean(v) for k, v in self.extras.source_titles(s.stem, s.title).items()}}
 
     # ---------- место и источник ----------
 

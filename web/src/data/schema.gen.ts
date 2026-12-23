@@ -573,12 +573,15 @@ export interface BioText {
   questions?: string;
 }
 /**
- * Фото, скан, аудио или PDF. Закрытый (private) файл без входа не отдаётся — показываем заглушку, а не битую ссылку.
+ * Фото, видео, скан, аудио или PDF. Закрытый (private) файл без входа не отдаётся — показываем заглушку, а не битую ссылку.
  */
 export interface Media {
   url: string;
+  /**
+   * Уменьшенная копия; у видео — кадр-заставка (закрыт вместе с видео).
+   */
   thumb?: string;
-  kind: "photo" | "scan" | "audio" | "pdf";
+  kind: "photo" | "video" | "scan" | "audio" | "pdf";
   caption?: LangText;
   /**
    * Всё остальное, что известно о снимке (photo_info.py): колонки строки описи 00_ОПИСЬ («Кто», «Где и когда»…), подписи из выгрузки дерева и метки внутри jpg. Значение — Markdown со ссылками [подпись](person:номер).
@@ -1228,11 +1231,7 @@ export interface DocFile {
    * Кто ссылается на заметку как на источник (sources карточки).
    */
   people?: Id[];
-  media?: {
-    url: string;
-    kind: "photo";
-    private: boolean;
-  }[];
+  media?: Media[];
   /**
    * Файлы заметки (PDF и др.) — адрес от корня сайта.
    */

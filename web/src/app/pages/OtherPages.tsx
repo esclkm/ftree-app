@@ -14,6 +14,7 @@ import {PlacePhotos} from '../PlacePhotos'
 import {PlaceAbout, PlaceLinks, PlaceText} from '../PlaceParts'
 import {HouseChips, HouseResidents} from '../Houses'
 import {PersonLink} from './PersonPage'
+import {photosOf, Videos} from '../Videos'
 import {MediaGallery} from './PersonParts'
 import {Pin} from '../notes/Pin'
 import {NoteScope} from '../notes/scope'
@@ -49,6 +50,7 @@ export function PlacePage() {
           <Pin kind="state" where={from ? t('nw_states_from', from.names.ru) : t('nw_states')} text={`${s.date.ru} — ${s.state.ru}`} /></li>)}</ul>
     </section>}
     {pl.media && <MediaGallery media={pl.media} ix={ix} title={t('place_family_photos')} />}
+    <Videos media={pl.media} />
     <PlacePhotos placeId={pl.id} />
     <PlaceText pl={pl} />
     <PlaceLinks pl={pl} ix={ix} />
@@ -73,8 +75,9 @@ export function SourcePage() {
       <h2>{t('src_people')}</h2>
       <ul className="plain columns">{s.people.map(id => <li key={id}><PersonLink id={id} ix={ix} /></li>)}</ul>
     </section>}
-    {s.media && s.media.some(m => !m.private) && <section className="card"><div className="ph-grid">{s.media.filter(m => !m.private).map(m =>
+    {photosOf(s.media).length > 0 && <section className="card"><div className="ph-grid">{photosOf(s.media).map(m =>
       <a key={m.url} href={m.url} className="ph-card"><img loading="lazy" src={m.url} alt="" /></a>)}</div></section>}
+    <Videos media={s.media} />
     {s.audio && <section className="card"><p className="note">{t('audio_private')}</p></section>}
     {s.md && <section className="card prose" data-note-where={t('nw_source_text')}><BioMd text={s.md} /></section>}
   </NoteScope>
@@ -111,11 +114,12 @@ export function DocPage() {
       <h2><Icon name="fam" />{t('about_whom')}</h2>
       <ul className="plain columns">{d.people.map(pid => <li key={pid}><PersonLink id={pid} ix={ix} /></li>)}</ul>
     </section>}
-    {((d.media ?? []).some(m => !m.private) || (d.files ?? []).length > 0) && <section className="card">
-      {(d.media ?? []).some(m => !m.private) && <div className="ph-grid">{(d.media ?? []).filter(m => !m.private).map(m =>
+    {(photosOf(d.media).length > 0 || (d.files ?? []).length > 0) && <section className="card">
+      {photosOf(d.media).length > 0 && <div className="ph-grid">{photosOf(d.media).map(m =>
         <a key={m.url} href={m.url} className="ph-card"><img loading="lazy" src={m.url} alt="" /></a>)}</div>}
       {(d.files ?? []).length > 0 && <ul>{(d.files ?? []).map(f => <li key={f.url}><a href={f.url} target="_blank" rel="noopener">{f.name}</a></li>)}</ul>}
     </section>}
+    <Videos media={d.media} />
     {d.audio && <section className="card"><p className="note">{t('audio_private')}</p></section>}
     {d.md && <section className="card prose"><BioMd text={d.md} /></section>}
   </NoteScope>

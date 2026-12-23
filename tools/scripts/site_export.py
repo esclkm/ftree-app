@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from PIL import Image, ImageFile, ImageOps
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import media  # noqa: E402 — виды файлов (VIDEO_EXT) и где ffmpeg
 import destinations  # noqa: E402 — куда выкладывать (ftree.toml, [[site.target]])
 import paths  # noqa: E402
 import dates  # noqa: E402
@@ -147,10 +149,13 @@ for e in events:
 
 # фото: имя файла → путь (оригиналы и обработанные копии; обработанная реставрация в приоритете)
 media_index = {}
+video_index = {}  # имя видео → путь (video())
 for base in (paths.SOURCES, paths.PHOTOS_PROCESSED):
     for p in base.rglob("*"):
         if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and "social_export" not in str(p):
             media_index[N(p.name)] = p
+        elif p.suffix.lower() in media.VIDEO_EXT and "social_export" not in str(p):
+            video_index[N(p.name)] = p
 
 # Заметки и файлы, на которые ссылаются карточки: биографии, заметки-источники, полные тексты находок, расшифровки,
 # PDF. Страница создаётся для каждой заметки, до которой можно дойти по ссылкам (docs/…), файлы — копируются (files/…).
@@ -213,6 +218,9 @@ def md_file(target):
 
 
 def file_url(target):
+    if Path(N(target)).suffix.lower() in media.VIDEO_EXT:  # видео — только пережатой копией, не файлом как есть
+        v = video(target)
+        return v and v["url"]
     p = file_by_name.get(N(target.split("/")[-1]))
     if not p or p.stat().st_size > MAX_FILE or unpublished(p.relative_to(paths.ROOT).as_posix()):
         return None  # аудио разговоров в семье на сайт не копируем (site_data/privacy.py)
@@ -316,6 +324,63 @@ def thumb(src, small=False):
     return dst.relative_to(OUT).as_posix()
 
 
+videos = {}  # видео в этой выгрузке: адрес копии → {"src", "url", "poster"}; остальное в media/v/ в конце удаляется
+
+
+skipped_videos = {}  # видео, которое на сайт не вошло: путь → почему; печатает run() в конце выгрузки
+
+
+def video_plan(seconds):
+    """Длина видео → (большая сторона кадра, кбит/с на картинку), чтобы копия уместилась в MAX_FILE; None — слишком длинное.
+    Минута — 1280 точек, пять минут — 854, десять — 640; дальше картинка была бы кашей."""
+    kbps = int(MAX_FILE * 8 * 0.93 / 1000 / max(seconds, 1)) - 64  # 64 — звук; 7 % — запас на обёртку файла
+    side = 1280 if kbps >= 1200 else 854 if kbps >= 500 else 640 if kbps >= 200 else None
+    return side and (side, min(kbps, 5000))
+
+
+def video_seconds(src):
+    """Длина видео в секундах (ffmpeg -i) или None."""
+    info = subprocess.run([media.ffmpeg(), "-nostdin", "-i", str(src)], capture_output=True, text=True).stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
+
+
+def video(name):
+    """Видео для сайта: {"src", "url", "poster"} или None. Не оригинал, а копия H.264 (video_plan): .mov с телефона играет не
+    каждый браузер, и внутри файла бывают координаты съёмки (-map_metadata -1 их стирает). Заставка — кадр из видео."""
+    src = video_index.get(N(link_target(name)))
+    if not src or not src.stat().st_size or unpublished(src.relative_to(paths.ROOT).as_posix()):  # 0 байт — media.py stub
+        return None
+    rel = N(src.relative_to(paths.ROOT).as_posix())
+    key = hashlib.md5(rel.encode()).hexdigest()[:6] + "_" + re.sub(r"[^\w.-]", "_", no_address_name(N(src.stem)))[:80]
+    dst, poster = OUT / "media" / "v" / (key + ".mp4"), OUT / "media" / "v" / (key + ".jpg")
+    if rel in skipped_videos:
+        return None
+    fresh = all(x.exists() and x.stat().st_mtime >= src.stat().st_mtime for x in (dst, poster))
+    seconds = None if fresh else video_seconds(src)
+    plan = None if fresh else video_plan(seconds) if seconds else (1280, 5000)  # длины в файле нет — размер проверим ниже
+    if not fresh and not plan:
+        skipped_videos[rel] = f"{seconds / 60:.0f} мин — и сжатым не уместится в {MAX_FILE >> 20} МБ (предел хостинга); нарежьте на части до 12 мин"
+        return None
+    side, kbps = plan or (0, 0)
+    fit = f"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    for out, how in ((dst, ["-map", "0:v:0", "-map", "0:a:0?", "-vf", fit, "-c:v", "libx264", "-crf", "25", "-maxrate", f"{kbps}k",
+                            "-bufsize", f"{kbps}k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"]),
+                     (poster, ["-vf", f"thumbnail=50,{fit}", "-frames:v", "1", "-q:v", "4"])):
+        if not fresh:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_name("part_" + out.name)
+            r = subprocess.run([media.ffmpeg(), "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-map_metadata", "-1",
+                                "-map_chapters", "-1", *how, str(tmp)], capture_output=True, text=True)
+            if r.returncode:
+                raise SystemExit(f"видео не пережалось: {rel}\n{r.stderr[-1500:]}")
+            tmp.replace(out)
+    if dst.stat().st_size > MAX_FILE:
+        skipped_videos[rel] = f"и сжатым больше {MAX_FILE >> 20} МБ (предел хостинга); нарежьте короче"
+        return None
+    v = {"src": N(src.name), "url": dst.relative_to(OUT).as_posix(), "poster": poster.relative_to(OUT).as_posix()}
+    videos[v["url"]] = v
+    return v
 
 
 # ---------- языки ----------
@@ -388,6 +453,11 @@ lifeline|Линия жизни|Linia życia|Línea de vida|Timeline
 memory|Память|Pamięć|Memoria|Remembrance
 recollections|Воспоминания|Wspomnienia|Recuerdos|Memories
 open_questions|Открытые вопросы|Otwarte pytania|Preguntas abiertas|Open questions
+videos|Видео|Filmy|Vídeos|Videos
+video_locked|Это видео открывается по паролю|Ten film otwiera się po podaniu hasła|Este vídeo se abre con contraseña|This video opens with a password
+video_login|Войти|Zaloguj się|Entrar|Log in
+video_failed|Видео не загрузилось — попробуйте ещё раз|Nie udało się wczytać filmu — spróbuj ponownie|El vídeo no se cargó; inténtelo de nuevo|The video did not load — try again
+video_play|Смотреть видео|Obejrzyj film|Ver el vídeo|Play the video
 photos|Фото|Zdjęcia|Fotos|Photos
 notes|Заметки, факты и источники|Notatki, fakty i źródła|Notas, datos y fuentes|Notes, facts and sources
 ev_birth|Рождение|Narodziny|Nacimiento|Birth
@@ -988,6 +1058,7 @@ ICONS = {
     "event": "M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z",
     "home": "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
     "place": "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z",
+    "play": "M8 5v14l11-7z",
     # режим заметок (web/src/app/notes): панель справа, «＋» у данных, разбор фото
     "note": "M3 10h11v2H3v-2zm0-2h11V6H3v2zm0 8h7v-2H3v2zm15.01-3.13l.71-.71c.39-.39 1.02-.39 1.41 0l.71.71c.39.39.39 1.02 0 1.41l-.71.71-2.12-2.12zm-.71.71l-5.3 5.3V21h2.12l5.3-5.3-2.12-2.12z",
     "add": "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
@@ -1705,8 +1776,8 @@ class SiteExtras(export.Extras):
     def source_media(self, stem):
         p = paths.TREE / "sources" / f"{stem}.md"
         f = read_note(p)[0] if p.exists() else {}
-        urls = [u for u in (photo(m) for m in as_list(f.get("media"))) if u]
-        return [("/" + u, "/" + N(u) in self.private) for u in dict.fromkeys(urls)]
+        ms = as_list(f.get("media"))
+        return self._photos(ms, by_year=False) + self._videos(ms)
 
     def biography(self, pid):
         d = by_id[pid]
@@ -1733,11 +1804,13 @@ class SiteExtras(export.Extras):
     def media(self, pid, by_year=True):
         """Фото человека. by_year — по году снимка, от ранних к поздним, чтобы возраст на снимках не прыгал
         (photo_info.year: опись «Где и когда», имя файла, «около …»); без года — в конце, в порядке карточки."""
-        return self._photos(as_list(by_id[pid]["f"].get("media")), by_year)
+        ms = as_list(by_id[pid]["f"].get("media"))
+        return self._photos(ms, by_year) + self._videos(ms)
 
     def place_media(self, place_id):
         """Семейные снимки из media карточки места (двор, дом, улица) — так же по году, от ранних к поздним."""
-        return self._photos(as_list(places[self.place_stem[place_id]]["f"].get("media")))
+        ms = as_list(places[self.place_stem[place_id]]["f"].get("media"))
+        return self._photos(ms) + self._videos(ms)
 
     def _photos(self, items, by_year=True):
         ms = [m for m in items if photo(m)]
@@ -1748,6 +1821,14 @@ class SiteExtras(export.Extras):
         urls = [photo(m) for m in ms]
         return [("/" + u, "/" + N(u) in self.private) for u in dict.fromkeys(urls)]
 
+    def _videos(self, items):
+        """Видео — после фото; закрыто паролем, если карточка не говорит обратного (open_videos)."""
+        vs = [v for m in items if (v := video(m))]
+        return list(dict.fromkeys(("/" + v["url"], v["src"] not in open_videos()) for v in vs))
+
+    def video(self, url):
+        return videos.get(url.lstrip("/"))
+
     def avatar(self, pid):
         """Лицо в кружке у имени: поле avatar карточки (вырезка, avatar.py), закрыто — если закрыт снимок, из которого
         вырезано (avatar_from); нет поля — первое фото, как раньше."""
@@ -1755,7 +1836,7 @@ class SiteExtras(export.Extras):
         if (u := photo(f.get("avatar") or "")):
             origin = photo(f.get("avatar_from") or "")
             return ("/" + u, "/" + N(u) in self.private or bool(origin and "/" + N(origin) in self.private))
-        return (self.media(pid, by_year=False) or [None])[0]   # без поля avatar — первое фото карточки, как раньше
+        return (self._photos(as_list(f.get("media")), by_year=False) or [None])[0]   # без поля avatar — первое фото карточки, как раньше
 
     def media_url(self, name):
         u = photo(name) or file_url(name)  # снимок — уменьшенной копией, PDF и прочее — файлом
@@ -1802,18 +1883,20 @@ class SiteExtras(export.Extras):
         """Заметка, как была её страница docs/<номер>.html: название, где лежит, кто на неё ссылается, снимки, файлы, текст."""
         f, body = read_note(p)
         rel = N(p.relative_to(paths.ROOT).as_posix())
-        media, files = [], []
+        shots, files = [], []
         for m in as_list(f.get("media")):
             t = link_target(m)
             if u := photo(t):
-                media.append(("/" + u, "/" + N(u) in self.private))
+                shots.append(("/" + u, "/" + N(u) in self.private))
+            elif vs := self._videos([t]):
+                shots += vs
             elif not md_file(t) and (u := file_url(t)):
                 files.append((t, "/" + u))
         return {"id": docs[rel], "title": str(f.get("title") or f.get("name") or N(p.stem)), "path": rel,
                 "meta": {k: str(f[k]) for k in ("origin", "repository", "confidence") if f.get(k)},
                 "people": [d["id"] for d in sorted(people.values(), key=lambda d: d["ru"])
                            if N(p.stem) in {link_target(x) for x in as_list(d["f"].get("sources"))}],
-                "media": list(dict.fromkeys(media)), "files": list(dict.fromkeys(files)), "audio": bool(audio_source(f)),
+                "media": list(dict.fromkeys(shots)), "files": list(dict.fromkeys(files)), "audio": bool(audio_source(f)),
                 "md": re.sub(r"\A\s*# .*\n", "", body, count=1)}  # заголовок — уже в шапке страницы
 
     def stays(self, pid):
@@ -1903,6 +1986,22 @@ def doc_scans_of_living():
     return sorted(out)
 
 
+@functools.cache
+def open_videos():
+    """Имена видео, которые можно смотреть без пароля: названы в поле `media_open` карточки человека, места или источника —
+    владелец дерева посмотрел, и живых там не видно и не слышно. Кто в кадре, программа не знает, поэтому всякое другое
+    видео закрыто: забыли поле — видео по паролю, а не наоборот."""
+    heads = [d["f"] for d in (*people.values(), *places.values())]
+    heads += [read_note(p)[0] for p in (paths.TREE / "sources").rglob("*.md")]
+    return {N(link_target(m)) for f in heads for m in as_list(f.get("media_open"))}
+
+
+def private_videos():
+    """Копии и заставки закрытых видео (на заставке те же лица): всё, что лежит в media/v/, кроме открытых."""
+    is_open = {"/" + N(x) for v in videos.values() if v["src"] in open_videos() for x in (v["url"], v["poster"])}
+    return [u for f in sorted((OUT / "media" / "v").glob("*")) if (u := "/media/v/" + N(f.name)) not in is_open]
+
+
 def living(d):
     """Живой — по общему правилу (living.py, [privacy] living_years в ftree.toml): смерти нет и родился не раньше
     110 лет назад. Год рождения неизвестен — не живой: иначе паролем закрылись бы все предки без дат."""
@@ -1945,13 +2044,13 @@ def person_documents():
 
 
 def private_files():
-    """PDF, в тексте которых есть почта, телефон или номер дома, и сканы документов живых (doc_scans_of_living) — в список
+    """PDF, в тексте которых есть почта, телефон или номер дома, сканы документов живых (doc_scans_of_living) и видео
+    (private_videos) — в список
     private_files файла site.json (сборщик вписывает его в PRIVATE_FILES проверки входа): без пароля их не отдаём,
     даже пока вход открыт. Страницы сайта контакты уже прячут (no_contacts, no_address), а PDF копируются как есть.
     Скан без текстового слоя (архивные Doc16–Doc30) или нет pdftotext — проверить нельзя, значит, тоже по паролю;
     их расшифровки на страницах сайта открыты. Исключение — PDF документов умерших (person_documents: текст проверен по .md);
     обложки документов живых — тоже по паролю."""
-    import subprocess
     docs_of, open_pdfs = person_documents()
     private = []
     for f in sorted((OUT / "files").glob("*")):
@@ -1964,6 +2063,7 @@ def private_files():
         if len(text.strip()) < 50 or EMAIL.search(text) or PHONE.search(text) or no_address(text) != text:
             private.append("/files/" + N(f.name))
     private += doc_scans_of_living()
+    private += private_videos()
     private += sorted({x["cover"] for ds in docs_of.values() for x in ds if x["private"] and x["cover"]})
     return private
 
@@ -1999,6 +2099,10 @@ def run(data_only=False):
     for f in (OUT / "files").glob("*") if (OUT / "files").exists() else ():  # файлы, на которые больше нет ссылки
         if f.name not in copied:
             f.unlink()
+    keep = {N(Path(x).name) for v in videos.values() for x in (v["url"], v["poster"])}
+    for f in (OUT / "media" / "v").glob("*"):  # видео, которого в карточках больше нет
+        if N(f.name) not in keep:
+            f.unlink()
     for f in (OUT / "media").rglob("*.jpg") if (OUT / "media").exists() else ():  # фото, сжатые до 27.09.2026 под старым именем с номером дома
         if no_address(N(f.stem)) != N(f.stem):
             f.unlink(missing_ok=True)
@@ -2009,6 +2113,8 @@ def run(data_only=False):
     c = site["counts"]
     print(f"Выгрузка: {OUT} — людей {c['people']}, мест {c['places']}, заметок {c['docs']}, файлов {c['files']}; "
           f"без биографии {c['no_bio']}; альбомов {c['albums']}; только по паролю — {c['private']}")
+    for rel, why in skipped_videos.items():
+        print(f"⚠ ВИДЕО НЕ ВОШЛО НА САЙТ: {rel} — {why}")
 
 
 if __name__ == "__main__":

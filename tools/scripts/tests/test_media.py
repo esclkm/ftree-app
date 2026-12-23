@@ -112,6 +112,23 @@ class MediaTest(unittest.TestCase):
             self.assertNotIn(b"pdf-1", p.read_bytes())
         self.assertEqual(run(self.ctx, "verify", "--deep")[0], 0)
 
+    def test_video_goes_to_private_storage_only(self):
+        """Видео — в описи и в закрытом хранилище, как есть; в открытом (его смотрит родня) его нет."""
+        names = [f"{FAMILY_ARCHIVE}/Двор.mp4", f"{FAMILY_ARCHIVE}/Сад.MOV"]
+        for i, n in enumerate(names):
+            self.write(n, f"video-{i}")
+        code, out = run(self.ctx, "push")
+        self.assertEqual(code, 0, out)
+        for n in names:
+            row = self.rows()[n]
+            self.assertEqual((row["store"], row["kind"], bool(row.get("pushed"))), (media.CRYPT, "family", True))
+            self.assertRegex(row["remote"], r"^media/[0-9a-f]{2}/[0-9a-f]{64}\.(mp4|mov)$")
+        self.assertEqual([p.name for p in self.open.rglob("*") if p.suffix.lower() in media.VIDEO_EXT], [])
+        self.assertFalse(any(b"video-" in p.read_bytes() for p in self.cloud.rglob("*") if p.is_file()), "зашифровано")
+        dest = self.tmp / "restore"
+        run(self.ctx, "pull", "--all", "--dest", str(dest))
+        self.assertEqual((dest / names[1]).read_bytes(), b"video-1")
+
     def test_unlinked_found_stays_on_mac_family_always_goes(self):
         self.write(f"{ARCHIVES_ONLINE}/книга/лист_001.jpg", b"scan-1")        # скачанный скан, ни к чему не привязан
         self.write(f"{ARCHIVES_ONLINE}/книга/лист_002.jpg", b"scan-2")        # а этот — в отчёте
@@ -237,6 +254,18 @@ class MediaTest(unittest.TestCase):
         code, out = run(self.ctx, "check-staged")
         self.assertEqual(code, 1)
         self.assertIn("медиа в коммите", out)
+
+    def test_check_staged_blocks_video(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        for name in ("Двор.mp4", "Сад.MOV"):
+            rel = f"{FAMILY_ARCHIVE}/{name}"
+            self.write(rel, b"video")
+            subprocess.run(["git", "-C", str(self.root), "add", "-f", rel], check=True)
+            code, out = run(self.ctx, "check-staged")
+            self.assertEqual(code, 1, name)
+            self.assertIn(name, out)
+            subprocess.run(["git", "-C", str(self.root), "rm", "-q", "--cached", rel], check=True)
+        self.assertEqual(run(self.ctx, "check-staged")[0], 0)
 
     def test_add_lists_without_upload(self):
         code, out = run(self.ctx, "add")

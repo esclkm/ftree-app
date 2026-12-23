@@ -282,7 +282,7 @@
       "additionalProperties": false
     },
     "Media": {
-      "description": "Фото, скан, аудио или PDF. Закрытый (private) файл без входа не отдаётся — показываем заглушку, а не битую ссылку.",
+      "description": "Фото, видео, скан, аудио или PDF. Закрытый (private) файл без входа не отдаётся — показываем заглушку, а не битую ссылку.",
       "type": "object",
       "properties": {
         "url": {
@@ -290,12 +290,14 @@
           "pattern": "^/"
         },
         "thumb": {
+          "description": "Уменьшенная копия; у видео — кадр-заставка (закрыт вместе с видео).",
           "type": "string",
           "pattern": "^/"
         },
         "kind": {
           "enum": [
             "photo",
+            "video",
             "scan",
             "audio",
             "pdf"
@@ -319,7 +321,10 @@
                 "minLength": 1
               }
             },
-            "required": ["col", "value"],
+            "required": [
+              "col",
+              "value"
+            ],
             "additionalProperties": false
           }
         },
