@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && oxlint --deny-warnings src/app/notes && vitest run --silent && vite build --config vite.app.config.ts",
-        "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "schema": "node scripts/schema-types.mjs",
     "check-data": "node scripts/check-data.mjs",
@@ -37,6 +37,7 @@
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "eslint-plugin-react": "^7.37.5",
+    "happy-dom": "21.0.4",
     "json-schema-to-typescript": "16.0.0",
     "oxlint": "^1.90.0",
     "sass": "1.107.1",

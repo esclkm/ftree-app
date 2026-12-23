@@ -865,6 +865,18 @@ s_name|Ваше имя (необязательно)|Twoje imię (opcjonalnie)|Su
 s_mail|Владелец сайта увидит вашу почту: {0}.|Właściciel strony zobaczy Twój adres e-mail: {0}.|El dueño del sitio verá su correo: {0}.|The site owner will see your email: {0}.
 s_other|Войти с другой почтой|Zaloguj się innym adresem|Entrar con otro correo|Log in with another email
 s_send|Отправить|Wyślij|Enviar|Send
+s_look|Посмотреть и отправить|Sprawdź i wyślij|Revisar y enviar|Review and send
+s_preview|Что уйдёт владельцу сайта|Co trafi do właściciela strony|Qué recibirá el dueño del sitio|What the site owner will get
+s_keep|Уйдёт только отмеченное. Остальное останется в заметках.|Wysłane zostanie tylko to, co zaznaczone. Reszta zostanie w notatkach.|Solo se enviará lo marcado. Lo demás se quedará en las notas.|Only ticked items will be sent. The rest will stay in your notes.
+s_all|Отметить все|Zaznacz wszystko|Marcar todo|Tick all
+s_none|Снять все|Odznacz wszystko|Desmarcar todo|Untick all
+s_count|Отправить {0} из {1}|Wyślij {0} z {1}|Enviar {0} de {1}|Send {0} of {1}
+s_back|Назад|Wstecz|Volver|Back
+s_bare|без пояснения|bez wyjaśnienia|sin explicación|no explanation
+s_comment|Комментарий|Komentarz|Comentario|Comment
+s_frag_drop|Не отправлять этот текст со страницы|Nie wysyłaj tego tekstu ze strony|No enviar este texto de la página|Do not send this text from the page
+s_frag_back|Вернуть текст|Przywróć tekst|Recuperar el texto|Put the text back
+s_frag_gone|Текст со страницы не уйдёт.|Tekst ze strony nie zostanie wysłany.|El texto de la página no se enviará.|The text from the page will not be sent.
 s_sending|Отправляем…|Wysyłamy…|Enviando…|Sending…
 s_sent|Отправлено владельцу сайта. Спасибо!|Wysłano do właściciela strony. Dziękujemy!|Enviado al dueño del sitio. ¡Gracias!|Sent to the site owner. Thank you!
 s_limit|Не отправлено: можно раз в 15 минут. Следующая отправка — через {0} мин. Текст остался здесь.|Nie wysłano: można raz na 15 minut. Następna wysyłka za {0} min. Tekst tu został.|No se ha enviado: se puede una vez cada 15 minutos. Próximo envío en {0} min. El texto sigue aquí.|Not sent: you can send once every 15 minutes. Next one in {0} min. Your text is still here.
