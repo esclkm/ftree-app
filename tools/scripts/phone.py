@@ -52,6 +52,7 @@ class App:
     title: str                       # как зовём в сообщениях
     package: str
     chat_title: tuple[str, ...]      # имя открытого чата в шапке
+    bar: tuple[str, ...]             # шапка: имя брать только в ней (пусто — номер имени и так один на экране)
     row_name: tuple[str, ...]        # имя в строке списка чатов
     found_name: tuple[str, ...]      # имя в результатах поиска
     entry: tuple[str, ...]           # поле ввода сообщения
@@ -60,6 +61,7 @@ class App:
     search_field: tuple[str, ...]    # поле, куда писать имя
     attach: tuple[str, ...]          # кнопка «приложить»
     attach_file: tuple[str, ...]     # подписи пункта «файл»
+    browse: tuple[str, ...]          # «другие файлы» — из своего списка приложения в системное окно выбора
     empty_sign: tuple[str, ...]      # кнопка, которая есть, только пока поле пустое
     file_sends_at_once: bool         # выбор файла сразу отправляет, без просмотра
 
@@ -67,18 +69,18 @@ class App:
 # Номера элементов (resource-id) без имени пакета
 APPS = {
     "viber": App("Viber", "com.viber.voip",
-                 chat_title=("title",), row_name=("from",), found_name=("title",),
+                 chat_title=("title",), bar=("toolbar",), row_name=("from",), found_name=("title",),
                  entry=("send_text",), send=("btn_send",),
                  search=("menu_search",), search_field=("search_src_text",),
                  attach=("options_menu_open_more",), attach_file=("File", "Файл", "Plik"),
-                 empty_sign=(), file_sends_at_once=True),
+                 browse=(), empty_sign=(), file_sends_at_once=True),
     "whatsapp": App("WhatsApp", "com.whatsapp",
-                    chat_title=("conversation_contact_name",), row_name=("conversations_row_contact_name",),
+                    chat_title=("conversation_contact_name",), bar=(), row_name=("conversations_row_contact_name",),
                     found_name=("conversations_row_contact_name",),
                     entry=("entry",), send=("send",),
                     search=("search_bar_inner_layout", "menuitem_search"), search_field=("search_input", "search_src_text"),
                     attach=("input_attach_button",), attach_file=("Document", "Документ", "Dokument"),
-                    empty_sign=("voice_note_btn",), file_sends_at_once=False),
+                    browse=("browseOtherDocs",), empty_sign=("voice_note_btn",), file_sends_at_once=False),
 }
 
 
@@ -115,12 +117,15 @@ class Node:
 
 def parse(xml: str) -> list[Node]:
     """Узлы экрана по порядку. Пароль не читаем; то, у чего нет площади, на экране не видно."""
-    out = []
+    out, screen = [], None
     for e in ET.fromstring(xml).iter("node"):
         m = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", e.get("bounds", ""))
         box = tuple(map(int, m.groups())) if m else (0, 0, 0, 0)
         if box[2] <= box[0] or box[3] <= box[1]:
             continue
+        screen = screen or box                               # первый узел — всё окно
+        if not (screen[0] <= (box[0] + box[2]) // 2 < screen[2]):
+            continue                                          # ещё едет из-за края: нажимать некуда
         secret = e.get("password") == "true"
         out.append(Node(text="" if secret else e.get("text", ""), desc=e.get("content-desc", ""),
                         id=e.get("resource-id", "").rpartition("/")[2], cls=e.get("class", ""),
@@ -165,11 +170,19 @@ def app_on_screen(nodes: list[Node]) -> App | None:
     return next((a for a in APPS.values() if a.package in packages), None)
 
 
+def title_nodes(nodes: list[Node], app: App) -> list[Node]:
+    found = [n for n in by_id(nodes, app, app.chat_title) if n.text.strip()]
+    if app.bar:                                               # Viber зовёт «title» и имя чата, и заголовки внутри него
+        bars = by_id(nodes, app, app.bar)
+        found = [n for n in found if any(b.box[1] <= n.center[1] < b.box[3] for b in bars)]
+    return found
+
+
 def chat_title(nodes: list[Node], app: App) -> str | None:
     """Имя открытого чата. Нет поля ввода сообщения — это не чат (список, профиль, поиск)."""
     if not by_id(nodes, app, app.entry):
         return None
-    names = {norm_name(n.text) for n in by_id(nodes, app, app.chat_title) if n.text.strip()}
+    names = {norm_name(n.text) for n in title_nodes(nodes, app)}
     return names.pop() if len(names) == 1 else None
 
 
@@ -222,7 +235,7 @@ def typed_text(nodes: list[Node], app: App, field: Node) -> str:
 
 def messages(nodes: list[Node], app: App) -> list[str]:
     """Строки переписки сверху вниз: всё с текстом между шапкой чата и полем ввода."""
-    top = max((n.box[3] for n in by_id(nodes, app, app.chat_title)), default=0)
+    top = max((n.box[3] for n in title_nodes(nodes, app)), default=0)
     bottom = min((n.box[1] for n in by_id(nodes, app, app.entry)), default=10 ** 6)
     seen = [n for n in nodes if n.package == app.package and top <= n.center[1] < bottom
             and (n.text.strip() or n.desc.strip())]
@@ -280,11 +293,18 @@ def lock_state(window: str, power: str) -> str:
     return "ready" if "mWakefulness=Awake" in power else "asleep"
 
 
+def server_pids(ps: str) -> list[str]:
+    """Номера процессов служебной программы и её сторожа timeout — из «ps -A -o PID,ARGS». Не pkill: он убивал и свою
+    же команду."""
+    return re.findall(r"^\s*(\d+) (?:timeout .*)?app_process / com\.github\.uiautomator2\.Console\b", ps, re.M)
+
+
 def launch_server(dev, port: int, apk_path: str | None = None):
     """Вместо launch_uiautomator библиотеки: то же самое, но под timeout. Кабель выдернули посреди команды — остановить
-    программу уже нельзя, а её порт открыт всей сети Wi-Fi; через SERVER_LIFE секунд она закроется сама."""
+    программу уже нельзя, а её порт открыт всей сети Wi-Fi; через SERVER_LIFE секунд она закроется сама.
+    Проверено на Android 17: без «-s KILL» программа остаётся жить, без trap обрыв связи убивает timeout, а не её."""
     from uiautomator2.core import MockAdbProcess
-    conn = dev.shell(f"CLASSPATH='{apk_path or U2_APK}' timeout {SERVER_LIFE} "
+    conn = dev.shell(f"trap '' HUP; CLASSPATH='{apk_path or U2_APK}' timeout -s KILL {SERVER_LIFE} "
                      f"app_process / com.github.uiautomator2.Console -p {port}", stream=True)
     conn.conn.settimeout(None)
     return MockAdbProcess(conn)
@@ -321,17 +341,33 @@ class Phone:
 
     def stop(self) -> None:
         """Остановить программу на телефоне. Пока она работает, порт 9008 открыт всей сети Wi-Fi без пароля — поэтому
-        между командами её не держим, хотя так было бы быстрее. Скобки в шаблоне — чтобы pkill не убил сам себя."""
+        между командами её не держим, хотя так было бы быстрее."""
         if self._u2 is None:
             return
         self._u2 = None
-        self.shell("pkill -f '[u]iautomator2.Console' || true")
+        self.kill_server()
+
+    def kill_server(self) -> None:
+        pids = server_pids(self.shell("ps", "-A", "-o", "PID,ARGS"))
+        if pids:
+            self.shell(f"kill -9 {' '.join(pids)} 2>/dev/null || true")
 
     def nodes(self) -> list[Node]:
         return parse(self.u2.dump_hierarchy())
 
     def tap(self, n: Node) -> None:
-        self.u2.click(*n.center)
+        """Нажать на элемент. Ищет и нажимает сам телефон, одним действием: пока ответ шёл бы до Mac и обратно, экран
+        мог сдвинуться. Одинаковых несколько — различить их можно только местом, тогда по координатам."""
+        want = {"packageName": n.package, "className": n.cls, "resourceId": f"{n.package}:id/{n.id}" if n.id else "",
+                "text": n.text, "description": n.desc}
+        it = self.u2(**{k: v for k, v in want.items() if v})
+        same = it.count
+        if same == 0:
+            raise Refused(f"«{one_line(n.text or n.desc or n.id)}» пропал с экрана — не нажато")
+        if same > 1:
+            self.u2.click(*n.center)
+        elif not self.u2.jsonrpc.click(it.selector):
+            raise Refused(f"телефон не нажал «{one_line(n.text or n.desc or n.id)}»")
 
     def back(self) -> None:
         self.u2.press("back")
@@ -366,6 +402,18 @@ def wait_for(phone, found, seconds: float = 6):
         got = found(phone.nodes())
         if got or time.monotonic() > end:
             return got or None
+
+
+def wait_still(phone, found, seconds: float = 6):
+    """То же, но ответ должен совпасть в двух чтениях подряд — с местом на экране. Нажатие во время анимации пропадает
+    или попадает в чужую строку, поэтому всё, что нажимаем, ищем так."""
+    last = None
+
+    def same(nodes):
+        nonlocal last
+        before, last = last, found(nodes)
+        return last if last and last == before else None
+    return wait_for(phone, same, seconds)
 
 
 # ---------- команды ----------
@@ -427,18 +475,22 @@ def cmd_chat(phone, a) -> None:
     nodes = phone.nodes()
     if chat_title(nodes, app) != norm_name(a.name):
         nodes = to_chat_list(phone, app)
-        row = find_row(nodes, app, a.name)
+        row = wait_still(phone, lambda ns: find_row(ns, app, a.name), 1.5)
         if row is None:
             phone.tap(by_id(nodes, app, app.search)[0])
-            field = wait_for(phone, lambda ns: by_id(ns, app, app.search_field))
+            field = wait_still(phone, lambda ns: by_id(ns, app, app.search_field))
             if not field:
                 raise Refused("поле поиска не открылось")
             phone.set_text(field[0], a.name)
-            row = wait_for(phone, lambda ns: find_row(ns, app, a.name, found=True))
+            row = wait_still(phone, lambda ns: find_row(ns, app, a.name, found=True))
         if row is None:
             raise Refused(f"чата «{a.name}» нет: имя должно совпасть буква в букву")
+        def opened(ns):
+            return chat_title(ns, app) == norm_name(a.name)
         phone.tap(row)
-        if not wait_for(phone, lambda ns: chat_title(ns, app) == norm_name(a.name)):
+        if not wait_for(phone, opened, 3) and row in phone.nodes():
+            phone.tap(row)          # WhatsApp пропускает касание сразу после предыдущего; строка на месте — ещё раз, один
+        if not wait_for(phone, opened):
             raise Refused(f"чат «{a.name}» не открылся")
     print(f"открыт чат «{a.name}» ({app.title})")
 
@@ -513,17 +565,22 @@ def cmd_attach(phone, a) -> None:
         raise Refused("кнопка «приложить» не видна")
     phone.push(file)
     phone.tap(buttons[0])
-    item = wait_for(phone, lambda ns: [n for n in ns if n.package == app.package
+    item = wait_still(phone, lambda ns: [n for n in ns if n.package == app.package
                                        and (n.text in app.attach_file or n.desc in app.attach_file)])
     if not item:
         raise Refused("пункт «Файл» не нашёлся: посмотреть rodo phone screen")
     phone.tap(item[0])
-    rows = wait_for(phone, lambda ns: [n for n in ns if n.package in FILE_PICKERS and n.text == file.name])
+    if app.browse:
+        other = wait_still(phone, lambda ns: by_id(ns, app, app.browse))
+        if not other:
+            raise Refused("пункт «другие файлы» не нашёлся: посмотреть rodo phone screen")
+        phone.tap(other[0])
+    rows = wait_still(phone, lambda ns: [n for n in ns if n.package in FILE_PICKERS and n.text == file.name])
     if not rows or len(rows) != 1:
         raise Refused(f"в окне выбора файла «{file.name}» не виден или не один — ничего не выбрано")
     phone.tap(rows[0])                                        # Viber с этого места уже отправляет
     if not app.file_sends_at_once:
-        preview = wait_for(phone, lambda ns: by_id(ns, app, app.send))
+        preview = wait_still(phone, lambda ns: by_id(ns, app, app.send))
         if not preview:
             raise Refused("файл выбран, но кнопка отправки не появилась: посмотреть rodo phone screen")
         phone.tap(preview[0])
@@ -550,8 +607,9 @@ def cmd_bench(phone, a) -> None:
 
 
 def cmd_cleanup(phone, _a) -> None:
-    phone.shell("pkill -f '[u]iautomator2.Console' || true")
+    phone.kill_server()
     phone.shell("rm", "-f", U2_APK)
+    phone.shell("rmdir /data/local/tmp/u2 2>/dev/null || true")   # пустая папка, её создаёт программа из u2.apk
     print("служебный файл с телефона удалён; при следующей команде он поставится снова")
 
 

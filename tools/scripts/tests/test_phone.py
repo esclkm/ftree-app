@@ -29,7 +29,8 @@ def screen(*nodes):
 
 def chat(app="whatsapp", name=ANNA, typed=TEXT, lines=("Привет", "10:15")):
     a = ph.APPS[app]
-    return screen(el(app, a.chat_title[0], name, 100),
+    return screen(*(el(app, b, "", 90, "ViewGroup", bounds="[0,90][1000,200]") for b in a.bar),
+                  el(app, a.chat_title[0], name, 100),
                   *(el(app, "message_text", t, 300 + 60 * i) for i, t in enumerate(lines)),
                   el(app, a.entry[0], typed, 2000, cls="EditText", hint="" if app == "whatsapp" else "Сообщение"),
                   el(app, a.attach[0], "", 2060, clickable="true"),
@@ -90,6 +91,10 @@ class Screen(unittest.TestCase):
             el("viber", "gone", "за краем", 0, bounds="[0,0][0,0]"))))
         self.assertEqual(lines, ["500,125 #from Анна Ясенева", "500,225 кнопка #fab", "500,325 #x Позвонить"])
 
+    def test_still_sliding_in_is_not_on_screen(self):
+        nodes = ph.parse(screen(el("viber", "", "", 0, "FrameLayout"), el("viber", "a", "едет", 9, bounds="[1283,9][1789,60]")))
+        self.assertEqual([n.text for n in nodes], [""])
+
     def test_password_is_not_read(self):
         self.assertNotIn("тайна", "".join(ph.compact(ph.parse(screen(
             el("viber", "p", "тайна", 10, cls="EditText", password="true"))))))
@@ -146,6 +151,14 @@ class Send(unittest.TestCase):
                 with self.subTest(app=app, why=why):
                     self.refused(FakePhone(xml), "send", "--to", ANNA, "--text", TEXT, *flag)
 
+    def test_title_only_from_bar(self):
+        """Заголовок внутри переписки не сойдёт за имя чата — ни вместо него, ни вместе с ним."""
+        inner = el("viber", "title", ANNA, 700)
+        self.refused(FakePhone(chat("viber", "Другая").replace("</hierarchy>", inner + "</hierarchy>")),
+                     "send", "--to", ANNA, "--text", TEXT, "--yes-send")
+        nodes = ph.parse(chat("viber").replace("</hierarchy>", el("viber", "title", "Заметка", 700) + "</hierarchy>"))
+        self.assertEqual(ph.chat_title(nodes, ph.APPS["viber"]), ANNA)
+
     def test_not_a_messenger(self):
         self.refused(FakePhone(chat().replace("com.whatsapp", "org.example")), "send", "--to", ANNA, "--text", TEXT,
                      "--yes-send")
@@ -164,6 +177,13 @@ class Send(unittest.TestCase):
             p = FakePhone(empty, menu, files(name), empty)
             run(p, "attach", f.name, "--to", ANNA, "--yes-send")
             self.assertEqual((p.taps, p.pushed), (["options_menu_open_more", "File", name], [name]))
+            # WhatsApp: ещё «другие файлы» по дороге и отдельное «отправить» после просмотра
+            empty = chat(typed="")
+            p = FakePhone(empty, screen(el("whatsapp", "", "Document", 500)),
+                          screen(el("whatsapp", "browseOtherDocs", "", 500, clickable="true")),
+                          files(name), screen(el("whatsapp", "send", "", 900, clickable="true")), empty)
+            run(p, "attach", f.name, "--to", ANNA, "--yes-send")
+            self.assertEqual(p.taps, ["input_attach_button", "Document", "browseOtherDocs", name, "send"])
 
 
 class ChatAndDraft(unittest.TestCase):
@@ -178,6 +198,12 @@ class ChatAndDraft(unittest.TestCase):
                                 el("whatsapp", a.row_name[0], ANNA, 520)))
         self.assertEqual(ph.find_row(nodes, a, ANNA, found=True).box[1], 300)
 
+    def test_only_our_server_is_killed(self):
+        c = "app_process / com.github.uiautomator2.Console -p 9008"
+        self.assertEqual(ph.server_pids(f"  PID ARGS\n 7343 timeout -s KILL 120 {c}\n 7344 {c}\n"
+                                        f" 7345 sh -c trap '' HUP; {c}\n  900 app_process / org.example.Other\n"),
+                         ["7343", "7344"])
+
     def test_server_does_not_outlive_unplugged_cable(self):
         class Dev:
             def shell(self, cmd, stream):
@@ -187,7 +213,8 @@ class ChatAndDraft(unittest.TestCase):
                 return conn
         dev = Dev()
         ph.launch_server(dev, 9008)
-        self.assertIn(f" timeout {ph.SERVER_LIFE} app_process ", dev.cmd)
+        self.assertIn(f" timeout -s KILL {ph.SERVER_LIFE} app_process ", dev.cmd)
+        self.assertTrue(dev.cmd.startswith("trap '' HUP; "))
 
     def test_opens_by_exact_name(self):
         p = FakePhone(chat_list("Анна", ANNA), chat())
@@ -199,6 +226,13 @@ class ChatAndDraft(unittest.TestCase):
         with self.assertRaises(ph.Refused):
             run(p, "chat", "whatsapp", ANNA)
         self.assertEqual(p.taps, [])
+
+    def test_moving_row_is_not_tapped(self):
+        """Строка едет (анимация) — ждём, пока встанет: берём последнее место, а не первое."""
+        p = FakePhone(chat_list("Другая", ANNA), chat_list(ANNA), chat_list(ANNA))
+        reads = iter(p.screens)
+        p.nodes = lambda: ph.parse(next(reads))
+        self.assertEqual(ph.wait_still(p, lambda ns: ph.find_row(ns, ph.APPS["whatsapp"], ANNA)).box[1], 300)
 
     def test_draft_goes_to_field_and_is_not_sent(self):
         p = FakePhone(chat(typed="Сообщение"), chat())
