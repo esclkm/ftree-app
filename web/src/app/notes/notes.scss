@@ -1,5 +1,5 @@
 // Режим заметок (notes/): панель справа, «＋» у данных, меню у фото, «Цитата в заметку», разбор фото.
-// Всё это есть только на компьютере и только у автора (?notes) — у родни ни одно правило ниже не срабатывает.
+// Панель и «＋» — только на широком экране; отправка владельцу (.send-box) и «Заметили ошибку?» (.fix) — на любом.
 // ширина панели — треть экрана: 380 px на ноутбуке 1200 px, 640 px на мониторе 2000 px, не шире 720 px
 :root { --notes-w: clamp(380px, 32vw, 720px); }
 
@@ -93,6 +93,33 @@ li.nblock > .npin.block { left: -44px; }
   background: var(--primary); color: var(--on-primary); font: 500 13px var(--f-body); box-shadow: var(--shadow-2);
   .ic { width: 16px; height: 16px; fill: currentColor; }
 }
+
+// ---------- отправка владельцу и «Заметили ошибку?» (Send.tsx) ----------
+.send-box {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  label { width: 100%; }
+  label span { display: block; margin-bottom: 4px; font-size: 14px; color: var(--muted); }
+  p { margin: 0; }
+}
+.send-box input, .fix-form textarea {
+  width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--outline); border-radius: 10px;
+  background: var(--card); color: var(--on-surface); font: 16px/1.45 var(--f-body);  // 16px: мельче — Safari на iPhone увеличит всю страницу
+  &:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+}
+.send-box .send-trap { position: absolute; left: -9999px; width: 1px; height: 1px; }  // ловушка для роботов, человеку не видна
+.send-btn {
+  border: 0; cursor: pointer; font-family: inherit; background: var(--primary); color: var(--on-primary);
+  .ic { width: 18px; height: 18px; fill: currentColor; }
+  &:disabled { opacity: .5; cursor: default; box-shadow: none; }
+}
+.send-hint { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.send-status { width: 100%; box-sizing: border-box; padding: 8px 12px; border-radius: 10px; font-size: 14px; background: var(--warn-bg); color: var(--warn);
+  &.sent { background: var(--primary-container); color: var(--on-primary-container); } }
+.notes-panel .send-box { padding: 10px 12px; border-bottom: 1px solid var(--outline); }
+.fix { margin: 12px 0; }
+.fix-form { margin: 8px 0 0; display: flex; flex-direction: column; gap: 12px;
+  > label span { display: block; margin-bottom: 4px; }
+  textarea { min-height: 110px; resize: vertical; } }
 
 // ---------- разбор фото (/review) ----------
 main:has(.review) { max-width: min(1400px, 100%); }

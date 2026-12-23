@@ -65,6 +65,7 @@ export function middleware(site) {
     ['/*LINKED*/', JSON.stringify(Object.entries(site.linked ?? {})).slice(1, -1)],
     ['/*OPEN_COUNTRIES*/', JSON.stringify(site.open_countries).slice(1, -1)],
     ["const OPEN_UNTIL = ''", `const OPEN_UNTIL = '${site.open_until}'`],
+    ['const NOTES = null', `const NOTES = ${JSON.stringify(site.notes ?? null)}`],
     ["const OWNER = ''", `const OWNER = ${JSON.stringify(site.owner_login || '')}`],
     ["const REALM = 'Family tree'", `const REALM = ${JSON.stringify(site.realm || 'Family tree')}`],
   ]) {
@@ -72,6 +73,13 @@ export function middleware(site) {
     text = text.replace(old, () => value)
   }
   return text
+}
+
+/** Папка functions/ сайта: проверка входа с настройками этого дерева и отправка заметок рядом с ней. */
+export function writeFunctions(site, dir) {
+  rmSync(dir, { recursive: true, force: true })
+  cpSync(join(ASSETS, 'functions'), dir, { recursive: true })
+  writeFileSync(join(dir, '_middleware.js'), middleware(site))
 }
 
 // одинаковые размер и время правки (время копии ставим как у оригинала; файловая система округляет его до долей мс)
@@ -120,9 +128,7 @@ export function build({ data, out, app = true }) {
   copied += mirror(join(dist, 'assets'), join(out, 'assets'))
   const index = readFileSync(join(dist, 'index.html'))
   if (!existsSync(join(out, 'index.html')) || !readFileSync(join(out, 'index.html')).equals(index)) writeFileSync(join(out, 'index.html'), index)
-  rmSync(join(out, 'functions'), { recursive: true, force: true })
-  cpSync(join(ASSETS, 'functions'), join(out, 'functions'), { recursive: true })
-  writeFileSync(join(out, 'functions', '_middleware.js'), middleware(site))
+  writeFunctions(site, join(out, 'functions'))
   const c = site.counts ?? {}
   console.log(`Сайт: ${out} — людей ${c.people ?? '?'}, мест ${c.places ?? '?'}, заметок ${c.docs ?? '?'}, файлов ${c.files ?? '?'}; ` +
     `скопировано заново ${copied}; только по паролю ${site.private_files.length}`)

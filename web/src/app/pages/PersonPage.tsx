@@ -17,6 +17,7 @@ import {Pin} from '../notes/Pin'
 import {Face} from '../Faces'
 import {Homes} from '../Houses'
 import {NoteScope} from '../notes/scope'
+import {FixForm} from '../notes/Send'
 import {Ancestors} from '../charts/Ancestors'
 import {FamilySpan, familySpanShown} from '../charts/FamilySpan'
 import {SideTree} from '../charts/SideTree'
@@ -88,6 +89,7 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
           .flatMap(id => { const x = ix.people.get(id); return x ? [x.slug] : [] }).join(',')}`)}><Icon name="event" /><span className="long">{t('ll_compare')}</span><span className="short">{t('nav_lifelines')}</span></Link>
       </div>
     </section>
+    <FixForm />
     <div className="grid2">
       {(p.born || p.died || p.occupation) && <section className="card" data-note-where={t('nw_short')}>
         <h2><Icon name="person" />{t('about')}</h2>

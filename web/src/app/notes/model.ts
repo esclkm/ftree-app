@@ -114,6 +114,13 @@ export const notes = createSlice({
     },
     remove(s, a: PayloadAction<string>) { s.items = s.items.filter(n => n.key !== a.payload) },
     setGeneral(s, a: PayloadAction<string>) { s.general = a.payload },
+    /** Отправлено владельцу: убрать ушедшее; дописанное или добавленное, пока шла отправка, остаётся */
+    sent(s, a: PayloadAction<Pick<NotesState, 'general' | 'items'>>) {
+      const gone = new Map(a.payload.items.map(n => [n.key, n]))
+      s.items = s.items.filter(n => { const was = gone.get(n.key); return !was || was.comment !== n.comment || was.verdict !== n.verdict })
+      if (s.general === a.payload.general) s.general = ''
+      s.focus = undefined
+    },
     clear(s) { s.items = []; s.general = ''; s.focus = undefined },
     focused(s) { s.focus = undefined },
   },

@@ -13,10 +13,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_tree  # noqa: E402 — первым: FTREE_ROOT = вымышленное дерево
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import site_export  # noqa: E402
 from site_data import access, profiles  # noqa: E402
 from test_site_build import SITE_MJS, WEB, node  # noqa: E402
 
@@ -53,6 +55,25 @@ class Linked(unittest.TestCase):
             for w in words:
                 self.assertIn(w, str(e.exception))
             self.assertNotIn("example.com", str(e.exception).lower(), "в вывод почта не идёт")
+
+
+class NotesTarget(unittest.TestCase):
+    """Куда сайт шлёт заметки: [tree] repo; нет — не шлёт; приложение (оно открытое) и не «владелец/имя» — стоп."""
+
+    def target(self, repo=None, **site):
+        with mock.patch.object(site_export.paths, "CONFIG", {"tree": {"repo": repo} if repo else {}, "site": site}):
+            return site_export.notes_target()
+
+    def test_settings(self):
+        self.assertEqual(self.target(), {})
+        self.assertEqual(self.target("someone/family"), {"notes": {"repo": "someone/family", "per_day": 50}})
+        self.assertEqual(self.target("someone/family", notes_per_day=5)["notes"]["per_day"], 5)
+
+    def test_refused(self):
+        for repo, site in (("someone/ftree-app", {}), ("someone/FTREE-APP", {}), ("https://github.com/someone/family", {}), ("family", {}),
+                           ("someone/family", {"notes_per_day": 0}), ("someone/family", {"notes_per_day": "много"}), ("someone/family", {"notes_per_day": True})):
+            with self.assertRaises(SystemExit, msg=(repo, site)):
+                self.target(repo, **site)
 
 
 @unittest.skipUnless(node(), "нет Node")
@@ -192,6 +213,8 @@ class NoMailOnSite(unittest.TestCase):
         texts = [p.read_text(encoding="utf-8") for p in people]
         row = f"\n### Контакты (не публикуются)\n\n- **{access.LABEL}:** {MAIL} — *источник: семья · уверенность: высокая*\n\n## Источники"
         people[0].write_text(texts[0].replace("\n## Источники", row, 1), encoding="utf-8")
+        config = root / "ftree.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace("[tree]\n", '[tree]\nrepo = "someone/family-notes"\n', 1), encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("FTREE_")}
         env.update(FTREE_ROOT=str(root), FTREE_ENV_FILE=str(root.parent / "no-env"), FTREE_SITE_EXPORT=str(out),
                    PATH=str(Path(node()).parent) + os.pathsep + env.get("PATH", ""))
@@ -205,15 +228,19 @@ class NoMailOnSite(unittest.TestCase):
         b = subprocess.run([node(), str(SITE_MJS), "build", *app, "--data", str(out), "--out", str(site)], env=env, capture_output=True, text=True, timeout=600)
         self.assertEqual(b.returncode, 0, b.stderr[-2000:])
         self.assertNotIn(MAIL, r.stdout + b.stdout)
-        with_print = []
+        with_print, with_notes = [], []
         for folder in (out, site):
             for f in (f for f in folder.rglob("*") if f.is_file()):
                 text = f.read_bytes().decode("utf-8", "ignore")
                 self.assertNotIn(MAIL, text, f)
+                if re.search("someone/family-notes|GITHUB_ISSUES_TOKEN|SESSION_SECRET", text):
+                    with_notes.append(f.relative_to(tmp).as_posix())
                 if access.mail_print(MAIL) in text:
                     with_print.append(f.relative_to(tmp).as_posix())
         self.assertEqual(sorted(with_print), ["export/site.json", "site/functions/_middleware.js"])
+        self.assertEqual(sorted(with_notes), ["export/site.json", "site/functions/_middleware.js", "site/functions/_notes.js"], "адрес репозитория и секреты — только на сервере")
         settings = json.loads((out / "site.json").read_text(encoding="utf-8"))
+        self.assertEqual(settings["notes"], {"repo": "someone/family-notes", "per_day": 50})
         self.assertEqual(settings["social_files"], [profiles.URL])
         self.assertNotIn(profiles.URL, settings["private_files"])
         people[1].write_text(texts[1].replace("\n## Источники", row, 1), encoding="utf-8")  # та же почта у второго

@@ -856,6 +856,23 @@ n_md_family|из media карточки|z media karty|de media de la ficha|from 
 n_md_found|найденное|znalezione|encontrada|found online
 n_md_from|откуда|skąd|de dónde|from
 n_md_ok|Проверены, оставить ({0})|Sprawdzone, zostawić ({0})|Revisadas, dejarlas ({0})|Checked, keep ({0})
+s_fix|Заметили ошибку?|Widzisz błąd?|¿Ha visto un error?|Spotted a mistake?
+s_fix_text|Что не так на этой странице|Co jest nie tak na tej stronie|Qué está mal en esta página|What is wrong on this page
+s_google|Войти через Google|Zaloguj się przez Google|Entrar con Google|Log in with Google
+s_why|Чтобы отправить, нужно войти. Написанное останется здесь.|Aby wysłać, trzeba się zalogować. Tekst tu zostanie.|Para enviar hay que entrar. Lo escrito se quedará aquí.|You need to log in to send. What you wrote will stay here.
+s_hint|Google не пускает, если сайт открыт внутри Telegram, WhatsApp, Viber, Facebook или Instagram. Тогда скопируйте свой текст и откройте эту страницу в Chrome или Safari.|Google nie wpuszcza, gdy strona jest otwarta wewnątrz aplikacji Telegram, WhatsApp, Viber, Facebook lub Instagram. Skopiuj wtedy swój tekst i otwórz tę stronę w Chrome albo Safari.|Google no permite entrar si el sitio está abierto dentro de Telegram, WhatsApp, Viber, Facebook o Instagram. En ese caso copie su texto y abra esta página en Chrome o Safari.|Google does not allow login while the site is open inside Telegram, WhatsApp, Viber, Facebook or Instagram. In that case copy your text and open this page in Chrome or Safari.
+s_name|Ваше имя (необязательно)|Twoje imię (opcjonalnie)|Su nombre (opcional)|Your name (optional)
+s_mail|Владелец сайта увидит вашу почту: {0}.|Właściciel strony zobaczy Twój adres e-mail: {0}.|El dueño del sitio verá su correo: {0}.|The site owner will see your email: {0}.
+s_other|Войти с другой почтой|Zaloguj się innym adresem|Entrar con otro correo|Log in with another email
+s_send|Отправить|Wyślij|Enviar|Send
+s_sending|Отправляем…|Wysyłamy…|Enviando…|Sending…
+s_sent|Отправлено владельцу сайта. Спасибо!|Wysłano do właściciela strony. Dziękujemy!|Enviado al dueño del sitio. ¡Gracias!|Sent to the site owner. Thank you!
+s_limit|Не отправлено: можно раз в 15 минут. Следующая отправка — через {0} мин. Текст остался здесь.|Nie wysłano: można raz na 15 minut. Następna wysyłka za {0} min. Tekst tu został.|No se ha enviado: se puede una vez cada 15 minutos. Próximo envío en {0} min. El texto sigue aquí.|Not sent: you can send once every 15 minutes. Next one in {0} min. Your text is still here.
+s_daily|Не отправлено: сегодня заметок уже слишком много. Попробуйте завтра, текст остался здесь.|Nie wysłano: dziś jest już za dużo notatek. Spróbuj jutro, tekst tu został.|No se ha enviado: hoy ya hay demasiadas notas. Inténtelo mañana; el texto sigue aquí.|Not sent: there are too many notes today. Try tomorrow, your text is still here.
+s_long|Не отправлено: слишком длинно. Сократите текст или отправьте частями.|Nie wysłano: za długie. Skróć tekst albo wyślij w częściach.|No se ha enviado: es demasiado largo. Acorte el texto o envíelo por partes.|Not sent: too long. Shorten the text or send it in parts.
+s_login|Не отправлено: нужно войти ещё раз. Текст остался здесь.|Nie wysłano: trzeba zalogować się ponownie. Tekst tu został.|No se ha enviado: hay que entrar de nuevo. El texto sigue aquí.|Not sent: you need to log in again. Your text is still here.
+s_failed|Не отправлено. Текст остался здесь — попробуйте позже.|Nie wysłano. Tekst tu został — spróbuj później.|No se ha enviado. El texto sigue aquí; inténtelo más tarde.|Not sent. Your text is still here — try again later.
+s_unsure|Ответа нет, поэтому считаем, что не отправлено. Текст остался здесь — попробуйте позже.|Brak odpowiedzi, więc uznajemy, że nie wysłano. Tekst tu został — spróbuj później.|No hay respuesta, así que lo damos por no enviado. El texto sigue aquí; inténtelo más tarde.|No reply, so we treat it as not sent. Your text is still here — try again later.
 nw_bio|Биография|Biografia|Biografía|Biography
 nw_bio_tr|Биография (перевод {0})|Biografia (tłumaczenie {0})|Biografía (traducción {0})|Biography ({0} translation)
 nw_lifeline|Линия жизни|Linia życia|Cronología|Timeline
@@ -2077,6 +2094,20 @@ def private_files():
     return private
 
 
+def notes_target():
+    """Куда сайт шлёт заметки родни: [tree] repo (закрытый репозиторий этого дерева) и [site] notes_per_day. Нет repo — {}."""
+    repo = str(paths.CONFIG.get("tree", {}).get("repo") or "")
+    if not repo:
+        return {}
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo) or repo.lower().endswith("/ftree-app"):
+        raise SystemExit(f"ftree.toml: [tree] repo = {repo!r} — нужен закрытый репозиторий дерева вида \"владелец/имя\", не приложения: "
+                         "в него сайт шлёт заметки родни с их почтой")
+    per_day = paths.CONFIG.get("site", {}).get("notes_per_day", 50)
+    if type(per_day) is not int or not 1 <= per_day <= 1000:
+        raise SystemExit(f"ftree.toml: [site] notes_per_day = {per_day!r} — нужно целое число от 1 до 1000")
+    return {"notes": {"repo": repo, "per_day": per_day}}
+
+
 def site_json(private, linked):
     """site.json — всё, что сборщику нужно сверх data/ (схема web/schema/site.schema.json)."""
     site = paths.CONFIG.get("site", {})  # вход без пароля: до какой даты и из каких стран (ftree.toml, [site])
@@ -2089,7 +2120,7 @@ def site_json(private, linked):
             "realm": re.sub(r"[^\x20-\x7E]|[\"\\\\]", "", str(site.get("realm") or "")),
             "private_files": list(dict.fromkeys(private)), "open_until": until,
             # профили в соцсетях — всегда, даже если файл пуст; кому их видно — «linked» (site_data/access.py) и владелец
-            "social_files": [profiles.URL], "linked": linked,
+            "social_files": [profiles.URL], "linked": linked, **notes_target(),
             "open_countries": [str(c) for c in site.get("open_countries", [])], "deploy": {"targets": targets},
             "counts": {"people": len(people), "places": len(places), "docs": len(docs), "albums": len(albums),
                        "no_bio": sum(not d["st"]["bio"] for d in people.values()),

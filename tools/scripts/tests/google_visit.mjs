@@ -1,20 +1,19 @@
 // Подставной Google и посетители для test_site_google.py: настоящая проверка входа (_middleware.js, собранная site.mjs)
 // без сети. node google_visit.mjs <site.mjs> <куда записать проверку> → JSON {название: что вышло}. Люди вымышленные.
-import {writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 const [siteMjs, out] = process.argv.slice(2)
-const {middleware} = await import(pathToFileURL(siteMjs))
+const {writeFunctions} = await import(pathToFileURL(siteMjs))
 const MAIN = 'https://main.example', MIRROR = 'https://mirror.example', SOCIAL = '/data/private/profiles.json', DOC = '/files/passport.pdf'
 const print = mail => createHash('sha256').update('ftree:' + mail).digest('hex')
 let n = 0
 const make = async (extra = {}) => {
-  const file = `${out}.${n++}.mjs`
-  writeFileSync(file, middleware({private_files: [DOC], social_files: [SOCIAL], open_until: '2999-01-01', open_countries: ['PL'], owner_login: 'boss',
+  const dir = `${out}.${n++}`
+  writeFunctions({private_files: [DOC], social_files: [SOCIAL], open_until: '2999-01-01', open_countries: ['PL'], owner_login: 'boss',
     linked: {[print('anna@example.com')]: 'p-1'},
     deploy: {targets: [{kind: 'cloudflare-pages', role: 'main', name: 'x', url: MAIN}, {kind: 'netlify', role: 'mirror', name: 'y', url: MIRROR + '/'},
-      {kind: 'folder', role: 'main', name: '/z', url: 'https://folder.example'}]}, ...extra}))
-  return (await import(pathToFileURL(file))).onRequest
+      {kind: 'folder', role: 'main', name: '/z', url: 'https://folder.example'}]}, ...extra}, dir)
+  return (await import(pathToFileURL(`${dir}/_middleware.js`))).onRequest
 }
 const ENV = {GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'hush', SESSION_SECRET: 'x'.repeat(40), PROXY_KEY: 'proxy', USER_MARIA: 'pw', SITE_PASSWORD: 'top'}
 const site = await make(), closed = await make({open_until: ''}), unlinked = await make({linked: {}})
@@ -40,7 +39,7 @@ async function login(claims = {}, opts = {}) {
     if (init.body.get('code') !== 'good' || verifier !== q.get('code_challenge') || init.body.get('redirect_uri') !== q.get('redirect_uri')) return new Response('{}', {status: 400})
     if (opts.google) return opts.google()
     return Response.json({id_token: `${part({alg: 'RS256'})}.${part({iss: 'https://accounts.google.com', aud: 'client-1', exp: Date.now() / 1000 + 600,
-      nonce: q.get('nonce'), email: 'Anna@Example.com', email_verified: true, ...claims})}.sig`})
+      nonce: q.get('nonce'), sub: '1001', email: 'Anna@Example.com', email_verified: true, ...claims})}.sig`})
   }
   const answer = opts.answer ?? `code=${opts.code ?? 'good'}`
   const end = await visit(`/login/google/return?state=${encodeURIComponent(opts.state ?? q.get('state'))}&${answer}`,
@@ -51,7 +50,7 @@ const seen = async (headers, more = {}) => { const s = []; for (const p of [SOCI
 const res = {}
 
 // --- кто что видит, пока сайт открыт: [соцсети, закрытый документ, открытые данные]
-const good = await login(), session = jar(good.end)
+const good = await login(), session = jar(good.end), token = /__Host-ftree=([^;]+)/.exec(session.Cookie)[1]
 res.guest = await seen({}); res.password = await seen(basic('maria', 'pw')); res.owner = await seen(basic('Boss', 'top')); res.linked = await seen(session)
 res.password_and_linked = await seen({...basic('maria', 'pw'), ...session}); res.wrong_password = await seen(basic('boss', 'pw'))
 res.owner_from_guest_name = await seen(basic('maria', 'top'))
@@ -61,7 +60,7 @@ for (const p of ['/data//private/profiles.json', '/DATA/private/profiles.json', 
 res.ask = {...Object.fromEntries(good.q), at: good.start.to.split('?')[0]}
 res.token_request = {url: asked.url, secret: asked.body.get('client_secret'), grant: asked.body.get('grant_type')}
 res.after_login = {status: good.end.status, to: good.end.to, cookies: good.end.cookies}
-res.cookie_has_mail = /anna|example\.com/i.test(decodeURIComponent(session.Cookie) + Buffer.from(session.Cookie.split('=')[1].split('.')[0], 'base64url'))
+res.cookie_has_mail = /anna|example\.com/i.test(decodeURIComponent(session.Cookie) + session.Cookie.split(/[=.;]/).map(x => Buffer.from(x, 'base64url')).join())
 // --- доступ пропал вместе со строкой в карточке
 res.removed = await seen(session, {on: unlinked})
 // --- отказы: [код ответа, выдан ли вход]
@@ -69,9 +68,9 @@ const bad = async (claims, opts) => { const {end} = await login(claims, opts); r
 const other = await login()
 res.refused = {
   aud: await bad({aud: 'client-2'}), iss: await bad({iss: 'https://evil.example'}), exp: await bad({exp: Date.now() / 1000 - 5}), no_exp: await bad({exp: undefined}),
-  nonce: await bad({nonce: 'x'}), unverified: await bad({email_verified: false}), verified_text: await bad({email_verified: 'false'}), no_mail: await bad({email: undefined}),
+  nonce: await bad({nonce: 'x'}), unverified: await bad({email_verified: false}), verified_text: await bad({email_verified: 'false'}), no_mail: await bad({email: undefined}), no_account: await bad({sub: undefined}),
   state: await bad({}, {state: 'чужой'}), other_attempt: await bad({}, {cookie: jar(other.start)}), no_attempt: await bad({}, {cookie: {}}),
-  session_as_attempt: await bad({}, {cookie: {Cookie: session.Cookie.replace('__Host-ftree=', '__Host-ftree-try=')}}),
+  session_as_attempt: await bad({}, {cookie: {Cookie: `__Host-ftree-try=${token}`}}),
   code: await bad({}, {code: 'bad'}), google_down: await bad({}, {google: () => { throw new Error('нет связи') }}), google_nonsense: await bad({}, {google: () => new Response('<html>')}),
   stranger: await bad({email: 'stranger@example.com'}),
 }
@@ -79,7 +78,7 @@ const later = Date.now
 { const l = await visit('/login/google'); Date.now = () => later() + 11 * 60e3
   res.old_attempt = (await visit(`/login/google/return?code=good&state=${new URL(l.to).searchParams.get('state')}`, {headers: jar(l)})).status
   Date.now = () => later() + 91 * 86400e3; res.old_session = await seen(session); Date.now = later }
-{ const [body, sign] = session.Cookie.split('=')[1].split('.')
+{ const [body, sign] = token.split('.')
   const forged = part({mail: print('anna@example.com'), exp: 9e9})
   const cases = {forged: `${forged}.${sign}`, no_sign: forged, empty_sign: `${forged}.`, cut: `${body}.${sign.slice(0, -4)}`, extra: `${body}.${sign}.x`, junk: '%%%.%%%',
     attempt_as_session: good.start.cookies[0].split(';')[0].split('=')[1]}

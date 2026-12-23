@@ -1,5 +1,5 @@
 // Панель заметок справа (только компьютер): общее поле, заметки по людям и местам, у каждой — кусок, к которому она,
-// и поле для своих слов. Сверху — «Скопировать для Claude», «Скачать .md», разбор фото, «Очистить».
+// и поле для своих слов. Сверху — «Скопировать для Claude», «Скачать .md», разбор фото, «Очистить», отправка владельцу (Send.tsx).
 // Кнопка «Заметки» в шапке — NotesButton; видна всегда на широком экране (скрыть в этом браузере — ?notes=off).
 import {type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Link} from 'react-router'
@@ -10,6 +10,8 @@ import {useLang, useT} from '../i18n'
 import {kindLabel, marksOf, type Note, type NotesState, photoName, toMarkdown, type Verdict, verdictText} from './model'
 import {VERDICT_ICON} from './Pin'
 import {useNotesAvailable} from './scope'
+import {SendBox} from './Send'
+import {outgoing, type What} from './outbox'
 import {useNotes} from './useNotes'
 
 export function NotesButton() {
@@ -72,6 +74,7 @@ export function NotesPanel() {
       <button type="button" className="icon-btn" title={t('n_close')} aria-label={t('n_close_short')} onClick={notes.close}><Icon name="close" /></button>
     </header>
     <Tools s={s} />
+    <SendAll s={s} />
     <div className="notes-list" ref={list}>
       <label className="notes-general"><span>{t('n_general')}</span>
         <Grow value={s.general} onChange={notes.setGeneral} placeholder={t('n_general_ph')} /></label>
@@ -83,6 +86,15 @@ export function NotesPanel() {
       </section>)}
     </div>
   </aside>
+}
+
+/** Отправить всё собранное одной отправкой; после успеха ушедшее из списка исчезает */
+function SendAll({s}: {s: NotesState}) {
+  const notes = useNotes(), lang = useLang()
+  const sending = useRef<NotesState>(s)
+  const what = useCallback((): What => { sending.current = s; return outgoing(s, lang) }, [s, lang])
+  const sent = useCallback(() => notes.sent(sending.current), [notes])
+  return <SendBox what={what} empty={!s.items.length && !s.general.trim()} onSent={sent} />
 }
 
 /** Кнопки над списком: скопировать, скачать, разбор фото, очистить */

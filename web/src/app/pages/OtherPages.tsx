@@ -18,6 +18,7 @@ import {photosOf, Videos} from '../Videos'
 import {MediaGallery} from './PersonParts'
 import {Pin} from '../notes/Pin'
 import {NoteScope} from '../notes/scope'
+import {FixForm} from '../notes/Send'
 
 export function PlacePage() {
   const href = useLinks()
@@ -40,6 +41,7 @@ export function PlacePage() {
     </div>
     {(entry.lat !== undefined || pl.house) && <Link className="btn tonal" to={href.at(`${pl.house ? '/map/houses' : '/map'}#${pl.slug}`)}><Icon name="map" />{t('show_map')}</Link>}
     </section>
+    <FixForm />
     <PlaceAbout pl={pl} />
     <HouseResidents pl={pl} ix={ix} />
     {pl.states && pl.states.length > 0 && <section className="card" data-note-where={t('nw_states')}>

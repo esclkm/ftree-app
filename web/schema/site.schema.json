@@ -38,6 +38,26 @@
         "type": "string"
       }
     },
+    "notes": {
+      "description": "Куда слать заметки родни (POST /api/notes → issue): [tree] repo из ftree.toml — закрытый репозиторий дерева, не приложения; per_day — сколько отправок в сутки на всех ([site] notes_per_day). Нет — отправки на сайте нет. Вписывается в проверку входа на сервере.",
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "pattern": "^(?!.*/[Ff][Tt][Rr][Ee][Ee]-[Aa][Pp][Pp]$)[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$"
+        },
+        "per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "repo",
+        "per_day"
+      ],
+      "additionalProperties": false
+    },
     "owner_login": {
       "description": "Имя владельца сайта для пароля SITE_PASSWORD: [site] owner_login в ftree.toml; пусто — только USER_<ИМЯ>.",
       "type": "string",

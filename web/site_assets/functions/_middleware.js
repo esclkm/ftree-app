@@ -14,6 +14,14 @@
 // Нет хотя бы одного или адрес сайта не из списка ORIGINS — входа через Google нет, остальное работает как без него.
 // Кто что видит: пароль — PRIVATE_FILES; привязанная почта и пароль владельца — ещё и SOCIAL_FILES.
 //
+// ЗАМЕТКИ РОДНИ → issue в закрытом репозитории дерева ([tree] repo в ftree.toml), адрес /api/notes, код — _notes.js рядом.
+// Отправляет любой, чью почту подтвердил Google, — и непривязанный тоже; одного пароля мало. Почта лежит у человека в
+// зашифрованной метке SENDER: она даёт только отправку, закрытого не открывает. Одна отправка в 15 минут на аккаунт. Нужны:
+//   вход через Google (три секрета выше);
+//   GITHUB_ISSUES_TOKEN — ключ GitHub (fine-grained): только репозиторий дерева, только Issues: Read and write;
+//   NOTES_DB — привязка базы Cloudflare D1 (не секрет): в ней счёт отправок.
+// Нет хотя бы одного — кнопок отправки на сайте нет. Как завести всё это по шагам — web/README.md, «Заметки родни в GitHub».
+//
 // ВРЕМЕННО ОТКРЫТО: пожилой родне трудно вводить имя и пароль, поэтому посетители из стран OPEN_COUNTRIES входят без
 // пароля — до даты OPEN_UNTIL включительно. После неё пароль снова спрашивается у всех, сам, без правок.
 // Дата и страны — настройки дерева (ftree.toml, [site] open_until и open_countries); выгрузка кладёт их в site.json, сборщик вписывает сюда при
@@ -24,6 +32,8 @@
 // домов — PDF не почистить, как страницы; сканы документов живых — свидетельства, паспорта, аттестаты; видео; список — из
 // site.json выгрузки, вписывает сборщик). Такой файл открытому посетителю отдаётся ответом «нет доступа» без окна входа; войти, чтобы
 // видеть и их, — по адресу /login.
+import { notesApi, refusal } from './_notes.js'
+
 const OWNER = '' // имя владельца для SITE_PASSWORD: сборщик — из site.json ([site] owner_login в ftree.toml)
 const REALM = 'Family tree' // имя в окне входа: сборщик — из site.json ([site] realm в ftree.toml)
 const OPEN_UNTIL = '' // сборщик (web/scripts/site.mjs) — из site.json выгрузки: [site] open_until
@@ -32,9 +42,10 @@ const PRIVATE_FILES = [/*PRIVATE_FILES*/]
 const SOCIAL_FILES = [/*SOCIAL_FILES*/]  // профили взрослых в соцсетях (data/private/) — не по общему паролю
 const ORIGINS = [/*ORIGINS*/]  // адреса сайта (url целей [[site.target]]) — только на них возвращает Google
 const LINKED = new Map([/*LINKED*/])  // отпечаток почты → номер человека (cr_id)
+const NOTES = null  // куда слать заметки: сборщик — {repo, per_day} из site.json (notes)
 const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
   iss: ['https://accounts.google.com', 'accounts.google.com'] }
-const SESSION = '__Host-ftree', ATTEMPT = '__Host-ftree-try', BY_PASSWORD = '__Host-ftree-pw'  // __Host-: только этот адрес, только https
+const SESSION = '__Host-ftree', ATTEMPT = '__Host-ftree-try', BY_PASSWORD = '__Host-ftree-pw', SENDER = '__Host-ftree-mail'  // __Host-: только этот адрес, только https
 const SESSION_DAYS = 90, ATTEMPT_MINUTES = 10
 // Роботы и программы без браузера — только по паролю, даже из открытых стран: поисковики (и их помощники вроде GoogleOther,
 // YandexImages), ИИ-сборщики (GPTBot, ChatGPT-User, ClaudeBot, Perplexity, Meta, Cohere…), архивы, превью ссылок в
@@ -128,6 +139,22 @@ async function unseal(env, kind, token) {
   } catch { return null }
 }
 
+// Метка отправителя заметок {mail, sub}: почта нужна в issue, но в cookie читаться не должна — поэтому шифр (AES-GCM, он же
+// ловит подделку), а не подпись. sub — постоянный номер аккаунта Google: почту в аккаунте можно сменить, его — нет.
+const senderKey = async env => crypto.subtle.importKey('raw', await crypto.subtle.sign('HMAC', await hmacKey(env), bytes('sender.key')), 'AES-GCM', false, ['encrypt', 'decrypt'])
+const gcm = iv => ({ name: 'AES-GCM', iv, additionalData: bytes('sender') })
+async function hide(env, data, seconds) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), plain = bytes(JSON.stringify({ ...data, exp: Math.floor(Date.now() / 1000) + seconds }))
+  return `${b64(iv)}.${b64(await crypto.subtle.encrypt(gcm(iv), await senderKey(env), plain))}`
+}
+async function senderOf(request, env) {
+  try {
+    const [iv, body] = cookie(request, SENDER).split('.').map(unb64)
+    const data = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(gcm(iv), await senderKey(env), body)))
+    return data.exp > Date.now() / 1000 && data.mail && data.sub ? data : null
+  } catch { return null }
+}
+
 const cookie = (request, name) => (request.headers.get('Cookie') || '').split(/;\s*/).find(x => x.startsWith(name + '='))?.slice(name.length + 1)
 const setCookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax` + (seconds === undefined ? '' : `; Max-Age=${seconds}`)
 
@@ -208,41 +235,46 @@ const go = (to, cookies = []) => {
 }
 
 // Шаг 1: на страницу Google. nonce и ключ PKCE выводятся из state и SESSION_SECRET — хранить их не нужно
-async function toGoogle(env, site, back) {
+async function toGoogle(env, site, back, notes) {
   const state = b64(crypto.getRandomValues(new Uint8Array(32)))
   const challenge = b64(await crypto.subtle.digest('SHA-256', bytes(await hmac(env, `pkce.${state}`))))
   const ask = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${site}/login/google/return`, response_type: 'code',
     scope: 'openid email', state, nonce: await hmac(env, `nonce.${state}`), code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' })
-  return go(`${GOOGLE.auth}?${ask}`, [setCookie(ATTEMPT, await seal(env, 'attempt', { state, back }, ATTEMPT_MINUTES * 60), ATTEMPT_MINUTES * 60)])
+  return go(`${GOOGLE.auth}?${ask}`, [setCookie(ATTEMPT, await seal(env, 'attempt', { state, back, notes }, ATTEMPT_MINUTES * 60), ATTEMPT_MINUTES * 60)])
 }
 
 // Шаг 2: Google вернул человека с кодом. Код меняем на id_token прямым запросом к Google по https — поэтому подпись токена
-// отдельно не проверяем (OpenID Connect Core, 3.1.3.7, п. 6), а всё остальное проверяем. → почта или ''
-async function mailFromGoogle(env, site, state, code) {
+// отдельно не проверяем (OpenID Connect Core, 3.1.3.7, п. 6), а всё остальное проверяем. → {mail, sub} или null
+async function accountFromGoogle(env, site, state, code) {
   try {
     const r = await fetch(GOOGLE.token, { method: 'POST', signal: AbortSignal.timeout(10_000), body: new URLSearchParams({
       grant_type: 'authorization_code', code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
       redirect_uri: `${site}/login/google/return`, code_verifier: await hmac(env, `pkce.${state}`) }) })
-    if (!r.ok) return ''
+    if (!r.ok) return null
     const id = JSON.parse(new TextDecoder().decode(unb64((await r.json()).id_token.split('.')[1])))
     const ok = GOOGLE.iss.includes(id.iss) && id.aud === env.GOOGLE_CLIENT_ID && id.exp > Date.now() / 1000 &&
-      id.nonce === await hmac(env, `nonce.${state}`) && id.email_verified === true && typeof id.email === 'string'
-    return ok ? id.email : ''
-  } catch { return '' }
+      id.nonce === await hmac(env, `nonce.${state}`) && id.email_verified === true && typeof id.email === 'string' && id.email && typeof id.sub === 'string' && id.sub
+    return ok ? { mail: id.email, sub: id.sub } : null
+  } catch { return null }
 }
 
-async function fromGoogle(request, env, site) {
+// mayRead — сайт этому посетителю открыт и без Google (страна или пароль)
+async function fromGoogle(request, env, site, mayRead) {
   const url = new URL(request.url), token = cookie(request, ATTEMPT)
   const attempt = token && await unseal(env, 'attempt', token), done = setCookie(ATTEMPT, '', 0)
   if (!attempt || attempt.state !== url.searchParams.get('state')) return loginPage(request, '/', { note: 'failed', status: 403, cookies: [done] })
   const back = backPath(attempt.back)
   if (url.searchParams.get('error') === 'access_denied') return loginPage(request, back, { note: 'cancelled', cookies: [done] })
-  const mail = await mailFromGoogle(env, site, attempt.state, url.searchParams.get('code') || '')
-  if (!mail) return loginPage(request, back, { note: 'failed', status: 403, cookies: [done] })
-  const print = await mailPrint(mail)
-  // непривязанному вход не запоминаем и прежний снимаем: он обычный посетитель
-  if (!LINKED.has(print)) return loginPage(request, back, { mail, status: 403, cookies: [done, setCookie(SESSION, '', 0)] })
-  return go(back, [done, setCookie(SESSION, await seal(env, 'session', { mail: print }, SESSION_DAYS * 86400), SESSION_DAYS * 86400), setCookie(BY_PASSWORD, '', 0)])
+  const account = await accountFromGoogle(env, site, attempt.state, url.searchParams.get('code') || '')
+  if (!account) return loginPage(request, back, { note: 'failed', status: 403, cookies: [done] })
+  const { mail } = account, print = await mailPrint(mail)
+  const sender = setCookie(SENDER, await hide(env, account, SESSION_DAYS * 86400), SESSION_DAYS * 86400)
+  // непривязанному вход не запоминаем и прежний снимаем: он обычный посетитель, может только отправить заметку
+  if (!LINKED.has(print)) {
+    const cookies = [done, setCookie(SESSION, '', 0), sender]
+    return attempt.notes && mayRead ? go(back, cookies) : loginPage(request, back, { mail, status: 403, cookies })
+  }
+  return go(back, [done, sender, setCookie(SESSION, await seal(env, 'session', { mail: print }, SESSION_DAYS * 86400), SESSION_DAYS * 86400), setCookie(BY_PASSWORD, '', 0)])
 }
 
 // Видео — кусками (Range → 206): без этого Safari на iPhone не играет, а в других браузерах не мотается. Сам Cloudflare Pages
@@ -264,7 +296,9 @@ async function piece(request, res) {
   return new Response(body.slice(from, to + 1), { status: 206, headers })
 }
 
-export async function onRequest({ request, env, next }) {
+const hidden = res => { for (const [k, v] of Object.entries(HIDDEN)) res.headers.set(k, v); return res }
+
+export async function onRequest({ request, env, next, waitUntil }) {
   const path = new URL(request.url).pathname
   // «страница 2.html» — копии, которые оставляет iCloud; у настоящих файлов сайта пробелов в имени нет
   if (/ \d+\.\w+$/.test(decodeURIComponent(path))) return new Response('Нет такой страницы', { status: 404, headers: HIDDEN })
@@ -291,13 +325,20 @@ export async function onRequest({ request, env, next }) {
   // Вход. Адреса пересылки — без имени сайта: иначе через Netlify (адрес для Беларуси) браузер ушёл бы на адрес Cloudflare
   // Pages, который там режут. Имя и пароль спрашиваем по адресу именно /login: браузер сам подставляет их ко всему, что лежит
   // не глубже этого адреса, то есть ко всем файлам сайта; у /login/password подставлял бы только к /login/….
-  if (site && path === '/login/google') return toGoogle(env, site, back)
-  if (site && path === '/login/google/return') return fromGoogle(request, env, site)
-  if (site && path === '/logout') return go('/login', [setCookie(SESSION, '', 0), setCookie(BY_PASSWORD, '', 0)])
+  if (site && path === '/login/google') return toGoogle(env, site, back, query.get('for') === 'notes')
+  if (site && path === '/login/google/return') return fromGoogle(request, env, site, open || user)
+  if (site && path === '/logout') return go('/login', [setCookie(SESSION, '', 0), setCookie(SENDER, '', 0), setCookie(BY_PASSWORD, '', 0)])
   if (path === '/login') {
     const wantsPassword = !site || query.get('by') === 'password'
     if (trusted || (user && wantsPassword)) return go(back, pass && site ? [setCookie(BY_PASSWORD, '1')] : [])
     return wantsPassword ? askPassword() : loginPage(request, back)
+  }
+  if (path === '/api/notes') {
+    if (!NOTES || !site || !env.GITHUB_ISSUES_TOKEN || !env.NOTES_DB) return hidden(refusal(404, 'off'))
+    if (!open && !user) return hidden(refusal(403, 'closed'))
+    const who = await senderOf(request, env)
+    const sender = who && { mail: who.mail, who: await hmac(env, `notes.${who.sub}`) }
+    return hidden(await notesApi({ request, env, waitUntil, target: NOTES, site, sender, person: who && LINKED.get(await mailPrint(who.mail)) }))
   }
   // Профили в соцсетях — владельцу и тем, чья почта привязана. Остальным один ответ на всех, окна входа не открываем
   if (!trusted && isSocial(path)) return refuse('Этот файл — только для родных: /login')

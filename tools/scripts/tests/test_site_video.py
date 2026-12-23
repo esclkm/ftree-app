@@ -41,13 +41,13 @@ media_open:
 Двор.
 """
 VISIT = """
-import {writeFileSync, readFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 const [siteMjs, siteJson, out] = process.argv.slice(2)
-const {middleware} = await import(pathToFileURL(siteMjs))
+const {writeFunctions} = await import(pathToFileURL(siteMjs))
 const site = {...JSON.parse(readFileSync(siteJson, 'utf8')), open_until: '2999-01-01', open_countries: ['PL']}
-writeFileSync(out, middleware(site))
-const {onRequest} = await import(pathToFileURL(out))
+writeFunctions(site, out)
+const {onRequest} = await import(pathToFileURL(out + '/_middleware.js'))
 const visit = async (path, auth, range) => {
   const request = new Request('https://x.invalid' + encodeURI(path), {headers: {'User-Agent': 'Mozilla/5.0', ...(range && {Range: range}), ...(auth && {Authorization: 'Basic ' + btoa('maria:pw')})}})
   Object.defineProperty(request, 'cf', {value: {country: 'PL'}})
@@ -132,7 +132,7 @@ class SiteVideo(unittest.TestCase):
         script = self.tmp / "visit.mjs"
         script.write_text(VISIT, encoding="utf-8")
         paths = [vs[p][k] for p in (True, False) for k in ("url", "thumb")]
-        r = subprocess.run([node(), str(script), str(SITE_MJS), str(self.out / "site.json"), str(self.tmp / "mw.mjs")],
+        r = subprocess.run([node(), str(script), str(SITE_MJS), str(self.out / "site.json"), str(self.tmp / "mw")],
                            input=json.dumps(paths), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         got = json.loads(r.stdout)

@@ -36,6 +36,17 @@ export const api = createApi({
     research: b.query<ResearchFile, string>({query: v => `research.json?v=${encodeURIComponent(v)}`}),  // «Что ещё искать»
     review: b.query<ReviewFile, string>({query: v => `review.json?v=${encodeURIComponent(v)}`}),  // «Сверка»
     progress: b.query<ProgressFile, string>({query: v => `progress.json?v=${encodeURIComponent(v)}`}),  // «Состояние дерева», «Что нового»
+    // Можно ли отправить заметку владельцу и кто вошёл (/api/notes, functions/_notes.js). Не настроено, робот, сервер
+    // разработки (вместо ответа — главная) — null: кнопок отправки нет.
+    sender: b.query<{mail: string | null} | null, void>({
+      queryFn: async () => {
+        try {
+          const r = await fetch('/api/notes'), json = (r.headers.get('content-type') ?? '').includes('json')
+          const x = r.ok && json ? await r.json() as {on?: boolean; mail?: string | null} : null
+          return {data: x?.on ? {mail: x.mail ?? null} : null}
+        } catch { return {error: {status: 'network', path: 'api/notes'}} }
+      },
+    }),
     // Профили взрослых в соцсетях — только владельцу и вошедшим через Google с привязанной почтой. Один файл на всех: остальным хостинг отвечает 403,
     // о ком бы ни шла речь. Отказ — это ответ «показывать нечего», а не ошибка: иначе спрашивали бы заново у каждого человека.
     profiles: b.query<ProfilesFile['people'], string>({
@@ -47,4 +58,4 @@ export const api = createApi({
     }),
   }),
 })
-export const {useIndexQuery, usePersonQuery, usePlaceQuery, useSourceQuery, useDocQuery, useGalleryQuery, useResearchQuery, useReviewQuery, useProgressQuery, useProfilesQuery} = api
+export const {useIndexQuery, usePersonQuery, usePlaceQuery, useSourceQuery, useDocQuery, useGalleryQuery, useResearchQuery, useReviewQuery, useProgressQuery, useProfilesQuery, useSenderQuery} = api

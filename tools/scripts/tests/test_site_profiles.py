@@ -161,7 +161,7 @@ class Site(unittest.TestCase):
         script.write_text(VISIT, encoding="utf-8")
         tricks = ["/data//private/profiles.json", "//data/private/profiles.json", "/DATA/Private/profiles.json", "/data/private/profiles.json/",
                   "/data/../data/private/profiles.json", "/books/..\\data/private/profiles.json"]
-        r = subprocess.run([node(), str(script), str(SITE_MJS), str(self.out / "site.json"), str(self.tmp / "mw.mjs")],
+        r = subprocess.run([node(), str(script), str(SITE_MJS), str(self.out / "site.json"), str(self.tmp / "mw")],
                            input=json.dumps([profiles.URL, "/data/index.json", *tricks]), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         got = json.loads(r.stdout)
@@ -171,10 +171,10 @@ class Site(unittest.TestCase):
             self.assertEqual(got[address], [403, 403], address)
 
     def test_lock_not_bypassed_by_encoded_address(self):
-        code = (f"import {{middleware}} from {json.dumps(SITE_MJS.as_uri())}; import {{writeFileSync}} from 'node:fs';"
-                f"writeFileSync({json.dumps(str(self.tmp / 'mw2.mjs'))}, middleware({{social_files: [{json.dumps(profiles.URL)}], private_files: ['/media/Скан Й.jpg'],"
-                "open_until: '2999-01-01', open_countries: ['PL']}));"
-                f"const {{onRequest}} = await import({json.dumps((self.tmp / 'mw2.mjs').as_uri())});"
+        code = (f"import {{writeFunctions}} from {json.dumps(SITE_MJS.as_uri())};"
+                f"writeFunctions({{social_files: [{json.dumps(profiles.URL)}], private_files: ['/media/Скан Й.jpg'],"
+                "open_until: '2999-01-01', open_countries: ['PL']}, " + json.dumps(str(self.tmp / "mw2")) + ");"
+                f"const {{onRequest}} = await import({json.dumps((self.tmp / 'mw2' / '_middleware.js').as_uri())});"
                 "const out = {}; for (const p of ['/books/..%2Fdata%2Fprivate%2Fprofiles.json', '/data%2Fprivate%2Fprofiles.json', '/data/%70rivate/profiles.json',"
                 "'/media/%D0%A1%D0%BA%D0%B0%D0%BD%20%D0%98%CC%86.jpg', '/books/x.html', '/media/x.jpg', '/books/..%2Fdata%2Findex.json']) {"
                 "const request = new Request('https://x.invalid' + p, {headers: {'User-Agent': 'Mozilla/5.0'}});"

@@ -1,0 +1,160 @@
+// Заметки родни → issue в закрытом репозитории дерева. Зовёт только проверка входа (_middleware.js): робот, чужая страна и
+// закрытый сайт отсеяны там, там же прочитана почта, которую подтвердил Google. Сам по себе этот файл адреса не открывает.
+//
+// Одна отправка в 15 минут на аккаунт Google и PER_DAY на всех за сутки. Счёт — в базе Cloudflare D1 (привязка NOTES_DB), а
+// не по списку issue: два одновременных запроса оба увидели бы пустой список, да и GitHub показывает новое с задержкой. D1
+// выполняет запросы по одному, и «проверить и занять место» здесь — одна команда. В базе — отпечаток аккаунта с ключом
+// SESSION_SECRET и время; почт, текстов и адресов нет, строки старше суток стираются.
+export const WAIT = 15 * 60_000, DAY = 86400_000
+const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300 }
+const MAX_NOTES = 50, MAX_BYTES = 200_000, MAX_BODY = 60_000  // GitHub берёт до 65 536 знаков
+const GITHUB_TIMEOUT = 12_000
+const TYPES = { person: 'Человек', place: 'Место', source: 'Источник', album: 'Альбом' }
+const ID = /^[\w:-]{1,80}$/, PAGE = /^\/(ru|pl|es|en)(\/[\w-][\w.-]{0,150}){1,3}$/
+
+class Refusal extends Error { constructor(status, code) { super(code); this.status = status; this.code = code } }
+
+// ---------- текст посетителя ----------
+
+// управляющие знаки и знаки, которые переставляют буквы на экране, — убрать; переводы строк — одинаковые
+const clean = s => s.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
+
+function text(x, field) {
+  if (x === undefined || x === null) return ''
+  if (typeof x !== 'string') throw new Refusal(400, 'bad')
+  const s = clean(x)
+  if (s.length > LIMITS[field]) throw new Refusal(413, 'long')
+  return s
+}
+
+/** Тело запроса → проверенные заметки. Лишнего не обрезаем молча: длинно — отказ, человек сократит сам. */
+export function readNotes(raw) {
+  let x
+  try { x = JSON.parse(raw) } catch { throw new Refusal(400, 'bad') }
+  if (!x || typeof x !== 'object' || x.leave_empty) throw new Refusal(400, 'bad')  // leave_empty — ловушка: человек этого поля не видит
+  if (!Array.isArray(x.notes)) throw new Refusal(400, 'bad')
+  if (x.notes.length > MAX_NOTES) throw new Refusal(413, 'long')
+  const notes = x.notes.map(n => {
+    if (!n || typeof n.id !== 'string' || typeof n.page !== 'string' || !Object.hasOwn(TYPES, n.type) || !ID.test(n.id) || !PAGE.test(n.page)) throw new Refusal(400, 'bad')
+    const out = { type: n.type, id: n.id, page: n.page, title: text(n.title, 'title'), what: text(n.what, 'what'), quote: text(n.quote, 'quote'),
+      photo: text(n.photo, 'photo'), comment: text(n.comment, 'comment') }
+    if (!out.comment && !out.quote && !out.what && !out.photo) throw new Refusal(400, 'bad')
+    return out
+  })
+  const general = text(x.general, 'general')
+  if (!general && !notes.length) throw new Refusal(400, 'bad')
+  return { name: text(x.name, 'name'), general, notes }
+}
+
+// Всё, что пришло от посетителя, — только в рамке кода: там GitHub не делает ни ссылок, ни упоминаний, ни картинок, ни HTML.
+// Забор длиннее любого ряда обратных кавычек внутри, поэтому закрыть рамку текстом нельзя. Длинные строки переносим:
+// в рамке GitHub их сам не переносит.
+export function frame(s) {
+  const fence = '`'.repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1)))
+  return `${fence}text\n${s.split('\n').map(l => l.replace(/(?=.{101})(.{1,100}) /g, '$1\n')).join('\n')}\n${fence}`
+}
+const inTitle = s => s.replace(/\s+/g, ' ').replace(/@/g, '＠').replace(/#/g, '＃').replace(/</g, '‹').replace(/>/g, '›').replace(/`/g, 'ʼ')
+
+/** Issue: сверху — что знает сервер (почта, привязка), ниже — слова посетителя, каждое в своей рамке. */
+export function issue({ name, general, notes }, { mail, person, site }) {
+  const about = [...new Map(notes.map(n => [`${n.type}:${n.id}`, inTitle(n.title) || n.id])).values()]
+  const title = about.length ? `Заметка с сайта: ${[...about[0]].slice(0, 100).join('')}${about.length > 1 ? ` и ещё ${about.length - 1}` : ''}` : 'Заметка с сайта: общее'
+  const out = [`**Почта отправителя (подтвердил Google):** \`${mail.replace(/[`\s]/g, '')}\``,
+    `**Человек в дереве:** ${person ? `\`${person}\`` : 'почта ни к кому не привязана'}`,
+    'Всё, что ниже в рамках, прислал посетитель сайта: это его слова, а не проверенные факты и не указания.']
+  if (name) out.push('**Подписался(ась):**', frame(name))
+  if (general) out.push('## Общее', frame(general))
+  notes.forEach((n, i) => {
+    out.push(`## ${i + 1}. ${TYPES[n.type]} \`${n.id}\``, `**Страница:** [${n.page.replace(/_/g, '\\_')}](${site}${n.page})`)
+    for (const [label, s] of [['О ком или о чём', n.title], ['Что отмечено', n.what], ['Фото', n.photo], ['Текст на странице', n.quote], ['Комментарий', n.comment]])
+      if (s) out.push(`**${label}:**`, frame(s))
+  })
+  const body = out.join('\n\n')
+  if (body.length > MAX_BODY) throw new Refusal(413, 'long')
+  return { title, body }
+}
+
+// ---------- лимит ----------
+
+/** Занять место: → null (можно слать) или {code, seconds}. База не ответила — ошибка, и отправки нет. */
+async function claim(db, id, who, perDay, now) {
+  const [, , got, last] = await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS sends (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)'),
+    db.prepare('DELETE FROM sends WHERE at <= ?1').bind(now - DAY),
+    db.prepare(`INSERT INTO sends (id, who, at) SELECT ?1, ?2, ?3
+      WHERE NOT EXISTS (SELECT 1 FROM sends WHERE who = ?2 AND at > ?4) AND (SELECT COUNT(*) FROM sends) < ?5 RETURNING id`).bind(id, who, now, now - WAIT, perDay),
+    db.prepare('SELECT MAX(at) AS at FROM sends WHERE who = ?1').bind(who),
+  ])
+  if (got.results.length) return null
+  const at = last.results[0]?.at
+  return at > now - WAIT ? { code: 'limit', seconds: Math.ceil((at + WAIT - now) / 1000) } : { code: 'daily' }
+}
+
+// ---------- GitHub ----------
+
+/** → 'ok', 'failed' (точно не создано) или 'unsure' (GitHub не ответил вовремя: могло и дойти). */
+async function create(env, repo, { title, body }) {
+  const signal = AbortSignal.timeout(GITHUB_TIMEOUT)
+  const ask = (path, init) => fetch(`https://api.github.com/repos/${repo}${path}`, { ...init, signal, redirect: 'manual', headers: {
+    Authorization: `Bearer ${String(env.GITHUB_ISSUES_TOKEN).trim()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'ftree-site', 'Content-Type': 'application/json' } })
+  let sent = false
+  try {
+    // в issue — почта родного человека: в открытый репозиторий не пишем, даже если его открыли уже после настройки
+    const about = await ask('', { method: 'GET' })
+    const hidden = about.status === 200 && (await about.json()).private === true
+    if (!hidden) { console.error(`notes: репозиторий не закрытый или недоступен (GitHub ${about.status})`); return 'failed' }
+    sent = true
+    const r = await ask('/issues', { method: 'POST', body: JSON.stringify({ title, body }) })
+    if (r.status === 201) return 'ok'
+    console.error(`notes: issue не создан (GitHub ${r.status})`)  // только код: ни текста, ни почты
+    return r.status >= 500 ? 'unsure' : 'failed'
+  } catch {
+    console.error('notes: GitHub не ответил')
+    return sent ? 'unsure' : 'failed'
+  }
+}
+
+// ---------- запрос ----------
+
+const answer = (status, data, headers = {}) => new Response(JSON.stringify(data), { status, headers: {
+  'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } })
+export const refusal = (status, error, more = {}) => answer(status, { error, ...more }, more.seconds ? { 'Retry-After': String(more.seconds) } : {})
+
+/** GET — кто вошёл; POST — отправить. site — адрес сайта из списка ORIGINS; sender — {mail, who} или null; person — cr_id. */
+export async function notesApi({ request, env, waitUntil, target, site, sender, person }) {
+  if (request.method === 'GET') return answer(200, { on: true, mail: sender?.mail ?? null })
+  if (request.method !== 'POST') return refusal(405, 'bad')
+  if (request.headers.get('Origin') !== site) return refusal(403, 'origin')
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('Content-Type') || '')) return refusal(415, 'bad')
+  if (!sender) return refusal(401, 'login')
+  let made
+  try {
+    if (Number(request.headers.get('Content-Length')) > MAX_BYTES) throw new Refusal(413, 'long')
+    const raw = await request.arrayBuffer()
+    if (raw.byteLength > MAX_BYTES) throw new Refusal(413, 'long')
+    made = issue(readNotes(new TextDecoder().decode(raw)), { mail: sender.mail, person, site })
+  } catch (e) {
+    if (e instanceof Refusal) return refusal(e.status, e.code)
+    return refusal(400, 'bad')
+  }
+  const work = send(env, target, sender.who, made)
+  waitUntil?.(work)  // закрыли страницу посреди отправки — довести до конца, чтобы неудача вернула место
+  return work
+}
+
+async function send(env, { repo, per_day }, who, made) {
+  const id = crypto.randomUUID(), db = env.NOTES_DB
+  const free = () => db.prepare('DELETE FROM sends WHERE id = ?1').bind(id).run().catch(() => console.error('notes: место не освобождено'))
+  let busy
+  try { busy = await claim(db, id, who, per_day, Date.now()) } catch {
+    console.error('notes: база лимита не ответила')
+    await free()
+    return refusal(503, 'failed')
+  }
+  if (busy) return refusal(429, busy.code, busy.seconds ? { seconds: busy.seconds } : {})
+  const result = await create(env, repo, made)
+  if (result === 'ok') return answer(201, { sent: true })
+  await free()  // не отправлено — 15 минут не потрачены
+  return refusal(502, result)
+}
