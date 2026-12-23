@@ -49,6 +49,10 @@ class Refused(Exception):
     """Дальше нельзя: что-то не совпало или телефон не готов. Текст — для человека."""
 
 
+class AlreadySaved(Refused):
+    """Этот снимок уже в галерее телефона: Viber убирает «Save to gallery» у сохранённых."""
+
+
 class WrongScreen(Refused):
     """Открыто не то окно, что ждали. Вся цепочка останавливается: ни касаний, ни «назад» дальше не будет."""
 
@@ -97,6 +101,7 @@ PHOTO_TIME, PHOTO_DAY, CHAT_TEXT = "timestampView", "dateHeaderView", "textMessa
 VIEWER_IMAGE, VIEWER_LOAD, VIEWER_MENU = "image", "downloadButton", "toolbar_overflow_button"
 VIEWER_SIGN = "menu_share"                 # есть только в просмотре; в чате на том же месте — кнопка звонка
 SAVE_ITEM = "Save to gallery"              # единственный пункт меню, который нажимаем
+MENU_SIGNS = (SAVE_ITEM, "Show in chat")   # по ним узнаём меню просмотра
 SAVE_DIRECT = "menu_save_to_gallery"       # телефон лежит боком: кнопка видна сразу, а пункта в меню нет
 LOAD_SECONDS, SAVE_SECONDS = 45, 5         # сохранённый файл появляется за 1–2 с
 SMALL = 1000                               # длинная сторона меньше — возможно, превью, а не снимок (обычно 1600)
@@ -372,6 +377,7 @@ class Taken:
     head: str
     up: Item | None
     down: Item | None
+    old: bool = False                # уже лежит в галерее телефона
 
 
 def fill_captions(taken: list[Taken]) -> None:
@@ -397,9 +403,9 @@ def viewer_number(nodes: list[Node], app: App) -> str:
 
 
 def save_menu(nodes: list[Node], app: App) -> bool:
-    """Открыто меню просмотра с «Save to gallery». Самого просмотра под меню телефон может не показать, поэтому он не
+    """Открыто меню просмотра. Самого просмотра под меню телефон не показывает (проверено 23.12.2026), поэтому он не
     обязателен; но кнопок звонка, поля ввода и имени чата на экране быть не должно."""
-    return (any(n.package == app.package and n.text == SAVE_ITEM for n in nodes)
+    return (any(n.package == app.package and n.text in MENU_SIGNS for n in nodes)
             and not any(CALL_ID.search(n.id) for n in nodes if n.package == app.package)
             and not by_id(nodes, app, app.entry) and chat_title(nodes, app) is None)
 
@@ -424,7 +430,10 @@ def adb(*args: str, timeout: float = 20) -> str:
     except subprocess.TimeoutExpired:
         raise Refused(f"телефон не ответил за {timeout:.0f} с: проверьте кабель") from None
     if r.returncode:
-        raise Refused(f"adb: {(r.stderr or r.stdout).strip()}")
+        why = (r.stderr or r.stdout).strip()
+        if re.search(r"device .*(not found|offline)|no devices", why):
+            raise Refused("телефон отключился от Mac: проверить кабель и начать команду заново")
+        raise Refused(f"adb: {why}")
     return r.stdout
 
 
@@ -551,7 +560,7 @@ class Phone(Tapper):
         """Тянуть переписку вниз, к старому. Не swipe_ext: он тянет от середины экрана, то есть вдвое меньше, чем просят."""
         x, high = self.u2.window_size()[0] // 2, bottom - top
         start = top + int(high * 0.2)
-        self.u2.swipe(x, start, x, start + int(high * SCROLL_PART), duration=0.6)
+        self.u2.swipe(x, start, x, start + int(high * SCROLL_PART), duration=0.3)
 
     def scroll_down(self) -> None:
         self.u2.swipe_ext("up", scale=0.8)
@@ -744,10 +753,12 @@ def press_save(phone, app: App) -> None:
     phone.tap(found[0], viewer)
     if found[0].id == SAVE_DIRECT:
         return
-    item = wait_still(phone, lambda ns: save_menu(ns, app) and [n for n in ns if n.package == app.package
-                                                                and n.text == SAVE_ITEM])
+    menu = wait_still(phone, lambda ns: ns if save_menu(ns, app) else None)
+    if not menu:
+        raise Refused("меню просмотра не открылось — не сохранён")
+    item = [n for n in menu if n.package == app.package and n.text == SAVE_ITEM]
     if not item:
-        raise Refused(f"в меню нет «{SAVE_ITEM}» — не сохранён")
+        raise AlreadySaved(f"в меню нет «{SAVE_ITEM}»: этот снимок уже сохраняли, он в галерее телефона")
     phone.tap(item[0], lambda ns: save_menu(ns, app))
 
 
@@ -834,6 +845,11 @@ def cmd_photos(phone, a) -> None:
             print(f"\n{t.head}")
             for where, x in (("выше", t.up), ("ниже", t.down)):
                 print(f"  {where}: " + (f"({x.side}, {x.time or '—'}) {x.text}" if x else "текста рядом на экране нет"))
+    if any(t.old for t in taken):
+        newest = sorted(phone.files(PHOTOS_DIR).items(), key=lambda x: -x[1][1])[:a.last + 3]
+        print(f"\nуже сохранённые — среди последних файлов {PHOTOS_DIR} (забрать: adb pull -a <файл>):")
+        for name, (size, when) in newest:
+            print(f"  {time.strftime('%d.%m.%Y %H:%M', time.localtime(when))}  {size} байт  {name}")
     print(f"\nсохранено {saved} из {a.last}, от новых к старым; какая подпись к какому снимку — решает человек")
     if saved < a.last:
         raise Refused("забраны не все снимки — причины выше" if tried >= a.last else
@@ -873,7 +889,7 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                 continue
             done.add(number)
             tried += 1
-            started = time.monotonic()
+            started, old = time.monotonic(), False
             try:
                 result = save_photo(phone, app, out)
                 saved += 1
@@ -883,12 +899,12 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                 ns = phone.nodes()
                 if not is_viewer(ns, app) and not save_menu(ns, app):
                     raise WrongScreen(f"просмотр снимка закрылся сам ({e}) — остановились") from e
-                result = f"✋ {e}"
+                result, old = f"✋ {e}", isinstance(e, AlreadySaved)
             took = time.monotonic() - started
             who = f"«{a.name}»" if photo.side == "слева" else "владелец телефона"
             taken.append(Taken(f"[{state}] {result}\n  прислал: {who} ({photo.side}), "
                                f"{' '.join(x for x in (photo.day, photo.time) if x) or 'время не видно'}; {took:.1f} с",
-                               up, down or (below if waited else None)))
+                               up, down or (below if waited else None), old))
             back_to_chat(phone, app, a.name)
             if tried >= a.last or first:
                 break
@@ -903,6 +919,9 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
         before, nodes = nodes, settle(phone)
         moved = chat_items(nodes, app) != chat_items(before, app)
         if not moved and not put_off:
+            left = min((int(x) for x in done), default=1) - 1
+            if left:
+                print(f"⚠ начало чата, а в просмотре есть ещё старше: {left} — в чате их не видно (видео или удалённое сообщение)")
             break                                             # начало переписки
         waited = put_off
     missed = gaps([int(x) for x in done])

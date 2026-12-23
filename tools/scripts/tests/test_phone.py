@@ -263,10 +263,10 @@ class FakeViber(ph.Tapper):
     serial, TOP, BOTTOM = "TEST", 200, 2000
 
     def __init__(self, feed, lazy=False, broken=(), stale=(), close_after=None, sideways=False,
-                 menu_hides=False, counter=True):
+                 menu_hides=True, counter=True, in_gallery=()):
         """lazy — снимок сохранится только после кнопки загрузки; sideways — телефон лежит боком; menu_hides — под
         открытым меню просмотра не видно."""
-        self.sideways, self.menu_hides, self.counter = sideways, menu_hides, counter
+        self.sideways, self.menu_hides, self.counter, self.in_gallery = sideways, menu_hides, counter, in_gallery
         self.BOTTOM = 850 if sideways else 2000
         self.feed, self.lazy, self.broken, self.stale = feed, lazy, set(broken), set(stale)
         self.close_after, self.backs = close_after, 0
@@ -290,7 +290,9 @@ class FakeViber(ph.Tapper):
             if self.menu:
                 return ph.parse(screen(root, *([] if self.menu_hides else [el("viber", "image", "", 900),
                                                                           el("viber", "menu_share", "", 150)]),
-                                       el("viber", "title", "Delete", 300), el("viber", "title", "Save to gallery", 100)))
+                                       el("viber", "title", "Delete", 300), el("viber", "title", "Show in chat", 200),
+                                       *([] if self.open in self.in_gallery else
+                                         [el("viber", "title", "Save to gallery", 100)])))
             return ph.parse(screen(root, el("viber", "image", "", 300), el("viber", "menu_share", "", 220),
                                    *([el("viber", "", f"{self.photos.index(self.open) + 1}/{len(self.photos)}", 100)]
                                      if self.counter else []),
@@ -483,7 +485,7 @@ class Photos(unittest.TestCase):
 
     def test_sideways_and_hidden_viewer(self):
         """Боком — прямая кнопка и мало места; вертикально просмотр под меню может быть не виден."""
-        for p in (FakeViber(self.FEED, sideways=True), FakeViber(self.FEED, menu_hides=True)):
+        for p in (FakeViber(self.FEED, sideways=True), FakeViber(self.FEED, menu_hides=False)):
             shutil.rmtree(self.out)
             text = self.go(p, 4)
             self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 4, 7)])
@@ -513,6 +515,14 @@ class Photos(unittest.TestCase):
                 self.assertRaises(ph.Refused) as e:
             a.run(p, a)
         return str(e.exception)
+
+    def test_already_saved_photo_is_named(self):
+        """Viber убирает «Save to gallery» у снимка из галереи: сказать это, показать последние файлы и идти дальше."""
+        p = FakeViber(self.FEED, in_gallery=[7])
+        text = self.go(p, 2, ok=False)
+        self.assertIn("уже сохраняли", text)
+        self.assertIn("IMG-old-V.jpg", text)
+        self.assertEqual([x.name for x in self.out.iterdir()], ["IMG-4-V.jpg"])
 
     def test_gaps(self):
         self.assertEqual((ph.gaps([7, 5, 4]), ph.gaps([3, 2]), ph.gaps([])), ([6], [], []))
