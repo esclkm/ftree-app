@@ -1635,7 +1635,7 @@ class SiteExtras(export.Extras):
     site_data по одной; стык остаётся."""
 
     def __init__(self):
-        self.private = set(doc_scans_of_living()) | set(social_photos_of_minors())
+        self.private = set(doc_scans_of_living())
         self.place_stem = {pl["id"]: stem for stem, pl in places.items()}
 
     def names(self, pid):
@@ -1996,25 +1996,6 @@ def doc_scans_of_living():
 
 
 @functools.cache
-def social_photos_of_minors():
-    """Снимки детей из соцсетей (оригинал — в 1_sources/found/social_profiles/) — по паролю, у кого бы в галерее они ни
-    висели: и у матери. Ребёнок — живой, кому по полю born ещё нет 18 или возраст не понять («после 2005»). Из закрытого
-    снимка вырезан чей-то аватар (avatar_from) — закрыт и файл вырезки, в какой бы папке он ни лежал."""
-    folder = paths.SOURCES / "found" / "social_profiles"
-    social = {N(p.name) for p in folder.rglob("*")}  # по имени: обработанная копия под тем же именем — тот же снимок
-    linked = lambda d, *keys: [m for k in keys for m in as_list(d["f"].get(k)) if m]
-    today, out = datetime.date.today(), set()
-    for d in people.values():
-        if living(d) and profiles.age_group(dates.parse_card(str(d["f"].get("born") or "")), today) != "adult":
-            out |= {"/" + N(u) for m in linked(d, "media", "avatar", "avatar_from")
-                    if N(link_target(m)) in social and (u := photo(m))}
-    for d in people.values():
-        if any((u := photo(m)) and "/" + N(u) in out for m in linked(d, "avatar_from")):
-            out |= {"/" + N(u) for m in linked(d, "avatar") if (u := photo(m))}
-    return sorted(out)
-
-
-@functools.cache
 def open_videos():
     """Имена видео, которые можно смотреть без пароля: названы в поле `media_open` карточки человека, места или источника —
     владелец дерева посмотрел, и живых там не видно и не слышно. Кто в кадре, программа не знает, поэтому всякое другое
@@ -2091,7 +2072,6 @@ def private_files():
         if len(text.strip()) < 50 or EMAIL.search(text) or PHONE.search(text) or no_address(text) != text:
             private.append("/files/" + N(f.name))
     private += doc_scans_of_living()
-    private += social_photos_of_minors()
     private += private_videos()
     private += sorted({x["cover"] for ds in docs_of.values() for x in ds if x["private"] and x["cover"]})
     return private

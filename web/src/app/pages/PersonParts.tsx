@@ -6,8 +6,7 @@ import type {Lang, PersonFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
 import {BioMd} from '../BioMd'
 import {useLightbox} from '../Lightbox'
-import {faceOf, LockedPhoto, useAccess, withPrivate} from '../PrivatePhoto'
-import type {Media} from '../Videos'
+import {type Media, photosOf} from '../Videos'
 import {dateIn, nameIn, titleIn, useLang, useT} from '../i18n'
 import {Md} from '../Md'
 import {PersonMap} from '../PersonMap'
@@ -109,9 +108,9 @@ export function Recollections({bio}: {bio: Bio}) {
 
 export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
   const t = useT()
-  const shown = withPrivate(p.media)
+  const shown = photosOf(p.media)
   // одно фото — уже в шапке; но если в шапке лицо, вырезанное из общего снимка, сам снимок показываем здесь
-  const inHeader = !p.avatar || (!!faceOf(p) && p.avatar.url === shown[0]?.url)
+  const inHeader = !p.avatar || p.avatar.private || p.avatar.url === shown[0]?.url
   if (!shown.length || (shown.length < 2 && inHeader)) return null
   return <MediaGallery media={shown} ix={ix} title={t('photos')} />
 }
@@ -120,20 +119,18 @@ export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
  *  Порядок — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year). */
 export function MediaGallery({media, ix, title}: {media: Media[]; ix: Lookup; title: string}) {
   const t = useT(), lb = useLightbox(), lang = useLang()
-  const shown = withPrivate(media)
-  const access = useAccess(shown.find(m => m.private)?.url)
+  const shown = photosOf(media)
   if (!shown.length) return null
-  const visible = shown.filter(m => !m.private || access === 'open')
   // кто где на общем фото: рамки с именами (на сайте только те, кто есть в списке людей)
-  const shots = visible.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
+  const shots = shown.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
     info: m.details?.length || m.origin ? <PhotoAbout m={m} /> : undefined, faces: (m.faces ?? []).flatMap(f => {
     const x = ix.people.get(f.person)
     return x ? [{name: `${nameIn(x.names, lang)}${x.life ? ` ${x.life}` : ''}`, box: f.region, body: f.body}] : []
   })}))
   return <section className="card">
     <h2><Icon name="pics" />{title}</h2>
-    <div className="gallery">{shown.map(m => !visible.includes(m) ? <LockedPhoto key={m.url} access={access} /> :
-      <a key={m.url} href={m.url} className="pin-host" onClick={e => { e.preventDefault(); lb(shots, visible.indexOf(m)) }}><img loading="lazy" src={m.url} alt="" />
+    <div className="gallery">{shown.map((m, i) =>
+      <a key={m.url} href={m.url} className="pin-host" onClick={e => { e.preventDefault(); lb(shots, i) }}><img loading="lazy" src={m.url} alt="" />
         <PhotoPin photo={{url: m.url, family: true}} where={t('nw_media')} /></a>)}</div>
   </section>
 }
@@ -176,11 +173,11 @@ export function Documents({p}: {p: PersonFile}) {
   </section>
 }
 
-/** Портрет; нет фото или оно закрыто, а человек не вошёл, — круг с инициалами того же цвета, что в дереве (у неизвестного — значок) */
+/** Портрет; нет фото — круг с инициалами того же цвета, что в дереве (у неизвестного — значок) */
 export function Avatar({p, ix}: {p: PersonFile; ix: Lookup}) {
   const lang = useLang(), lb = useLightbox(), t = useT()
-  const a = faceOf(p), access = useAccess(a?.private ? a.url : undefined)
-  if (a && access === 'open') return <a className="avatar pin-host" href={a.url} onClick={e => { e.preventDefault(); lb([{src: a.url}], 0) }}><img src={a.url} alt="" />
+  const a = p.avatar && !p.avatar.private ? p.avatar : undefined
+  if (a) return <a className="avatar pin-host" href={a.url} onClick={e => { e.preventDefault(); lb([{src: a.url}], 0) }}><img src={a.url} alt="" />
     <PhotoPin photo={{url: a.url, family: true}} where={t('nw_portrait')} /></a>
   const x = ix.people.get(p.id)
   return <span className={`avatar ph c${x?.color ?? 0}`}>{x?.initials ? nameIn(x.initials, lang) : <Icon name="person" />}</span>
