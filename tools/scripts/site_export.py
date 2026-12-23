@@ -48,7 +48,7 @@ from cards.places import text_of as place_text_of  # noqa: E402
 from cards.notes import N, as_list, link_target, year  # noqa: E402,F401 — ими пользуются и другие скрипты (import site_export as b)
 from site_data.names import (CYR, PLACE_LATIN, PLACE_SLUG_KEEP, assign_slugs, latin, latin_place, person_names, person_slugs, remember_slugs, place_names,  # noqa: E402,F401
                              slugify, translit)
-from site_data import eras, export, life  # noqa: E402
+from site_data import access, eras, export, life, profiles  # noqa: E402
 import living as living_rule  # noqa: E402
 from site_data import progress as site_progress  # noqa: E402
 from site_data.eras import ERA_TR  # noqa: E402,F401
@@ -453,8 +453,17 @@ lifeline|Линия жизни|Linia życia|Línea de vida|Timeline
 memory|Память|Pamięć|Memoria|Remembrance
 recollections|Воспоминания|Wspomnienia|Recuerdos|Memories
 open_questions|Открытые вопросы|Otwarte pytania|Preguntas abiertas|Open questions
+social|В соцсетях|W mediach społecznościowych|En redes sociales|On social media
+ig_show|Показать фото из Инстаграма|Pokaż zdjęcia z Instagrama|Mostrar fotos de Instagram|Show photos from Instagram
+ig_frame|Последние фото из Инстаграма|Najnowsze zdjęcia z Instagrama|Últimas fotos de Instagram|Latest photos from Instagram
+ig_loading|Инстаграм загружается — это может занять до 10 секунд…|Instagram się wczytuje — może to potrwać do 10 sekund…|Instagram se está cargando; puede tardar hasta 10 segundos…|Instagram is loading — this can take up to 10 seconds…
+ig_slow|Инстаграм долго не отвечает. Возможно, он недоступен в вашей стране — попробуйте открыть профиль по ссылке ниже.|Instagram długo nie odpowiada. Może być niedostępny w Twoim kraju — spróbuj otworzyć profil przez link poniżej.|Instagram tarda en responder. Puede que no esté disponible en su país; pruebe a abrir el perfil con el enlace de abajo.|Instagram is taking too long to respond. It may be unavailable in your country — try opening the profile with the link below.
+ig_ready|Фото появляются не сразу — до 10 секунд. Если вместо них сообщение, что ссылка не работает, профиль, скорее всего, закрыт.|Zdjęcia pojawiają się po chwili — do 10 sekund. Jeśli zamiast nich widać komunikat, że link nie działa, profil jest najpewniej prywatny.|Las fotos tardan un poco en aparecer, hasta 10 segundos. Si en su lugar sale un aviso de que el enlace no funciona, lo más probable es que el perfil sea privado.|Photos take a moment to appear, up to 10 seconds. If you see a message that the link is broken instead, the profile is most likely private.
+ig_open|Открыть в Инстаграме|Otwórz w Instagramie|Abrir en Instagram|Open in Instagram
+fb_open|Открыть в Фейсбуке|Otwórz na Facebooku|Abrir en Facebook|Open in Facebook
+social_note|Профиль может быть закрыт, а сама соцсеть — недоступна (в России Инстаграм и Фейсбук заблокированы). Этот раздел видят только родные, вошедшие через Google.|Profil może być prywatny, a sam serwis niedostępny (w Rosji Instagram i Facebook są zablokowane). Tę część widzą tylko krewni zalogowani przez Google.|El perfil puede ser privado y la red social puede no estar disponible (en Rusia, Instagram y Facebook están bloqueados). Esta sección solo la ven los familiares que han entrado con Google.|The profile may be private, and the network itself may be unavailable (Instagram and Facebook are blocked in Russia). Only relatives who logged in with Google see this section.
 videos|Видео|Filmy|Vídeos|Videos
-video_locked|Это видео открывается по паролю|Ten film otwiera się po podaniu hasła|Este vídeo se abre con contraseña|This video opens with a password
+video_locked|Это видео открывается после входа|Ten film otwiera się po zalogowaniu|Este vídeo se abre después de entrar|This video opens after you log in
 video_login|Войти|Zaloguj się|Entrar|Log in
 video_failed|Видео не загрузилось — попробуйте ещё раз|Nie udało się wczytać filmu — spróbuj ponownie|El vídeo no se cargó; inténtelo de nuevo|The video did not load — try again
 video_play|Смотреть видео|Obejrzyj film|Ver el vídeo|Play the video
@@ -1626,7 +1635,7 @@ class SiteExtras(export.Extras):
     site_data по одной; стык остаётся."""
 
     def __init__(self):
-        self.private = set(doc_scans_of_living())
+        self.private = set(doc_scans_of_living()) | set(social_photos_of_minors())
         self.place_stem = {pl["id"]: stem for stem, pl in places.items()}
 
     def names(self, pid):
@@ -1987,6 +1996,25 @@ def doc_scans_of_living():
 
 
 @functools.cache
+def social_photos_of_minors():
+    """Снимки детей из соцсетей (оригинал — в 1_sources/found/social_profiles/) — по паролю, у кого бы в галерее они ни
+    висели: и у матери. Ребёнок — живой, кому по полю born ещё нет 18 или возраст не понять («после 2005»). Из закрытого
+    снимка вырезан чей-то аватар (avatar_from) — закрыт и файл вырезки, в какой бы папке он ни лежал."""
+    folder = paths.SOURCES / "found" / "social_profiles"
+    social = {N(p.name) for p in folder.rglob("*")}  # по имени: обработанная копия под тем же именем — тот же снимок
+    linked = lambda d, *keys: [m for k in keys for m in as_list(d["f"].get(k)) if m]
+    today, out = datetime.date.today(), set()
+    for d in people.values():
+        if living(d) and profiles.age_group(dates.parse_card(str(d["f"].get("born") or "")), today) != "adult":
+            out |= {"/" + N(u) for m in linked(d, "media", "avatar", "avatar_from")
+                    if N(link_target(m)) in social and (u := photo(m))}
+    for d in people.values():
+        if any((u := photo(m)) and "/" + N(u) in out for m in linked(d, "avatar_from")):
+            out |= {"/" + N(u) for m in linked(d, "avatar") if (u := photo(m))}
+    return sorted(out)
+
+
+@functools.cache
 def open_videos():
     """Имена видео, которые можно смотреть без пароля: названы в поле `media_open` карточки человека, места или источника —
     владелец дерева посмотрел, и живых там не видно и не слышно. Кто в кадре, программа не знает, поэтому всякое другое
@@ -2063,12 +2091,13 @@ def private_files():
         if len(text.strip()) < 50 or EMAIL.search(text) or PHONE.search(text) or no_address(text) != text:
             private.append("/files/" + N(f.name))
     private += doc_scans_of_living()
+    private += social_photos_of_minors()
     private += private_videos()
     private += sorted({x["cover"] for ds in docs_of.values() for x in ds if x["private"] and x["cover"]})
     return private
 
 
-def site_json(private):
+def site_json(private, linked):
     """site.json — всё, что сборщику нужно сверх data/ (схема web/schema/site.schema.json)."""
     site = paths.CONFIG.get("site", {})  # вход без пароля: до какой даты и из каких стран (ftree.toml, [site])
     until = str(site.get("open_until") or "")
@@ -2079,6 +2108,8 @@ def site_json(private):
             "tree": destinations.tree_name(), "owner_login": re.sub(r"[^A-Za-z0-9_.-]", "", str(site.get("owner_login") or "")),
             "realm": re.sub(r"[^\x20-\x7E]|[\"\\\\]", "", str(site.get("realm") or "")),
             "private_files": list(dict.fromkeys(private)), "open_until": until,
+            # профили в соцсетях — всегда, даже если файл пуст; кому их видно — «linked» (site_data/access.py) и владелец
+            "social_files": [profiles.URL], "linked": linked,
             "open_countries": [str(c) for c in site.get("open_countries", [])], "deploy": {"targets": targets},
             "counts": {"people": len(people), "places": len(places), "docs": len(docs), "albums": len(albums),
                        "no_bio": sum(not d["st"]["bio"] for d in people.values()),
@@ -2092,6 +2123,7 @@ def run(data_only=False):
     tree = cards.load()
     if tree.errors:
         sys.exit("Карточки не по правилам — выгрузка не сделана (rodo check-cards):\n" + "\n".join(map(str, tree.errors)))
+    linked = access.linked(tree)
     OUT.mkdir(parents=True, exist_ok=True)
     write_data(tree)
     if data_only:
@@ -2106,13 +2138,15 @@ def run(data_only=False):
     for f in (OUT / "media").rglob("*.jpg") if (OUT / "media").exists() else ():  # фото, сжатые до 27.09.2026 под старым именем с номером дома
         if no_address(N(f.stem)) != N(f.stem):
             f.unlink(missing_ok=True)
-    site = site_json(private_files())
+    site = site_json(private_files(), linked)
     text = json.dumps(site, ensure_ascii=False, indent=1)
     if not (OUT / "site.json").exists() or (OUT / "site.json").read_text(encoding="utf-8") != text:
         (OUT / "site.json").write_text(text, encoding="utf-8")
     c = site["counts"]
     print(f"Выгрузка: {OUT} — людей {c['people']}, мест {c['places']}, заметок {c['docs']}, файлов {c['files']}; "
           f"без биографии {c['no_bio']}; альбомов {c['albums']}; только по паролю — {c['private']}")
+    print(profiles.summary(profiles.collect(tree)[1]))
+    print(f"Вход через Google: привязано почт {len(linked)}, людей {len(set(linked.values()))}")
     for rel, why in skipped_videos.items():
         print(f"⚠ ВИДЕО НЕ ВОШЛО НА САЙТ: {rel} — {why}")
 

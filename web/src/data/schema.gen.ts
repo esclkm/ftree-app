@@ -31,6 +31,7 @@ export interface SiteData {
   progress: ProgressFile;
   doc: DocFile;
   site: SiteFile;
+  profiles: ProfilesFile;
 }
 /**
  * Лёгкий список всех для поиска, дерева, «кем приходится» и карты. Заменяет tree_data.js, kin_data.js и map_data.js: один человек — одна запись, разводы — один раз. Всё подробное — в файле человека.
@@ -1262,6 +1263,16 @@ export interface SiteFile {
    */
   private_files: string[];
   /**
+   * Профили взрослых в соцсетях (/data/private/…): только владельцу и вошедшим через Google с привязанной почтой, по общему паролю — нет.
+   */
+  social_files?: string[];
+  /**
+   * Чья почта привязана: отпечаток почты (SHA-256, site_data/access.py) → номер человека. Самих почт здесь нет. Вписывается в проверку входа на сервере.
+   */
+  linked?: {
+    [k: string]: string;
+  };
+  /**
    * Имя владельца сайта для пароля SITE_PASSWORD: [site] owner_login в ftree.toml; пусто — только USER_<ИМЯ>.
    */
   owner_login?: string;
@@ -1305,4 +1316,22 @@ export interface SiteFile {
    * Имя дерева ([tree] name) — для файлов этого дерева на Mac (секрет зеркала ~/.config/ftree/<имя>/proxy_key).
    */
   tree?: string;
+}
+/**
+ * Только владельцу и вошедшим через Google с привязанной почтой: файл всегда в social_files (site.json), остальным — 403. Подтверждённые профили взрослых из строк «Ссылка» карточки (site_data/profiles.py). Один на всех и есть всегда, даже пустой: по ответу хостинга нельзя узнать, у кого профиль есть. Только имена аккаунтов — адрес собирает приложение.
+ */
+export interface ProfilesFile {
+  schema: "profiles/1";
+  /**
+   * cr_id человека → его аккаунты.
+   */
+  people: {
+    [k: string]: {
+      instagram?: string[];
+      /**
+       * Имя или «profile.php?id=<номер>».
+       */
+      facebook?: string[];
+    };
+  };
 }

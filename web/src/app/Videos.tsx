@@ -52,7 +52,7 @@ function Video({m}: {m: Media}) {
     {src ? <div className="video-box"><video src={src} poster={poster ? m.thumb : undefined} controls autoPlay playsInline
         onError={() => { if (src === m.url) void start(true); else setState('failed') }} /></div>
       : state === 'locked' ? <div className="video-box"><div className="video-note">{t('video_locked')}
-        <a className="btn tonal" href="/login">{t('video_login')}</a></div></div>
+        <a className="btn tonal" href={`/login?back=${encodeURIComponent(location.pathname)}`}>{t('video_login')}</a></div></div>
       : <button type="button" className="video-box" aria-label={t('video_play')} aria-busy={state === 'loading'} onClick={() => { if (state !== 'loading') void start() }}>
         {poster && <img src={m.thumb} alt="" onError={() => setPoster(false)} />}
         {state === 'failed' ? <span className="video-note">{t('video_failed')}</span>

@@ -43,11 +43,26 @@ export function readSite(data) {
   return site
 }
 
-/** Проверка входа (functions/_middleware.js) с закрытыми файлами, сроком и странами открытого входа из site.json. */
+/** Всё из data/private/ обязано быть в social_files: иначе проверка входа отдала бы его любому. Нет — сайт не собираем. */
+export function guardPrivate(data, site) {
+  const dir = join(data, 'data', 'private')
+  const open = (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : [])
+    .filter(n => !statSync(join(dir, n)).isDirectory()).map(n => `/data/private/${n}`).filter(n => !(site.social_files ?? []).includes(n))
+  if (open.length) throw new Error(`закрытые данные не названы в social_files (site.json): ${open.join(', ')} — нужна полная выгрузка (rodo site export)`)
+}
+
+/** Адреса, на которые Google может вернуть человека после входа: url целей, где есть проверка входа (у folder её нет). */
+export const origins = site => (site.deploy?.targets ?? []).filter(t => t.url && t.kind !== 'folder').map(t => new URL(t.url).origin)
+
+/** Проверка входа (functions/_middleware.js) с закрытыми файлами, сроком и странами открытого входа, адресами сайта и
+ *  привязанными почтами (отпечатками) из site.json. */
 export function middleware(site) {
   let text = readFileSync(join(ASSETS, 'functions', '_middleware.js'), 'utf8')
   for (const [old, value] of [
     ['/*PRIVATE_FILES*/', JSON.stringify(site.private_files).slice(1, -1)],
+    ['/*SOCIAL_FILES*/', JSON.stringify(site.social_files ?? []).slice(1, -1)],
+    ['/*ORIGINS*/', JSON.stringify(origins(site)).slice(1, -1)],
+    ['/*LINKED*/', JSON.stringify(Object.entries(site.linked ?? {})).slice(1, -1)],
     ['/*OPEN_COUNTRIES*/', JSON.stringify(site.open_countries).slice(1, -1)],
     ["const OPEN_UNTIL = ''", `const OPEN_UNTIL = '${site.open_until}'`],
     ["const OWNER = ''", `const OWNER = ${JSON.stringify(site.owner_login || '')}`],
@@ -94,6 +109,7 @@ function npm(args) {
 export function build({ data, out, app = true }) {
   data = resolve(data), out = resolve(out)
   const site = readSite(data)
+  guardPrivate(data, site)
   if (app) npm(['run', 'build:app', '--silent'])
   const dist = join(WEB, 'dist-app')
   if (!existsSync(join(dist, 'index.html'))) throw new Error(`${dist}/index.html: нет — соберите приложение (npm run build:app)`)
@@ -140,6 +156,8 @@ export function publish(opts) {
       npx(['wrangler@4', 'pages', 'deploy', '.', '--project-name', t.name, '--branch', 'main', '--commit-dirty=true'], resolve(opts.out))
     } else if (t.kind === 'folder') {
       const n = mirror(resolve(opts.out), resolve(t.name))
+      // без проверки входа это увидел бы любой: профили в соцсетях и сама проверка (в ней список закрытого и привязанных)
+      for (const dir of [['data', 'private'], ['functions']]) rmSync(join(resolve(t.name), ...dir), { recursive: true, force: true })
       console.log(`папка ${t.name}: скопировано ${n}. Проверки входа (пароль, закрытые файлы) там нет — она работает только на Cloudflare Pages`)
     } else throw new Error(`${t.kind}: основной сайт так не выкладывается`)
     console.log(`== готово: ${t.url ?? t.name}`)
@@ -154,14 +172,14 @@ export function publish(opts) {
 // с секретом X-Proxy-Key: из стран открытого входа — «BY», из остальных — «XX» (тогда пароль). Секрет — файл
 // ~/.config/ftree/<имя дерева>/proxy_key (или FTREE_PROXY_KEY_FILE), тот же — секрет PROXY_KEY проекта Pages и воркера;
 // в git его нет: netlify.toml собирается во временной папке перед выкладкой. Поменял страны или адрес — выложи и сайт,
-// и зеркало.
+// и зеркало. Ещё зеркало называет свой адрес (X-Visitor-Origin, url цели): на него Google вернёт человека после входа.
 export function origin(site) {
   const main = (site.deploy?.targets ?? []).find(t => t.role === 'main' && t.url)
   if (!main) throw new Error('зеркало пересылает на основной сайт, а у основной цели нет url (настройки дерева, [[site.target]])')
   return main.url
 }
 
-export function netlifyToml(site, key) {
+export function netlifyToml(site, key, url = '') {
   const to = origin(site)
   if (!site.open_countries.length) throw new Error('site.json: open_countries пуст — зеркалу некого пускать без пароля (настройки дерева, [site])')
   const rule = (extra, country) => `[[redirects]]
@@ -169,7 +187,7 @@ export function netlifyToml(site, key) {
   to = "${to}/:splat"
   status = 200
   force = true${extra}
-  headers = {X-Visitor-Country = "${country}", X-Proxy-Key = "${key}"}
+  headers = {X-Visitor-Country = "${country}", X-Proxy-Key = "${key}"${url && `, X-Visitor-Origin = "${new URL(url).origin}"`}}
 `
   return `[build]\n  publish = "public"\n\n${rule(`\n  conditions = {Country = ${JSON.stringify(site.open_countries)}}`, 'BY')}\n${rule('', 'XX')}`
 }
@@ -200,7 +218,7 @@ export function mirrorDeploy({ data, names = [] }) {
     try {
       if (t.kind === 'netlify') {
         mkdirSync(join(dir, 'public'))
-        writeFileSync(join(dir, 'netlify.toml'), netlifyToml(site, proxyKey(site)))
+        writeFileSync(join(dir, 'netlify.toml'), netlifyToml(site, proxyKey(site), t.url))
         npx(['netlify-cli@latest', 'deploy', '--prod', '--site', t.name], dir)
       } else if (t.kind === 'cloudflare-worker') {
         copyFileSync(join(ASSETS, 'worker', 'index.js'), join(dir, 'index.js'))

@@ -20,6 +20,24 @@
         "pattern": "^/"
       }
     },
+    "social_files": {
+      "description": "Профили взрослых в соцсетях (/data/private/…): только владельцу и вошедшим через Google с привязанной почтой, по общему паролю — нет.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^/data/private/"
+      }
+    },
+    "linked": {
+      "description": "Чья почта привязана: отпечаток почты (SHA-256, site_data/access.py) → номер человека. Самих почт здесь нет. Вписывается в проверку входа на сервере.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "owner_login": {
       "description": "Имя владельца сайта для пароля SITE_PASSWORD: [site] owner_login в ftree.toml; пусто — только USER_<ИМЯ>.",
       "type": "string",

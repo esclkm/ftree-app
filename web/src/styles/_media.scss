@@ -77,6 +77,17 @@ img.inl { max-width: 100%; max-height: 420px; display: block; margin: .6em 0; bo
   figcaption { margin-top: 8px; font-size: 14.5px; line-height: 1.4; }
 }
 
+// «В соцсетях»: окошко Инстаграма после нажатия и ссылки (Profiles.tsx)
+.social {
+  p { margin: 10px 0 0; }
+  .insta + .insta { margin-top: 18px; }
+  button.btn { border: 0; cursor: pointer; font: inherit; }
+  .insta-box { position: relative; width: 480px; max-width: 100%; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+  .insta-wait { margin: 0; padding: 10px 14px; font-size: 13.5px; line-height: 1.45; }
+  iframe { display: block; width: 100%; height: 480px; border: 0; background: #fff; }
+  .social-note { font-size: 13px; line-height: 1.45; color: var(--muted); }
+}
+
 // всплывающее фото
 .lb {
   position: fixed; inset: 0; z-index: 2000; background: rgba(14, 18, 15, .94); display: none; align-items: center; justify-content: center;

@@ -16,13 +16,13 @@ const root = {
   properties: { index: { $ref: 'index.schema.json' }, person: { $ref: 'person.schema.json' },
     place: { $ref: 'place.schema.json' }, source: { $ref: 'source.schema.json' }, ui: { $ref: 'ui.schema.json' }, gallery: { $ref: 'gallery.schema.json' },
     research: { $ref: 'research.schema.json' }, review: { $ref: 'review.schema.json' }, progress: { $ref: 'progress.schema.json' },
-    doc: { $ref: 'doc.schema.json' }, site: { $ref: 'site.schema.json' } },
-  required: ['index', 'person', 'place', 'source', 'ui', 'gallery', 'research', 'review', 'progress', 'doc', 'site'],
+    doc: { $ref: 'doc.schema.json' }, site: { $ref: 'site.schema.json' }, profiles: { $ref: 'profiles.schema.json' } },
+  required: ['index', 'person', 'place', 'source', 'ui', 'gallery', 'research', 'review', 'progress', 'doc', 'site', 'profiles'],
   additionalProperties: false,
 }
 // имена типов: у файлов — свои (заголовки схем — по-русски, для людей), у общих частей — как в common.schema.json,
 // только Date → GDate, чтобы не спорить со встроенным Date
-const TITLES = { index: 'SiteIndex', person: 'PersonFile', place: 'PlaceFile', source: 'SourceFile', ui: 'UiFile', gallery: 'GalleryFile', research: 'ResearchFile', review: 'ReviewFile', progress: 'ProgressFile', doc: 'DocFile', site: 'SiteFile' }
+const TITLES = { index: 'SiteIndex', person: 'PersonFile', place: 'PlaceFile', source: 'SourceFile', ui: 'UiFile', gallery: 'GalleryFile', research: 'ResearchFile', review: 'ReviewFile', progress: 'ProgressFile', doc: 'DocFile', site: 'SiteFile', profiles: 'ProfilesFile' }
 const RENAME = { Date: 'GDate' }
 
 // генератор заводит новый тип там, где рядом со ссылкой на тип стоит описание, — описание у ссылок убираем
@@ -35,7 +35,7 @@ function strip(x) {
   }
   return x
 }
-const byId = Object.fromEntries(['common', 'index', 'person', 'place', 'source', 'ui', 'gallery', 'research', 'review', 'progress', 'doc', 'site'].map(n => {
+const byId = Object.fromEntries(['common', 'index', 'person', 'place', 'source', 'ui', 'gallery', 'research', 'review', 'progress', 'doc', 'site', 'profiles'].map(n => {
   const s = strip(load(`${n}.schema.json`))
   if (TITLES[n]) s.title = TITLES[n]
   for (const [k, d] of Object.entries(s.$defs ?? {})) d.title = RENAME[k] ?? k

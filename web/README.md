@@ -35,7 +35,7 @@ npm run app        # сервер разработки на данных выг�
 | Где | Что |
 |---|---|
 | `scripts/site.mjs` | сборщик: `build` (выгрузка → сайт, по файлам: неизменившиеся не копирует), `publish` (wrangler), `mirror` (Netlify) |
-| `site_assets/` | `functions/_middleware.js` — пароль и закрытые файлы (список — из `site.json`); `netlify/`, `worker/` — зеркала |
+| `site_assets/` | `functions/_middleware.js` — вход (страница `/login`: Google или имя и пароль), закрытые файлы и привязанные почты (отпечатки; списки — из `site.json`); секреты хостинга — в начале файла, без `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` входа через Google нет; `netlify/`, `worker/` — зеркала |
 | `schema/` | форма каждого файла выгрузки; `site.schema.json` — `site.json`, `doc.schema.json` — заметки `data/docs/` |
 | `src/data.ts` | данные для дерева, карты и родства (их передаёт `main.tsx` из `index.json`) |
 | `src/i18n.ts` | язык, перевод надписей, даты, «Поделиться» |
@@ -84,6 +84,7 @@ npm run app        # сервер разработки на данных выг�
 | `src/app/Md.tsx`, `BioMd.tsx` | текст фактов и биографий: `[подпись](person:<id>)`, `(doc:<номер>)` → ссылка; HTML не вставляется |
 | `src/app/Houses.tsx` | дома: раздел «Дома» на карте (`/ru/map/houses`, список по городам), «Кто жил в доме» по годам на странице дома, «Дома, где жил(а)» у человека |
 | `src/app/Videos.tsx` | короткие семейные видео у человека, места, источника, заметки: заставка, плеер, «по паролю» (закрыто, пока файл не назван в `media_open` карточки — `site_export.open_videos`) |
+| `src/app/Profiles.tsx` | «В соцсетях» у человека: окошко Инстаграма по нажатию, ссылка на Фейсбук. Видят владелец и вошедшие через Google с привязанной почтой (`data/private/profiles.json`, `site_data/profiles.py`) |
 | `src/app/PhotoTimeline.tsx`, `theme.ts` | лента фото мест по срезам лет с метками «наше / ≈ не наше»; тема: как в системе, светлая, тёмная, «дерево всегда светлое» |
 | `src/app/Lightbox.tsx`, `PersonMap.tsx`, `Badges.tsx` | окно просмотра фото, карта мест человека, значки «сколько материала» |
 | `src/app/LangRoot.tsx` | язык — первая часть адреса (`/ru/…`); старые адреса без языка (`people/x.html`, `?lang=es`) — перенаправление |

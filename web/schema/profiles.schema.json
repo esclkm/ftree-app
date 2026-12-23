@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ftree-app.invalid/schema/profiles.schema.json",
+  "title": "Профили в соцсетях — data/private/profiles.json",
+  "description": "Только владельцу и вошедшим через Google с привязанной почтой: файл всегда в social_files (site.json), остальным — 403. Подтверждённые профили взрослых из строк «Ссылка» карточки (site_data/profiles.py). Один на всех и есть всегда, даже пустой: по ответу хостинга нельзя узнать, у кого профиль есть. Только имена аккаунтов — адрес собирает приложение.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "profiles/1"
+    },
+    "people": {
+      "description": "cr_id человека → его аккаунты.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "instagram": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._]{1,30}$"
+            }
+          },
+          "facebook": {
+            "description": "Имя или «profile.php?id=<номер>».",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9.]{1,50}|profile\\.php\\?id=[0-9]{5,20})$"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "people"
+  ],
+  "additionalProperties": false
+}

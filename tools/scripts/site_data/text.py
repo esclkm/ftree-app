@@ -10,6 +10,7 @@ import re
 
 from cards.notes import N
 from .privacy import no_contacts
+from .profiles import hide_known
 
 WIKI = re.compile(r"!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 MEDIA = re.compile(r"\.(jpe?g|png|webp|pdf|m4a|mp3|opus)$", re.I)
@@ -18,6 +19,7 @@ MEDIA = re.compile(r"\.(jpe?g|png|webp|pdf|m4a|mp3|opus)$", re.I)
 class Text:
     def __init__(self, tree, privacy, media_url=lambda name: None, note=lambda target: None):
         self.privacy, self.media_url, self.note = privacy, media_url, note
+        self.no_accounts = hide_known(tree)
         self.links = {}
         for kind, coll, names in (("source", tree.sources, lambda s: [s.stem, s.title]),
                                   ("place", tree.places, lambda p: [p.stem, p.name, *p.aliases]),
@@ -28,7 +30,7 @@ class Text:
 
     def clean(self, s):
         """Строка, которую увидит посетитель: без контактов и номеров домов."""
-        return self.privacy.text(no_contacts(N(str(s))))
+        return self.privacy.text(self.no_accounts(no_contacts(N(str(s)))))
 
     def __call__(self, s):
         """Текст с разметкой: ссылки Obsidian → [подпись](вид:номер), остальное — как есть."""

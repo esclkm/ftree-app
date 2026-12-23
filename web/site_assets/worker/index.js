@@ -13,14 +13,15 @@ export default {
     const url = new URL(request.url)
     const self = url.host
     if (!env.ORIGIN) return new Response('ORIGIN не задан (wrangler deploy --var ORIGIN:…)', { status: 500 })
-    url.host = env.ORIGIN
     const headers = new Headers(request.headers)
     headers.set('X-Visitor-Country', request.cf?.country || '')
     headers.set('X-Proxy-Key', env.PROXY_KEY || '')
+    headers.set('X-Visitor-Origin', url.origin)  // свой адрес: сюда же Google вернёт человека после входа
+    url.host = env.ORIGIN
     const res = await fetch(url, { method: request.method, headers, body: request.body, redirect: 'manual' })
-    // переадресация со старым адресом — вернуть на этот
+    // переадресация на адрес основного сайта — вернуть на этот; остальные (на Google, «/страница») — как есть
     const location = res.headers.get('Location')
-    if (!location?.includes(env.ORIGIN)) return res
+    if (!location?.startsWith(`https://${env.ORIGIN}/`)) return res
     const out = new Response(res.body, res)
     out.headers.set('Location', location.replace(env.ORIGIN, self))
     return out

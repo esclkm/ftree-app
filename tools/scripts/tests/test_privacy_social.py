@@ -22,6 +22,12 @@ class Social(unittest.TestCase):
         self.assertEqual(no_contacts(s), "ФОТО: профиль Facebook [профиль скрыт] (открыть вручную)")
         self.assertFalse(social_only(s))
 
+    def test_name_without_address(self):
+        self.assertEqual(no_contacts("Instagram-аккаунт @maria.yasenev открыт"), "Instagram-аккаунт [профиль скрыт] открыт")
+        self.assertEqual(no_contacts("Facebook (@mariayasenev). Дальше"), "Facebook ([профиль скрыт]). Дальше")
+        for s in ("группа @grodno_uezd", "Телеграм @grodno_uezd, Facebook — пусто", "Facebook: Мария (@I25@)"):
+            self.assertEqual(no_contacts(s), s)
+
     def test_other_sites_kept(self):
         for s in ("https://yasenev.com.ar/", "www.dropbox.com/x", "https://www.cuitonline.com/detalle/1/a.html"):
             self.assertEqual(no_contacts(s), s)

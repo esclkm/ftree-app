@@ -23,6 +23,7 @@ from cards.places import about_of, states_of, text_of as place_text_md
 from . import eras
 from .life import WHERE_COL, lifespan
 from .names import PLACE_SLUG_KEEP, assign_slugs, person_slugs, latin, person_names, place_names, slugify
+from . import profiles
 from .privacy import Privacy, audio_source, social_only
 from .text import Text
 
@@ -663,6 +664,7 @@ class Export:
         out |= {f"people/{p.id}.json": self.person(p) for p in self.tree.people.values()}
         out |= {f"places/{p.id}.json": self.place(p) for p in self.tree.places.values()}
         out |= {f"sources/{s.id}.json": self.source(s) for s in self.tree.sources.values()}
+        out[profiles.FILE] = profiles.collect(self.tree)[0]  # только владельцу и привязанным: адрес — в social_files (site_export.py)
         while d := self.extras.next_doc():  # заметки, на которые дали ссылку тексты выше; их текст тянет новые
             out[f"docs/{d['id']}.json"] = self.doc(d)
         return out
