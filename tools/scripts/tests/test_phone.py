@@ -262,8 +262,13 @@ class FakeViber(ph.Tapper):
     Лента — (вид, сторона, текст, время); вид photo / text / call."""
     serial, TOP, BOTTOM = "TEST", 200, 2000
 
-    def __init__(self, feed, load=0, broken=(), stale=(), close_after=None):
-        self.feed, self.load, self.broken, self.stale = feed, load, set(broken), set(stale)
+    def __init__(self, feed, lazy=False, broken=(), stale=(), close_after=None, sideways=False,
+                 menu_hides=False, counter=True):
+        """lazy — снимок сохранится только после кнопки загрузки; sideways — телефон лежит боком; menu_hides — под
+        открытым меню просмотра не видно."""
+        self.sideways, self.menu_hides, self.counter = sideways, menu_hides, counter
+        self.BOTTOM = 850 if sideways else 2000
+        self.feed, self.lazy, self.broken, self.stale = feed, lazy, set(broken), set(stale)
         self.close_after, self.backs = close_after, 0
         self.y, y = [], 0
         for kind, *_ in feed:
@@ -280,20 +285,22 @@ class FakeViber(ph.Tapper):
         return b.getvalue()
 
     def nodes(self):
-        root = el("viber", "", "", 0, "FrameLayout", bounds="[0,0][1000,2300]")
+        root = el("viber", "", "", 0, "FrameLayout", bounds="[0,0][2300,1000]" if self.sideways else "[0,0][1000,2300]")
         if self.open is not None:
             if self.menu:
-                return ph.parse(screen(root, el("viber", "image", "", 900), el("viber", "menu_share", "", 150),
+                return ph.parse(screen(root, *([] if self.menu_hides else [el("viber", "image", "", 900),
+                                                                          el("viber", "menu_share", "", 150)]),
                                        el("viber", "title", "Delete", 300), el("viber", "title", "Save to gallery", 100)))
-            busy, self.load = self.load > 0, self.load - 1
             return ph.parse(screen(root, el("viber", "image", "", 300), el("viber", "menu_share", "", 220),
-                                   el("viber", "", f"{self.photos.index(self.open) + 1}/{len(self.photos)}", 100),
-                                   *([el("viber", "downloadButton", "", 900)] if busy else []),
+                                   *([el("viber", "", f"{self.photos.index(self.open) + 1}/{len(self.photos)}", 100)]
+                                     if self.counter else []),
+                                   *([el("viber", "menu_save_to_gallery", "", 700)] if self.sideways else []),
+                                   el("viber", "downloadButton", "", 900),       # есть и у загруженного снимка
                                    el("viber", "toolbar_overflow_button", "", 150)))
         out = [root, el("viber", "toolbar", "", 100, "ViewGroup", bounds="[0,100][1000,200]"),
                el("viber", "title", ANNA, 120, bounds="[0,120][500,170]"),
                el("viber", "menu_viber_call", "", bounds="[500,100][900,200]", content_desc="Free call"),
-               el("viber", "send_text", "", 2000, "EditText")]
+               el("viber", "send_text", "", self.BOTTOM, "EditText")]
         for (kind, side, text, when), y in zip(self.feed, self.y):
             a, b = y - self.at + self.TOP, y - self.at + self.TOP + (780 if kind == "photo" else 80)
             a, b = max(a, self.TOP), min(b, self.BOTTOM)
@@ -315,9 +322,11 @@ class FakeViber(ph.Tapper):
             return
         if n.id == "toolbar_overflow_button":
             self.menu = True
-        elif n.text == "Save to gallery":
+        elif n.id == "downloadButton":
+            self.lazy = False
+        elif n.text == "Save to gallery" or n.id == "menu_save_to_gallery":
             self.menu = False
-            if self.open not in self.stale:
+            if self.open not in self.stale and not self.lazy:
                 name = f"IMG-{self.open}-V.jpg"
                 self.disk[name], self.born[name] = self.bytes(self.open), len(self.disk)
         elif n.id == "balloonView":
@@ -331,8 +340,8 @@ class FakeViber(ph.Tapper):
         else:
             self.open = None
 
-    def scroll_back(self, scale=.6):
-        self.at = max(0, self.at - int(1800 * scale))
+    def scroll_body(self, top, bottom):
+        self.at = max(0, self.at - int((bottom - top) * ph.SCROLL_PART))
 
     def scroll_down(self):
         self.at = min(self.bottom, self.at + 1400)
@@ -472,20 +481,50 @@ class Photos(unittest.TestCase):
         self.go(p, 1, ok=False)
         self.assertEqual(p.taps, [])
 
-    def test_waits_for_download(self):
-        p = FakeViber(self.FEED, load=3)
-        with unittest.mock.patch.object(ph, "LOAD_SECONDS", 5):
-            self.go(p, 1)
-        self.assertLess(0, len(list(self.out.iterdir())))
+    def test_sideways_and_hidden_viewer(self):
+        """Боком — прямая кнопка и мало места; вертикально просмотр под меню может быть не виден."""
+        for p in (FakeViber(self.FEED, sideways=True), FakeViber(self.FEED, menu_hides=True)):
+            shutil.rmtree(self.out)
+            text = self.go(p, 4)
+            self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 4, 7)])
+            self.assertEqual("toolbar_overflow_button" in p.taps, not p.sideways)
+            self.assertEqual("лежит боком" in text, p.sideways)
+            self.assertNotIn("downloadButton", p.taps)        # кнопка видна всегда, но без нужды не нажимаем
+            self.assertNotIn("пропущены", text)
 
-    def test_not_loaded_is_not_saved(self):
-        p = FakeViber(self.FEED, load=10 ** 9)
-        with unittest.mock.patch.object(ph, "LOAD_SECONDS", 0):
-            self.assertIn("не догрузился", self.go(p, 1, ok=False))
-        self.assertNotIn("Save to gallery", p.taps)
+    def test_download_only_when_no_file(self):
+        with unittest.mock.patch.object(ph, "SAVE_SECONDS", 0):
+            p = FakeViber(self.FEED, lazy=True)
+            self.go(p, 1)
+        self.assertEqual((p.taps.count("downloadButton"), len(list(self.out.iterdir()))), (1, 1))
+
+    def test_stops_at_first_photo(self):
+        """Счётчик «1/…» — старше снимков нет: длинную переписку выше не листаем."""
+        feed = [("text", "слева", f"строка {i}", "08:00") for i in range(200)] + self.FEED
+        p = FakeViber(feed)
+        self.assertIn("нашлось", self.go_text(p, 9))
+        self.assertGreater(p.at, 10_000)
+        p = FakeViber([("photo", "слева", "", "10:00")], counter=False)
+        self.assertIn("[1/1]", self.go(p, 1))
+
+    def go_text(self, p, last):
+        a = ph.parser().parse_args(["photos", "viber", ANNA, "--last", str(last), "--out", str(self.out)])
+        with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.object(ph.time, "sleep"), \
+                self.assertRaises(ph.Refused) as e:
+            a.run(p, a)
+        return str(e.exception)
+
+    def test_gaps(self):
+        self.assertEqual((ph.gaps([7, 5, 4]), ph.gaps([3, 2]), ph.gaps([])), ([6], [], []))
+
+    def test_save_menu_never_over_chat(self):
+        app, item = ph.APPS["viber"], el("viber", "title", "Save to gallery", 100)
+        self.assertTrue(ph.save_menu(ph.parse(screen(item)), app))
+        for other in (el("viber", "menu_viber_call", y=300), el("viber", "send_text", y=900)):
+            self.assertFalse(ph.save_menu(ph.parse(screen(item, other)), app))
 
     def test_no_new_file_is_said(self):
-        with unittest.mock.patch.object(ph, "SAVE_SECONDS", 0):
+        with unittest.mock.patch.multiple(ph, SAVE_SECONDS=0, LOAD_SECONDS=0):
             self.assertIn("новый файл не появился", self.go(FakeViber(self.FEED, stale=[7]), 1, ok=False))
 
     def test_repeat_and_damaged(self):
@@ -497,15 +536,16 @@ class Photos(unittest.TestCase):
 
     def test_viewer_closed_in_the_middle_stops_everything(self):
         """Просмотр закрылся сам — ни одного касания и ни одного «назад» после этого: под пальцем уже кнопка звонка."""
-        for last_tap in ("toolbar_overflow_button", "balloonView", "downloadButton"):
+        for last_tap in ("toolbar_overflow_button", "balloonView", "downloadButton", "Save to gallery"):
             with self.subTest(closed_after=last_tap):
-                p = FakeViber(self.FEED, load=10 ** 9 if last_tap == "downloadButton" else 0, close_after=last_tap)
+                p = FakeViber(self.FEED, lazy=last_tap == "downloadButton", close_after=last_tap)
                 with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.object(ph.time, "sleep"), \
-                        unittest.mock.patch.object(ph, "wait_for", self.quick):
+                        unittest.mock.patch.object(ph, "wait_for", self.quick), \
+                        unittest.mock.patch.object(ph, "SAVE_SECONDS", 0):
                     a = ph.parser().parse_args(["photos", "viber", ANNA, "--last", "3", "--out", str(self.out)])
                     with self.assertRaises(ph.Refused):
                         a.run(p, a)
-                self.assertNotIn("Save to gallery", p.taps)
+                self.assertEqual(p.taps.count("Save to gallery"), int(last_tap in ("downloadButton", "Save to gallery")))
                 self.assertNotIn("menu_viber_call", p.taps)
                 if last_tap != "balloonView":                 # снимок не открылся — мы и так в чате, можно следующий
                     self.assertEqual((p.taps[-1], p.taps.count(last_tap), p.backs), (last_tap, 1, 0))

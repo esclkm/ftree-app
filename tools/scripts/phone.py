@@ -97,7 +97,10 @@ PHOTO_TIME, PHOTO_DAY, CHAT_TEXT = "timestampView", "dateHeaderView", "textMessa
 VIEWER_IMAGE, VIEWER_LOAD, VIEWER_MENU = "image", "downloadButton", "toolbar_overflow_button"
 VIEWER_SIGN = "menu_share"                 # есть только в просмотре; в чате на том же месте — кнопка звонка
 SAVE_ITEM = "Save to gallery"              # единственный пункт меню, который нажимаем
-LOAD_SECONDS, SAVE_SECONDS = 45, 10
+SAVE_DIRECT = "menu_save_to_gallery"       # телефон лежит боком: кнопка видна сразу, а пункта в меню нет
+LOAD_SECONDS, SAVE_SECONDS = 45, 5         # сохранённый файл появляется за 1–2 с
+SMALL = 1000                               # длинная сторона меньше — возможно, превью, а не снимок (обычно 1600)
+SCROLL_PART = 0.55                         # на какую часть переписки тянуть за раз: остальное — запас на разгон
 MESSAGE_HITS = ("search_message_list_result",)
 
 
@@ -324,12 +327,18 @@ def inside(n: Node, box: tuple[int, int, int, int]) -> bool:
     return box[0] <= n.center[0] <= box[2] and box[1] <= n.center[1] <= box[3]
 
 
+def chat_body(nodes: list[Node], app: App) -> tuple[int, int]:
+    """Верх и низ переписки: между шапкой и полем ввода. Боком это всего около 650 точек."""
+    mine = [n for n in nodes if n.package == app.package]
+    top = max((n.box[3] for n in title_nodes(mine, app)), default=0)
+    return top, min((n.box[1] for n in by_id(mine, app, app.entry)), default=max((n.box[3] for n in mine), default=0))
+
+
 def chat_items(nodes: list[Node], app: App) -> list[Item]:
     """Снимки и тексты сверху вниз. Снимок — рамка, внутри которой нет ничего, кроме времени: звонок, файл, ссылка и
     голосовое подписаны, и касание их запустило бы (звонок — позвонил бы)."""
     nodes = [n for n in nodes if n.package == app.package]
-    top = max((n.box[3] for n in title_nodes(nodes, app)), default=0)
-    bottom = min((n.box[1] for n in by_id(nodes, app, app.entry)), default=10 ** 6)
+    top, bottom = chat_body(nodes, app)
     body = [n for n in nodes if top <= n.center[1] < bottom]
     width = max((n.box[2] for n in nodes), default=0)
     boxes: list[Node] = []
@@ -381,13 +390,23 @@ def is_viewer(nodes: list[Node], app: App) -> bool:
                 and not by_id(nodes, app, app.entry))
 
 
-def viewer_state(nodes: list[Node], app: App) -> tuple[str, bool] | None:
-    """Открыт ли просмотр снимка: (счётчик «3/7» или «», грузится ли ещё)."""
-    if not is_viewer(nodes, app):
-        return None
-    counter = next((re.sub(r"\s", "", n.text) for n in nodes if n.package == app.package
-                    and re.fullmatch(r"\s*\d+\s*/\s*\d+\s*", n.text)), "")
-    return counter, bool(by_id(nodes, app, (VIEWER_LOAD,)))
+def viewer_number(nodes: list[Node], app: App) -> str:
+    """Счётчик просмотра «2/3»; не просмотр или счётчика нет — пусто."""
+    return next((re.sub(r"\s", "", n.text) for n in nodes if n.package == app.package
+                 and re.fullmatch(r"\s*\d+\s*/\s*\d+\s*", n.text)), "") if is_viewer(nodes, app) else ""
+
+
+def save_menu(nodes: list[Node], app: App) -> bool:
+    """Открыто меню просмотра с «Save to gallery». Самого просмотра под меню телефон может не показать, поэтому он не
+    обязателен; но кнопок звонка, поля ввода и имени чата на экране быть не должно."""
+    return (any(n.package == app.package and n.text == SAVE_ITEM for n in nodes)
+            and not any(CALL_ID.search(n.id) for n in nodes if n.package == app.package)
+            and not by_id(nodes, app, app.entry) and chat_title(nodes, app) is None)
+
+
+def gaps(numbers: list[int]) -> list[int]:
+    """Номера снимков, которые пропустили по дороге: 7, 5 → [6]."""
+    return [x for x in range(max(numbers), min(numbers), -1) if x not in numbers] if numbers else []
 
 
 def new_files(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> list[str]:
@@ -525,8 +544,14 @@ class Phone(Tapper):
     def set_text(self, n: Node, text: str) -> None:
         self.u2(resourceId=f"{n.package}:id/{n.id}").set_text(text)
 
-    def scroll_back(self, scale: float = 0.6) -> None:
-        self.u2.swipe_ext("down", scale=scale)
+    def scroll_back(self) -> None:
+        self.u2.swipe_ext("down", scale=0.6)
+
+    def scroll_body(self, top: int, bottom: int) -> None:
+        """Тянуть переписку вниз, к старому. Не swipe_ext: он тянет от середины экрана, то есть вдвое меньше, чем просят."""
+        x, high = self.u2.window_size()[0] // 2, bottom - top
+        start = top + int(high * 0.2)
+        self.u2.swipe(x, start, x, start + int(high * SCROLL_PART), duration=0.6)
 
     def scroll_down(self) -> None:
         self.u2.swipe_ext("up", scale=0.8)
@@ -695,7 +720,7 @@ def in_chat(app: App, name: str):
 def back_to_chat(phone, app: App, name: str) -> list[Node]:
     """Из просмотра (или его меню) — обратно в чат. «Назад» нажимаем, только когда видим, откуда выходим."""
     for _ in range(4):                                        # меню → просмотр → чат
-        nodes = wait_for(phone, lambda ns: ns if in_chat(app, name)(ns) or is_viewer(ns, app) or menu_open(ns, app)
+        nodes = wait_for(phone, lambda ns: ns if in_chat(app, name)(ns) or is_viewer(ns, app) or save_menu(ns, app)
                          else None, 2)
         if nodes is None:
             break
@@ -706,45 +731,58 @@ def back_to_chat(phone, app: App, name: str) -> list[Node]:
     raise WrongScreen(f"из просмотра снимка не вернулись в чат «{name}» — остановились: посмотреть rodo phone screen")
 
 
-def menu_open(nodes: list[Node], app: App) -> bool:
-    return any(n.package == app.package and n.text == SAVE_ITEM for n in nodes)
-
-
-def save_photo(phone, app: App, out: Path) -> str:
-    """Открытый в просмотре снимок: дождаться загрузки → «Save to gallery» → забрать на Mac → сверить. Строка итога."""
+def press_save(phone, app: App) -> None:
+    """Нажать «сохранить» в просмотре: боком — кнопка на экране, вертикально — пункт меню."""
     def viewer(ns):
         return is_viewer(ns, app)
 
-    def loaded(ns):
-        state = viewer_state(ns, app)
-        if state is None:
-            raise WrongScreen("просмотр снимка закрылся сам — остановились, ничего не нажимая")
-        return not state[1]
-    if not wait_for(phone, loaded, 2):
-        load = by_id(phone.nodes(), app, (VIEWER_LOAD,))
-        if load:
-            phone.tap(load[0], viewer)
-        if not wait_for(phone, loaded, LOAD_SECONDS):
-            raise Refused(f"не догрузился за {LOAD_SECONDS} с — не сохранён")
-    before = phone.files(PHOTOS_DIR)
-    menu = wait_still(phone, lambda ns: by_id(ns, app, (VIEWER_MENU,)))
-    if not menu:
-        raise Refused("меню просмотра не нашлось — не сохранён")
-    phone.tap(menu[0], viewer)
-    item = wait_still(phone, lambda ns: [n for n in ns if n.package == app.package and n.text == SAVE_ITEM])
+    def button(ns):
+        return viewer(ns) and (by_id(ns, app, (SAVE_DIRECT,)) or by_id(ns, app, (VIEWER_MENU,)))
+    found = wait_still(phone, button)
+    if not found:
+        raise Refused("кнопки сохранения и меню не нашлось — не сохранён")
+    phone.tap(found[0], viewer)
+    if found[0].id == SAVE_DIRECT:
+        return
+    item = wait_still(phone, lambda ns: save_menu(ns, app) and [n for n in ns if n.package == app.package
+                                                                and n.text == SAVE_ITEM])
     if not item:
         raise Refused(f"в меню нет «{SAVE_ITEM}» — не сохранён")
-    phone.tap(item[0], viewer)
-    names, last, end = [], None, time.monotonic() + SAVE_SECONDS
-    while time.monotonic() < end or last is None:             # файл появился и перестал расти
+    phone.tap(item[0], lambda ns: save_menu(ns, app))
+
+
+def wait_file(phone, before: dict[str, tuple[int, int]], seconds: float) -> tuple[list[str], dict[str, tuple[int, int]]]:
+    """Ждать, пока файл появится и перестанет расти: (новые имена, вся папка)."""
+    last, end = None, time.monotonic() + seconds
+    while True:
         after = phone.files(PHOTOS_DIR)
         names = new_files(before, after)
-        if names and last == after:
-            break
+        if names and last == after or time.monotonic() >= end and last is not None:
+            return names, after
         last = after
         time.sleep(0.2)
+
+
+def save_photo(phone, app: App, out: Path) -> str:
+    """Открытый в просмотре снимок: сохранить в галерею → забрать на Mac → сверить. Строка итога.
+    Кнопка загрузки (#downloadButton) остаётся на экране и у загруженного снимка, ждать по ней нельзя. Поэтому судим по
+    файлу: не появился — один раз нажимаем загрузку и сохраняем снова."""
+    before = phone.files(PHOTOS_DIR)
+    press_save(phone, app)
+    names, after = wait_file(phone, before, SAVE_SECONDS)
     if not names:
-        raise Refused("новый файл не появился: скорее всего, этот снимок уже сохраняли — искать в "
+        load = by_id(phone.nodes(), app, (VIEWER_LOAD,))
+        if load:
+            phone.tap(load[0], lambda ns: is_viewer(ns, app))
+            names, after = wait_file(phone, before, SAVE_SECONDS)
+            end = time.monotonic() + LOAD_SECONDS
+            while not names:
+                press_save(phone, app)
+                names, after = wait_file(phone, before, SAVE_SECONDS)
+                if time.monotonic() >= end:
+                    break
+    if not names:
+        raise Refused("новый файл не появился: снимок не догрузился или его уже сохраняли — искать в "
                       f"{PHOTOS_DIR} на телефоне")
     if len(names) > 1:
         raise Refused(f"появилось сразу несколько файлов ({', '.join(names)}) — какой наш, неясно")
@@ -766,7 +804,8 @@ def pixels(file: Path) -> str:
     from PIL import Image, UnidentifiedImageError
     try:
         with Image.open(file) as im:
-            return f"{im.width}×{im.height}"
+            small = max(im.size) < SMALL
+            return f"{im.width}×{im.height}" + (" ⚠ маленький: проверить, не превью ли" if small else "")
     except UnidentifiedImageError:
         return "не картинка (видео?)"
 
@@ -779,6 +818,8 @@ def cmd_photos(phone, a) -> None:
     out.mkdir(parents=True, exist_ok=True)
     cmd_chat(phone, a)
     nodes = settle(phone)
+    if max((n.box[2] for n in nodes), default=0) > max((n.box[3] for n in nodes), default=0):
+        print("телефон лежит боком: переписки видно мало. Поставить вертикально — будет быстрее")
     for _ in range(15):                                       # к самому низу: чат открывается и на непрочитанном
         phone.scroll_down()
         before, nodes = nodes, settle(phone)
@@ -803,13 +844,16 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
     """Снизу вверх по чату: открыть снимок, сохранить, записать в taken. Вернуть (открыто, сохранено)."""
     done: set[str] = set()                                    # счётчики просмотра: снимок остаётся на экране после прокрутки
     saved = tried = 0
+    first = False                                             # дошли до снимка №1: старше нет, дальше не листаем
     waited, below = False, None                               # отложенный снимок и подпись под ним с прошлого экрана
-    while tried < a.last:
+    while tried < a.last and not first:
         items = chat_items(nodes, app)
-        put_off, shifted, height = False, False, max((n.box[3] for n in nodes), default=0)
+        put_off = shifted = False
+        top, bottom = chat_body(nodes, app)
+        room = bottom - 60 - int((bottom - top) * SCROLL_PART * 1.3)      # выше этой черты снимок после прокрутки не уедет
         for photo in [x for x in reversed(items) if x.kind == "photo"]:
             up, down = captions(items, photo)
-            if up is None and not waited and photo.node.center[1] < height * 0.45:
+            if up is None and not waited and photo.node.center[1] < room:
                 put_off, below = True, down                   # подпись выше экрана: прокрутить и вернуться к снимку
                 break
             phone.refresh()
@@ -817,12 +861,13 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                 shifted = True                                # пришло новое сообщение — разметку экрана снять заново
                 break
             phone.tap(photo.node, in_chat(app, a.name))
-            state = wait_for(phone, lambda ns: viewer_state(ns, app))
-            if state is None or not state[0]:
+            if not wait_for(phone, lambda ns: is_viewer(ns, app)):
                 back_to_chat(phone, app, a.name)
-                print(f"— {photo.time or 'без времени'}: просмотр со счётчиком не открылся, пропущен (наклейка?)")
+                print(f"— {photo.time or 'без времени'}: просмотр не открылся, пропущен (наклейка?)")
                 continue
-            number = state[0].split("/")[0]                   # «3/3» станет «3/4», если пришлют ещё снимок
+            state = wait_for(phone, lambda ns: viewer_number(ns, app), 1.5) or "1/1"      # единственный снимок — без счётчика
+            number = state.split("/")[0]                      # «3/3» станет «3/4», если пришлют ещё снимок
+            first = first or number == "1"
             if number in done:
                 back_to_chat(phone, app, a.name)
                 continue
@@ -836,30 +881,33 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                 raise                                         # не то окно — конец всей цепочке
             except Refused as e:
                 ns = phone.nodes()
-                if not is_viewer(ns, app) and not menu_open(ns, app):
+                if not is_viewer(ns, app) and not save_menu(ns, app):
                     raise WrongScreen(f"просмотр снимка закрылся сам ({e}) — остановились") from e
                 result = f"✋ {e}"
             took = time.monotonic() - started
             who = f"«{a.name}»" if photo.side == "слева" else "владелец телефона"
-            taken.append(Taken(f"[{state[0]}] {result}\n  прислал: {who} ({photo.side}), "
+            taken.append(Taken(f"[{state}] {result}\n  прислал: {who} ({photo.side}), "
                                f"{' '.join(x for x in (photo.day, photo.time) if x) or 'время не видно'}; {took:.1f} с",
                                up, down or (below if waited else None)))
             back_to_chat(phone, app, a.name)
-            if tried >= a.last:
+            if tried >= a.last or first:
                 break
-        if tried >= a.last:
+        if tried >= a.last or first:
             break
         if shifted:
             nodes = settle(phone)
             continue
         if not in_chat(app, a.name)(nodes := phone.nodes()):
             raise WrongScreen("открыт уже не тот чат — остановились")
-        phone.scroll_back(0.4)
+        phone.scroll_body(top, bottom)
         before, nodes = nodes, settle(phone)
         moved = chat_items(nodes, app) != chat_items(before, app)
         if not moved and not put_off:
             break                                             # начало переписки
         waited = put_off
+    missed = gaps([int(x) for x in done])
+    if missed:
+        print(f"⚠ по счётчику просмотра пропущены №{', №'.join(map(str, missed))}: видео или проскочили при прокрутке")
     return tried, saved
 
 
