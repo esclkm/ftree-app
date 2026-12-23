@@ -1273,11 +1273,12 @@ export interface SiteFile {
     [k: string]: string;
   };
   /**
-   * Куда слать заметки родни (POST /api/notes → issue): [tree] repo из ftree.toml — закрытый репозиторий дерева, не приложения; per_day — сколько отправок в сутки на всех ([site] notes_per_day). Нет — отправки на сайте нет. Вписывается в проверку входа на сервере.
+   * Куда слать заметки родни (POST /api/notes → issue): [tree] repo из ftree.toml — закрытый репозиторий дерева, не приложения; per_day — сколько отправок в сутки на всех ([site] notes_per_day); new_per_day — сколько issue в сутки о новых людях, вошедших через Google ([site] new_people_per_day). Нет — отправки на сайте нет. Вписывается в проверку входа на сервере.
    */
   notes?: {
     repo: string;
     per_day: number;
+    new_per_day: number;
   };
   /**
    * Имя владельца сайта для пароля SITE_PASSWORD: [site] owner_login в ftree.toml; пусто — только USER_<ИМЯ>.

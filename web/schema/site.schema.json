@@ -39,7 +39,7 @@
       }
     },
     "notes": {
-      "description": "Куда слать заметки родни (POST /api/notes → issue): [tree] repo из ftree.toml — закрытый репозиторий дерева, не приложения; per_day — сколько отправок в сутки на всех ([site] notes_per_day). Нет — отправки на сайте нет. Вписывается в проверку входа на сервере.",
+      "description": "Куда слать заметки родни (POST /api/notes → issue): [tree] repo из ftree.toml — закрытый репозиторий дерева, не приложения; per_day — сколько отправок в сутки на всех ([site] notes_per_day); new_per_day — сколько issue в сутки о новых людях, вошедших через Google ([site] new_people_per_day). Нет — отправки на сайте нет. Вписывается в проверку входа на сервере.",
       "type": "object",
       "properties": {
         "repo": {
@@ -50,11 +50,17 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000
+        },
+        "new_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         }
       },
       "required": [
         "repo",
-        "per_day"
+        "per_day",
+        "new_per_day"
       ],
       "additionalProperties": false
     },

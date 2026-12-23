@@ -22,6 +22,13 @@
 .setlink { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--outline); border-radius: 10px;
   color: var(--on-surface); background: var(--card); svg { width: 18px; height: 18px; } &.on { color: var(--primary); border-color: var(--primary); } }
 #lang { font: 500 14px var(--f-body); padding: 7px 10px; border: 1px solid var(--outline); border-radius: 10px; background: var(--card); color: var(--on-surface); cursor: pointer; }
+.account-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 8px; border: 1px solid var(--outline); border-radius: 10px; white-space: nowrap;
+  font: 500 14px var(--f-body); color: var(--on-surface); background: var(--card); cursor: pointer; .ic { width: 20px; height: 20px; }
+  span { max-width: 110px; overflow: hidden; text-overflow: ellipsis; } &:hover { text-decoration: none; background: var(--surface-2); }
+  &.on { color: var(--primary); border-color: var(--primary); } }
+// меню вошедшего; на телефоне — почти во всю ширину экрана
+.account { width: 300px; max-width: calc(100vw - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; font-size: 16px; p { margin: 0; overflow-wrap: anywhere; }
+  .btn { justify-content: center; } .account-hint { font-size: 13px; color: var(--muted); } }
 .icon-btn {
   display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer;
   &:hover { background: var(--surface-2); }
@@ -31,7 +38,7 @@
 // телефон: первая строка — название и язык; вторая — шесть разделов на всю ширину, значок и подпись под ним
 @include phone {
   .appbar {
-    display: grid; grid-template-columns: 1fr auto; grid-template-areas: "brand actions" "nav nav"; gap: 2px 8px; padding: 6px 8px 4px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand actions" "nav nav"; gap: 2px 8px; padding: 6px 8px 4px;
     // колонки — по длине подписи («Линии жизни» шире «Фото»), всё — в одну строку
     nav { grid-area: nav; display: grid; grid-template-columns: repeat(7, minmax(0, auto)); justify-content: space-between; gap: 2px; }
     nav a { flex-direction: column; justify-content: flex-start; gap: 2px; padding: 5px 6px 4px; border-radius: 12px; min-width: 0; }
@@ -46,8 +53,10 @@
     nav a { transition: transform .22s; }
     .brand, .actions { transition: opacity .18s; }
   }
-  .brand { grid-area: brand; font-size: 18px; .ic { width: 24px; height: 24px; } }
+  .brand { grid-area: brand; margin-right: 0; min-width: 0; overflow: hidden; font-size: 18px; .ic { width: 24px; height: 24px; } }
   #lang { padding: 4px 6px; font-size: 13px; }
   .setlink { width: 28px; height: 28px; }
   .actions { grid-area: actions; margin-left: 0; }
+  .account-btn { height: 28px; padding: 0 8px 0 5px; font-size: 13px; span { display: none; } }
+  button.account-btn { padding: 0 8px; }
 }

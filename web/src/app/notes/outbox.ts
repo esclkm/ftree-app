@@ -79,7 +79,6 @@ export async function post(payload: Payload): Promise<Outcome | null> {
 }
 
 /** Вход Google и обратно на эту же страницу */
-export const loginUrl = (back: string): string => `/login/google?for=notes&back=${encodeURIComponent(back)}`
 
 // Черновик формы и имя — в браузере: переживают поход в Google, перезагрузку и неудачную отправку. Браузер не даёт хранить
 // (частное окно) — форма всё равно работает, просто без памяти.

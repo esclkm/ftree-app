@@ -860,6 +860,14 @@ s_fix|Заметили ошибку?|Widzisz błąd?|¿Ha visto un error?|Spotte
 s_fix_text|Что не так на этой странице|Co jest nie tak na tej stronie|Qué está mal en esta página|What is wrong on this page
 s_google|Войти через Google|Zaloguj się przez Google|Entrar con Google|Log in with Google
 s_why|Чтобы отправить, нужно войти. Написанное останется здесь.|Aby wysłać, trzeba się zalogować. Tekst tu zostanie.|Para enviar hay que entrar. Lo escrito se quedará aquí.|You need to log in to send. What you wrote will stay here.
+s_seen|Если почта ещё не привязана к дереву, владелец сайта увидит её и ваше имя из Google, чтобы понять, кто вы.|Jeśli adres nie jest jeszcze powiązany z drzewem, właściciel strony zobaczy go razem z Twoim imieniem z Google, żeby wiedzieć, kim jesteś.|Si el correo aún no está vinculado al árbol, el dueño del sitio lo verá junto con su nombre de Google, para saber quién es usted.|If your email is not linked to the tree yet, the site owner will see it and your Google name, to work out who you are.
+a_login|Войти|Zaloguj|Entrar|Log in
+a_menu|Вы вошли|Zalogowano|Ha entrado|You are logged in
+a_out|Выйти|Wyloguj się|Salir|Log out
+a_wait|Доступ ещё не подтверждён|Dostęp nie jest jeszcze potwierdzony|El acceso aún no está confirmado|Access is not confirmed yet
+a_granted|Доступ открыт. Войдите через Google ещё раз.|Dostęp jest otwarty. Zaloguj się przez Google jeszcze raz.|El acceso está abierto. Entre con Google otra vez.|Access is open. Log in with Google once more.
+a_hello|Представьтесь, пожалуйста|Przedstaw się, proszę|Preséntese, por favor|Please introduce yourself
+a_password|Вы вошли по имени и паролю.|Zalogowano nazwą i hasłem.|Ha entrado con nombre y contraseña.|You are logged in with a name and password.
 s_hint|Google не пускает, если сайт открыт внутри Telegram, WhatsApp, Viber, Facebook или Instagram. Тогда скопируйте свой текст и откройте эту страницу в Chrome или Safari.|Google nie wpuszcza, gdy strona jest otwarta wewnątrz aplikacji Telegram, WhatsApp, Viber, Facebook lub Instagram. Skopiuj wtedy swój tekst i otwórz tę stronę w Chrome albo Safari.|Google no permite entrar si el sitio está abierto dentro de Telegram, WhatsApp, Viber, Facebook o Instagram. En ese caso copie su texto y abra esta página en Chrome o Safari.|Google does not allow login while the site is open inside Telegram, WhatsApp, Viber, Facebook or Instagram. In that case copy your text and open this page in Chrome or Safari.
 s_name|Ваше имя (необязательно)|Twoje imię (opcjonalnie)|Su nombre (opcional)|Your name (optional)
 s_mail|Владелец сайта увидит вашу почту: {0}.|Właściciel strony zobaczy Twój adres e-mail: {0}.|El dueño del sitio verá su correo: {0}.|The site owner will see your email: {0}.
@@ -2107,17 +2115,20 @@ def private_files():
 
 
 def notes_target():
-    """Куда сайт шлёт заметки родни: [tree] repo (закрытый репозиторий этого дерева) и [site] notes_per_day. Нет repo — {}."""
+    """Куда сайт шлёт заметки родни: [tree] repo (закрытый репозиторий этого дерева) и пределы [site] notes_per_day и new_people_per_day. Нет repo — {}."""
     repo = str(paths.CONFIG.get("tree", {}).get("repo") or "")
     if not repo:
         return {}
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo) or repo.lower().endswith("/ftree-app"):
         raise SystemExit(f"ftree.toml: [tree] repo = {repo!r} — нужен закрытый репозиторий дерева вида \"владелец/имя\", не приложения: "
                          "в него сайт шлёт заметки родни с их почтой")
-    per_day = paths.CONFIG.get("site", {}).get("notes_per_day", 50)
-    if type(per_day) is not int or not 1 <= per_day <= 1000:
-        raise SystemExit(f"ftree.toml: [site] notes_per_day = {per_day!r} — нужно целое число от 1 до 1000")
-    return {"notes": {"repo": repo, "per_day": per_day}}
+    caps = {"per_day": ("notes_per_day", 50), "new_per_day": ("new_people_per_day", 30)}
+    out = {"repo": repo}
+    for key, (name, default) in caps.items():
+        out[key] = n = paths.CONFIG.get("site", {}).get(name, default)
+        if type(n) is not int or not 1 <= n <= 1000:
+            raise SystemExit(f"ftree.toml: [site] {name} = {n!r} — нужно целое число от 1 до 1000")
+    return {"notes": out}
 
 
 def site_json(private, linked):

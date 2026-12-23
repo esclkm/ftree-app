@@ -5,10 +5,11 @@
 import {type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useLocation} from 'react-router'
 import {Icon} from '../../components/Icon'
+import {useLogin} from '../Account'
 import {useSenderQuery} from '../api'
 import {useLang, useT} from '../i18n'
 import {useSubject} from './scope'
-import {type Collected, draftKey, keep, keepStash, loginUrl, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED} from './outbox'
+import {type Collected, draftKey, keep, keepStash, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED} from './outbox'
 import {Preview} from './Preview'
 
 const NAME = 'sender-name'
@@ -35,7 +36,7 @@ interface SendBoxProps {
 
 /** Кнопка «Посмотреть и отправить», окно предпросмотра и итог. Отправляет только последняя кнопка в окне. */
 export function SendBox({from, store, single = false, onComment, onSent}: SendBoxProps) {
-  const t = useT(), lang = useLang(), {data: me, refetch} = useSenderQuery(), loc = useLocation(), page = pageOf(loc.pathname)
+  const t = useT(), lang = useLang(), {data: me, refetch} = useSenderQuery(), loc = useLocation(), page = pageOf(loc.pathname), login = useLogin().google
   const [{open, picks}, setStash] = useState<Stash>(() => recallStash(store) ?? {open: false, picks: UNPICKED})
   const [name, setName] = useState(() => recall(NAME)), [trap, setTrap] = useState('')
   const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null)
@@ -72,10 +73,9 @@ export function SendBox({from, store, single = false, onComment, onSent}: SendBo
     if (was.current && !open) (done === 'sent' ? status : opener).current?.focus()
     was.current = open
   }, [open, done])
-  if (!me) return null
+  if (!me?.on) return null
   const message = done === 'limit' ? minutes > 0 && t('s_limit', minutes) : done && t(`s_${done}`)
   const result = message && <p ref={status} tabIndex={-1} className={`send-status ${done}`} role={done === 'sent' ? 'status' : 'alert'}>{message}</p>
-  const login = loginUrl(loc.pathname + loc.search + loc.hash)
   return <div className="send-box">
     <button type="button" ref={opener} className="btn send-btn" onClick={look} disabled={!total || (single && !from.items[0].comment.trim())}>
       <Icon name="review" />{t('s_look')}</button>
@@ -90,7 +90,7 @@ export function SendBox({from, store, single = false, onComment, onSent}: SendBo
       <div className="send-box">
         {me.mail && <label><span>{t('s_name')}</span><input type="text" value={name} onChange={rename} maxLength={80} autoComplete="name" /></label>}
         <input className="send-trap" type="text" name="leave_empty" value={trap} onChange={caught} tabIndex={-1} autoComplete="off" aria-hidden="true" />
-        <p className="send-hint">{me.mail ? <>{t('s_mail', me.mail)} <a href={login}>{t('s_other')}</a></> : <>{t('s_why')} {t('s_hint')}</>}</p>
+        <p className="send-hint">{me.mail ? <>{t('s_mail', me.mail)} <a href={login}>{t('s_other')}</a></> : <>{t('s_why')} {t('s_seen')} {t('s_hint')}</>}</p>
       </div>
     </Preview>}
   </div>
@@ -99,7 +99,7 @@ export function SendBox({from, store, single = false, onComment, onSent}: SendBo
 /** «Заметили ошибку?» — одна заметка о странице целиком. Есть черновик — форма уже открыта (вернулись из Google). */
 export function FixForm() {
   const s = useSubject(), {data: me} = useSenderQuery()
-  return s && me ? <Fix key={draftKey(s)} /> : null
+  return s && me?.on ? <Fix key={draftKey(s)} /> : null
 }
 
 function Fix() {

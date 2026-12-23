@@ -12,12 +12,12 @@ const GITHUB_TIMEOUT = 12_000
 const TYPES = { person: 'Человек', place: 'Место', source: 'Источник', album: 'Альбом' }
 const ID = /^[\w:-]{1,80}$/, PAGE = /^\/(ru|pl|es|en)(\/[\w-][\w.-]{0,150}){1,3}$/
 
-class Refusal extends Error { constructor(status, code) { super(code); this.status = status; this.code = code } }
+export class Refusal extends Error { constructor(status, code) { super(code); this.status = status; this.code = code } }
 
 // ---------- текст посетителя ----------
 
 // управляющие знаки и знаки, которые переставляют буквы на экране, — убрать; переводы строк — одинаковые
-const clean = s => s.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
+export const clean = s => s.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
 
 function text(x, field) {
   if (x === undefined || x === null) return ''
@@ -53,7 +53,7 @@ export function frame(s) {
   const fence = '`'.repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1)))
   return `${fence}text\n${s.split('\n').map(l => l.replace(/(?=.{101})(.{1,100}) /g, '$1\n')).join('\n')}\n${fence}`
 }
-const inTitle = s => s.replace(/\s+/g, ' ').replace(/@/g, '＠').replace(/#/g, '＃').replace(/</g, '‹').replace(/>/g, '›').replace(/`/g, 'ʼ')
+export const inTitle = s => s.replace(/\s+/g, ' ').replace(/@/g, '＠').replace(/#/g, '＃').replace(/</g, '‹').replace(/>/g, '›').replace(/`/g, 'ʼ')
 
 /** Issue: сверху — что знает сервер (почта, привязка), ниже — слова посетителя, каждое в своей рамке. */
 export function issue({ name, general, notes }, { mail, person, site }) {
@@ -92,8 +92,9 @@ async function claim(db, id, who, perDay, now) {
 
 // ---------- GitHub ----------
 
-/** → 'ok', 'failed' (точно не создано) или 'unsure' (GitHub не ответил вовремя: могло и дойти). */
-async function create(env, repo, { title, body }) {
+/** Запрос к закрытому репозиторию: data — создать (POST), без неё — прочитать. → {state, data}; state — 'ok', 'failed' (точно
+ *  не создано) или 'unsure' (GitHub не ответил вовремя: могло и дойти). */
+export async function github(env, repo, path, data) {
   const signal = AbortSignal.timeout(GITHUB_TIMEOUT)
   const ask = (path, init) => fetch(`https://api.github.com/repos/${repo}${path}`, { ...init, signal, redirect: 'manual', headers: {
     Authorization: `Bearer ${String(env.GITHUB_ISSUES_TOKEN).trim()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
@@ -103,37 +104,45 @@ async function create(env, repo, { title, body }) {
     // в issue — почта родного человека: в открытый репозиторий не пишем, даже если его открыли уже после настройки
     const about = await ask('', { method: 'GET' })
     const hidden = about.status === 200 && (await about.json()).private === true
-    if (!hidden) { console.error(`notes: репозиторий не закрытый или недоступен (GitHub ${about.status})`); return 'failed' }
+    if (!hidden) { console.error(`github: репозиторий не закрытый или недоступен (${about.status})`); return { state: 'failed' } }
     sent = true
-    const r = await ask('/issues', { method: 'POST', body: JSON.stringify({ title, body }) })
-    if (r.status === 201) return 'ok'
-    console.error(`notes: issue не создан (GitHub ${r.status})`)  // только код: ни текста, ни почты
-    return r.status >= 500 ? 'unsure' : 'failed'
+    const r = await ask(path, data ? { method: 'POST', body: JSON.stringify(data) } : { method: 'GET' })
+    if (r.status === (data ? 201 : 200)) return { state: 'ok', data: await r.json().catch(() => null) }
+    console.error(`github: отказ (${r.status})`)  // только код: ни текста, ни почты
+    return { state: r.status >= 500 ? 'unsure' : 'failed' }
   } catch {
-    console.error('notes: GitHub не ответил')
-    return sent ? 'unsure' : 'failed'
+    console.error('github: нет ответа')
+    return { state: sent ? 'unsure' : 'failed' }
   }
 }
 
 // ---------- запрос ----------
 
-const answer = (status, data, headers = {}) => new Response(JSON.stringify(data), { status, headers: {
+export const answer = (status, data, headers = {}) => new Response(JSON.stringify(data), { status, headers: {
   'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } })
 export const refusal = (status, error, more = {}) => answer(status, { error, ...more }, more.seconds ? { 'Retry-After': String(more.seconds) } : {})
 
-/** GET — кто вошёл; POST — отправить. site — адрес сайта из списка ORIGINS; sender — {mail, who} или null; person — cr_id. */
-export async function notesApi({ request, env, waitUntil, target, site, sender, person }) {
-  if (request.method === 'GET') return answer(200, { on: true, mail: sender?.mail ?? null })
+/** Запрос на запись: с нашей страницы (site — адрес из списка ORIGINS), JSON и от вошедшего через Google. Нет — ответ с отказом. */
+export function guard(request, site, sender) {
   if (request.method !== 'POST') return refusal(405, 'bad')
   if (request.headers.get('Origin') !== site) return refusal(403, 'origin')
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get('Content-Type') || '')) return refusal(415, 'bad')
-  if (!sender) return refusal(401, 'login')
+  return sender ? null : refusal(401, 'login')
+}
+export async function readBody(request) {
+  if (Number(request.headers.get('Content-Length')) > MAX_BYTES) throw new Refusal(413, 'long')
+  const raw = await request.arrayBuffer()
+  if (raw.byteLength > MAX_BYTES) throw new Refusal(413, 'long')
+  return new TextDecoder().decode(raw)
+}
+
+/** POST /api/notes — отправить. sender — {mail, who} или null; person — cr_id. */
+export async function notesApi({ request, env, waitUntil, target, site, sender, person }) {
+  const no = guard(request, site, sender)
+  if (no) return no
   let made
   try {
-    if (Number(request.headers.get('Content-Length')) > MAX_BYTES) throw new Refusal(413, 'long')
-    const raw = await request.arrayBuffer()
-    if (raw.byteLength > MAX_BYTES) throw new Refusal(413, 'long')
-    made = issue(readNotes(new TextDecoder().decode(raw)), { mail: sender.mail, person, site })
+    made = issue(readNotes(await readBody(request)), { mail: sender.mail, person, site })
   } catch (e) {
     if (e instanceof Refusal) return refusal(e.status, e.code)
     return refusal(400, 'bad')
@@ -153,8 +162,8 @@ async function send(env, { repo, per_day }, who, made) {
     return refusal(503, 'failed')
   }
   if (busy) return refusal(429, busy.code, busy.seconds ? { seconds: busy.seconds } : {})
-  const result = await create(env, repo, made)
-  if (result === 'ok') return answer(201, { sent: true })
+  const { state } = await github(env, repo, '/issues', made)
+  if (state === 'ok') return answer(201, { sent: true })
   await free()  // не отправлено — 15 минут не потрачены
-  return refusal(502, result)
+  return refusal(502, state)
 }

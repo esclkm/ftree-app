@@ -6,6 +6,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {Provider} from 'react-redux'
 import {MemoryRouter} from 'react-router'
 import {afterEach, beforeEach, describe, expect, inject, it, vi} from 'vitest'
+import type {Me} from '../src/app/api'
 import {type Note, noteKey, type Subject} from '../src/app/notes/model'
 import {NotesPanel} from '../src/app/notes/NotesPanel'
 import {draftKey, type Payload, pageOf, pick, selected, UNPICKED} from '../src/app/notes/outbox'
@@ -23,7 +24,7 @@ const make = (subject: Subject, where: string, text: string, comment: string): N
 const a = make(savva, 'строка 1', '1944 — переезд', 'Не 1944, а 1945'), a2 = make(savva, 'строка 2', '1950 — учёба', '')
 const b = make(luker, 'строка 3', '1912 — родилась', ''), c = make(luker, 'строка 4', '1930 — брак', 'Год другой')
 
-let root: Root, posted: Payload[], answer: () => Promise<Response>, me: {on: boolean; mail: string | null}, store: AppStore
+let root: Root, posted: Payload[], answer: () => Promise<Response>, me: Partial<Me>, store: AppStore
 const json = (x: object, status: number) => new Response(JSON.stringify(x), {status, headers: {'content-type': 'application/json'}})
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -37,7 +38,7 @@ beforeEach(() => {
   sessionStorage.clear()
   provide({dict: inject('sampleUi').i18n, icons: inject('sampleUi').icons})
   posted = []
-  me = {on: true, mail: 'anna@example.com'}
+  me = {on: true, google: true, who: 'linked', mail: 'anna@example.com'}
   answer = async () => json({sent: true}, 201)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url !== '/api/notes') return json({}, 404)
@@ -202,15 +203,15 @@ describe('предпросмотр панели', () => {
   })
   it('не вошёл — вместо отправки вход; после Google окно снова открыто с тем же выбором', async () => {
     seed([a, a2, b])
-    me = {on: true, mail: null}
+    me = {on: true, google: true, who: 'guest', mail: null}
     await mount('/ru/people/savva-yasenev?x=1')
     await open()
     await click(tick('строка 2'))
     await click(byText('Не отправлять этот текст со страницы'))
     expect($('dialog footer button')).toBeNull()
-    expect($<HTMLAnchorElement>('dialog footer a')!.getAttribute('href')).toBe('/login/google?for=notes&back=%2Fru%2Fpeople%2Fsavva-yasenev%3Fx%3D1')
+    expect($<HTMLAnchorElement>('dialog footer a')!.getAttribute('href')).toBe('/login/google?back=%2Fru%2Fpeople%2Fsavva-yasenev%3Fx%3D1')
     expect($('dialog')!.textContent).toMatch(/Viber.*скопируйте/)
-    me = {on: true, mail: 'anna@example.com'}
+    me = {on: true, google: true, who: 'linked', mail: 'anna@example.com'}
     await remount('/ru/people/savva-yasenev?x=1')
     expect(ticks().map(x => x[1])).toEqual([true, false, false])
     await click(last())

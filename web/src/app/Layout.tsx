@@ -3,6 +3,7 @@ import {useEffect, useRef} from 'react'
 import {Link, NavLink, Outlet, useLocation, useNavigate} from 'react-router'
 import type {Lang} from '../data/schema.gen'
 import {Icon} from '../components/Icon'
+import {Account} from './Account'
 import {useLang, useT} from './i18n'
 import {LightboxProvider} from './Lightbox'
 import {NotesButton, NotesPanel} from './notes/NotesPanel'
@@ -65,6 +66,7 @@ export function Layout() {
           {LANGS.map(c => <option key={c} value={c}>{c.toUpperCase()}</option>)}
         </select>
         <NavLink className={({isActive}) => 'setlink' + (isActive ? ' on' : '')} to={href.at('/settings')} title={t('set_title')} aria-label={t('set_title')}><Icon name="settings" /></NavLink>
+        <Account />
       </div>
     </header>
     <LightboxProvider>

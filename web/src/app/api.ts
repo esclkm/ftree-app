@@ -18,6 +18,17 @@ export const dataQuery: BaseQueryFn<string, unknown, LoadError> = async path => 
   try { return {data: await r.json()} } catch { return {error: {status: 'bad_data', path}} }
 }
 
+/** Кто открыл сайт — ответ сервера ему самому (GET /api/notes, whoAmI в functions/_middleware.js) */
+export interface Me {
+  on: boolean      // отправка заметок настроена
+  google: boolean  // вход через Google настроен
+  who: 'guest' | 'linked' | 'unlinked' | 'password'
+  mail: string | null
+  person?: string    // привязанному — его номер в дереве
+  granted?: boolean  // почту уже привязали, осталось войти ещё раз
+  told?: boolean     // представился ли владельцу
+}
+
 /** v — метка сборки из index.json: новая сборка — новая ссылка, браузер не покажет старый файл */
 interface ById { id: string; v: string }
 const file = (kind: string) => ({id, v}: ById) => `${kind}/${id}.json?v=${encodeURIComponent(v)}`
@@ -36,14 +47,14 @@ export const api = createApi({
     research: b.query<ResearchFile, string>({query: v => `research.json?v=${encodeURIComponent(v)}`}),  // «Что ещё искать»
     review: b.query<ReviewFile, string>({query: v => `review.json?v=${encodeURIComponent(v)}`}),  // «Сверка»
     progress: b.query<ProgressFile, string>({query: v => `progress.json?v=${encodeURIComponent(v)}`}),  // «Состояние дерева», «Что нового»
-    // Можно ли отправить заметку владельцу и кто вошёл (/api/notes, functions/_notes.js). Не настроено, робот, сервер
-    // разработки (вместо ответа — главная) — null: кнопок отправки нет.
-    sender: b.query<{mail: string | null} | null, void>({
+    // Кто вошёл и можно ли отправить заметку владельцу. Один ответ и для шапки, и для отправки. Отказ или сервер разработки
+    // (вместо ответа — главная) — null: в шапке «Войти», кнопок отправки нет.
+    sender: b.query<Me | null, void>({
       queryFn: async () => {
         try {
           const r = await fetch('/api/notes'), json = (r.headers.get('content-type') ?? '').includes('json')
-          const x = r.ok && json ? await r.json() as {on?: boolean; mail?: string | null} : null
-          return {data: x?.on ? {mail: x.mail ?? null} : null}
+          const x = r.ok && json ? await r.json() as Me : null
+          return {data: x?.who ? x : null}
         } catch { return {error: {status: 'network', path: 'api/notes'}} }
       },
     }),

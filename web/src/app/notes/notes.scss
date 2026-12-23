@@ -18,7 +18,7 @@
 // место под панель — у всей страницы: она центрируется в том, что осталось слева (отступ у main сдвигал её вправо)
 body.notes-open { padding-right: var(--notes-w); }
 // шапка не влезает рядом с панелью — в меню только значки (как на телефоне), подпись — во всплывающей подсказке
-@media (max-width: 1900px) { body.notes-open .appbar nav a { padding: 8px 10px; span { display: none; } } }
+@media (max-width: 1900px) { body.notes-open .appbar nav a { padding: 8px 10px; span { display: none; } } body.notes-open button.account-btn { padding: 0 8px; span { display: none; } } }
 
 .notes-panel {
   position: fixed; z-index: 1100; top: 0; right: 0; bottom: 0; width: var(--notes-w); box-sizing: border-box; display: flex; flex-direction: column;
