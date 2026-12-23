@@ -12,6 +12,7 @@ dependencies = [
     "ged4py>=0.4",    # чтение выгрузки MyHeritage (myheritage_update)
     "telethon>=1.45.0",
     "qrcode>=8.2",
+    "uiautomator2==3.15.2",  # телефон по USB: экран текстом (phone.py); в 3.15.2 — исправление для Android 17
 ]
 
 [tool.uv]
