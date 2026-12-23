@@ -7,7 +7,7 @@
   rodo phone chats viber|whatsapp         список чатов на экране (чаты не открывает)
   rodo phone chat viber|whatsapp "Имя"    найти чат по точному имени и открыть (сообщения станут прочитанными!)
   rodo phone read [N]                     переписка на экране; N — прокрутить назад ещё на N экранов
-  rodo phone photos viber "Имя" --last N --out папка   забрать N последних снимков чата на Mac с соседними подписями
+  rodo phone photos viber "Имя" --last N --out папка   забрать N последних присланных снимков (свои пропускает) на Mac с соседними подписями
   rodo phone draft "Текст" --to "Имя"     вставить черновик в поле, НЕ отправляя (--file путь — текст из файла)
   rodo phone clear                        стереть черновик
   rodo phone send --to "Имя" --text "Текст" --yes-send         отправить то, что в поле
@@ -853,7 +853,7 @@ def cmd_photos(phone, a) -> None:
     print(f"\nсохранено {saved} из {a.last}, от новых к старым; какая подпись к какому снимку — решает человек")
     if saved < a.last:
         raise Refused("забраны не все снимки — причины выше" if tried >= a.last else
-                      f"снимков в чате нашлось {tried}, просили {a.last}")
+                      f"присланных снимков в чате нашлось {tried}, просили {a.last}")
 
 
 def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Taken]) -> tuple[int, int]:
@@ -867,7 +867,7 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
         put_off = shifted = False
         top, bottom = chat_body(nodes, app)
         room = bottom - 60 - int((bottom - top) * SCROLL_PART * 1.3)      # выше этой черты снимок после прокрутки не уедет
-        for photo in [x for x in reversed(items) if x.kind == "photo"]:
+        for photo in [x for x in reversed(items) if x.kind == "photo" and x.side == "слева"]:      # свои не нужны
             up, down = captions(items, photo)
             if up is None and not waited and photo.node.center[1] < room:
                 put_off, below = True, down                   # подпись выше экрана: прокрутить и вернуться к снимку
@@ -901,8 +901,7 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                     raise WrongScreen(f"просмотр снимка закрылся сам ({e}) — остановились") from e
                 result, old = f"✋ {e}", isinstance(e, AlreadySaved)
             took = time.monotonic() - started
-            who = f"«{a.name}»" if photo.side == "слева" else "владелец телефона"
-            taken.append(Taken(f"[{state}] {result}\n  прислал: {who} ({photo.side}), "
+            taken.append(Taken(f"[{state}] {result}\n  прислал: «{a.name}» ({photo.side}), "
                                f"{' '.join(x for x in (photo.day, photo.time) if x) or 'время не видно'}; {took:.1f} с",
                                up, down or (below if waited else None), old))
             back_to_chat(phone, app, a.name)
@@ -921,12 +920,12 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
         if not moved and not put_off:
             left = min((int(x) for x in done), default=1) - 1
             if left:
-                print(f"⚠ начало чата, а в просмотре есть ещё старше: {left} — в чате их не видно (видео или удалённое сообщение)")
+                print(f"⚠ начало чата, а в просмотре есть ещё старше: {left} — в чате их не видно (свои, видео или удалённое сообщение)")
             break                                             # начало переписки
         waited = put_off
     missed = gaps([int(x) for x in done])
     if missed:
-        print(f"⚠ по счётчику просмотра пропущены №{', №'.join(map(str, missed))}: видео или проскочили при прокрутке")
+        print(f"⚠ по счётчику просмотра пропущены №{', №'.join(map(str, missed))}: свои, видео или проскочили при прокрутке")
     return tried, saved
 
 

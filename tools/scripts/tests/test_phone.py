@@ -269,7 +269,7 @@ class FakeViber(ph.Tapper):
         self.sideways, self.menu_hides, self.counter, self.in_gallery = sideways, menu_hides, counter, in_gallery
         self.BOTTOM = 850 if sideways else 2000
         self.feed, self.lazy, self.broken, self.stale = feed, lazy, set(broken), set(stale)
-        self.close_after, self.backs = close_after, 0
+        self.close_after, self.backs, self.opened = close_after, 0, []
         self.y, y = [], 0
         for kind, *_ in feed:
             self.y.append(y)
@@ -308,7 +308,7 @@ class FakeViber(ph.Tapper):
             a, b = max(a, self.TOP), min(b, self.BOTTOM)
             if b <= a:
                 continue
-            x1, x2 = (30, 700) if side == "слева" else (300, 970)
+            x1, x2 = (30, 700) if side == "слева" else (1600, 2270) if self.sideways else (300, 970)
             out.append(el("viber", "balloonView", "", bounds=f"[{x1},{a}][{x2},{b}]"))
             if kind == "text":
                 out.append(el("viber", "textMessageView", text, bounds=f"[{x1 + 9},{a}][{x2 - 9},{b}]"))
@@ -334,6 +334,7 @@ class FakeViber(ph.Tapper):
         elif n.id == "balloonView":
             y = n.center[1] - self.TOP + self.at
             self.open = max(i for i, top in enumerate(self.y) if top <= y)
+            self.opened.append(self.open)
 
     def back(self):
         self.backs += 1
@@ -457,18 +458,17 @@ class Photos(unittest.TestCase):
 
     def test_takes_all_photos_once_with_neighbours(self):
         p = FakeViber(self.FEED)
-        text = self.go(p, 4)
-        self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 4, 7)])
+        text = self.go(p, 3)
+        self.assertNotIn(4, p.opened)                         # свой, отправленный снимок даже не открываем
+        self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 7)])
         parts = text.split("\n[")[1:]
-        self.assertEqual([x[:3] for x in parts], ["4/4", "3/4", "2/4", "1/4"])
+        self.assertEqual([x[:3] for x in parts], ["4/4", "2/4", "1/4"])
         for want in ("37×20", "совпал с телефоном; новый", "прислал: «Анна Ясенева» (слева), 10:06",
                      "выше: (слева, 10:05) дом у реки", "ниже: (справа, 10:07) спасибо"):
             self.assertIn(want, parts[0])
-        self.assertIn("владелец телефона (справа)", parts[1])
-        for x in parts[1:3]:
-            self.assertIn("выше: (слева, 10:01) это 1950 год", x)
-        self.assertIn("ниже: (слева, 10:01) это 1950 год", parts[3])
-        self.assertIn("выше: (слева, 09:00) самая ранняя", parts[3])
+        self.assertIn("выше: (слева, 10:01) это 1950 год", parts[1])
+        self.assertIn("ниже: (слева, 10:01) это 1950 год", parts[2])
+        self.assertIn("выше: (слева, 09:00) самая ранняя", parts[2])
 
     def test_only_last(self):
         p = FakeViber(self.FEED)
@@ -487,12 +487,11 @@ class Photos(unittest.TestCase):
         """Боком — прямая кнопка и мало места; вертикально просмотр под меню может быть не виден."""
         for p in (FakeViber(self.FEED, sideways=True), FakeViber(self.FEED, menu_hides=False)):
             shutil.rmtree(self.out)
-            text = self.go(p, 4)
-            self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 4, 7)])
+            text = self.go(p, 3)
+            self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 7)])
             self.assertEqual("toolbar_overflow_button" in p.taps, not p.sideways)
             self.assertEqual("лежит боком" in text, p.sideways)
             self.assertNotIn("downloadButton", p.taps)        # кнопка видна всегда, но без нужды не нажимаем
-            self.assertNotIn("пропущены", text)
 
     def test_download_only_when_no_file(self):
         with unittest.mock.patch.object(ph, "SAVE_SECONDS", 0):
@@ -522,7 +521,7 @@ class Photos(unittest.TestCase):
         text = self.go(p, 2, ok=False)
         self.assertIn("уже сохраняли", text)
         self.assertIn("IMG-old-V.jpg", text)
-        self.assertEqual([x.name for x in self.out.iterdir()], ["IMG-4-V.jpg"])
+        self.assertEqual([x.name for x in self.out.iterdir()], ["IMG-3-V.jpg"])
 
     def test_gaps(self):
         self.assertEqual((ph.gaps([7, 5, 4]), ph.gaps([3, 2]), ph.gaps([])), ([6], [], []))
@@ -541,7 +540,7 @@ class Photos(unittest.TestCase):
         p = FakeViber(self.FEED)
         p.disk["IMG-copy-V.jpg"] = p.bytes(7)
         self.assertIn("повтор: такой же файл уже был — IMG-copy-V.jpg", self.go(p, 1))
-        p = FakeViber(self.FEED, broken=["IMG-4-V.jpg"])
+        p = FakeViber(self.FEED, broken=["IMG-3-V.jpg"])
         self.assertIn("не тот же файл", self.go(p, 2, ok=False))
 
     def test_viewer_closed_in_the_middle_stops_everything(self):
@@ -581,7 +580,7 @@ class Photos(unittest.TestCase):
     def test_broken_off_still_reports_saved(self):
         p = FakeViber(self.FEED)
         def pull(path, to, real=p.pull):
-            if "IMG-4" in path:
+            if "IMG-3" in path:
                 raise OSError("кабель")
             real(path, to)
         p.pull = pull
