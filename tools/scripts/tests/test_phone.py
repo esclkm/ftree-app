@@ -1,6 +1,8 @@
 """Телефон (phone.py): разбор экрана и отказы отправки. Телефон не нужен: экраны и имена вымышлены."""
 import contextlib
+import hashlib
 import io
+import shutil
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_tree  # noqa: E402,F401  — дерево для тестов: вымышленный образец (tests/sample_tree.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import phone as ph  # noqa: E402
+from PIL import Image as ph_image  # noqa: E402
 
 ANNA, TEXT = "Анна Ясенева", "Добрый день!\nКак дела?"
 
@@ -45,7 +48,7 @@ def chat_list(*names, app="whatsapp"):
                   *(el(app, a.row_name[0], n, 300 + 60 * i) for i, n in enumerate(names)))
 
 
-class FakePhone:
+class FakePhone(ph.Tapper):
     """Экраны по очереди: каждое нажатие, «назад» или прокрутка переключает на следующий."""
     serial = "TEST"
 
@@ -59,7 +62,7 @@ class FakePhone:
         if len(self.screens) > 1:
             self.screens.pop(0)
 
-    def tap(self, n):
+    def click(self, n, nth):
         self.taps.append(n.id or n.text)
         self.next()
 
@@ -252,6 +255,295 @@ class ChatAndDraft(unittest.TestCase):
 
     def test_plus_splits_commands(self):
         self.assertEqual(ph.split_commands(["open", "viber", "+", "screen"]), [["open", "viber"], ["screen"]])
+
+
+class FakeViber(ph.Tapper):
+    """Вымышленный чат Viber: длинная лента, которая прокручивается, просмотр снимка, меню и папка на телефоне.
+    Лента — (вид, сторона, текст, время); вид photo / text / call."""
+    serial, TOP, BOTTOM = "TEST", 200, 2000
+
+    def __init__(self, feed, load=0, broken=(), stale=(), close_after=None):
+        self.feed, self.load, self.broken, self.stale = feed, load, set(broken), set(stale)
+        self.close_after, self.backs = close_after, 0
+        self.y, y = [], 0
+        for kind, *_ in feed:
+            self.y.append(y)
+            y += 800 if kind == "photo" else 100
+        self.bottom = max(0, y - (self.BOTTOM - self.TOP))
+        self.at, self.open, self.menu, self.taps = self.bottom, None, False, []
+        self.disk, self.born = {"IMG-old-V.jpg": b"old"}, {}
+        self.photos = [i for i, x in enumerate(feed) if x[0] == "photo"]
+
+    def bytes(self, i):
+        b = io.BytesIO()
+        ph_image.new("RGB", (30 + i, 20), (i, 0, 0)).save(b, "PNG")
+        return b.getvalue()
+
+    def nodes(self):
+        root = el("viber", "", "", 0, "FrameLayout", bounds="[0,0][1000,2300]")
+        if self.open is not None:
+            if self.menu:
+                return ph.parse(screen(root, el("viber", "image", "", 900), el("viber", "menu_share", "", 150),
+                                       el("viber", "title", "Delete", 300), el("viber", "title", "Save to gallery", 100)))
+            busy, self.load = self.load > 0, self.load - 1
+            return ph.parse(screen(root, el("viber", "image", "", 300), el("viber", "menu_share", "", 220),
+                                   el("viber", "", f"{self.photos.index(self.open) + 1}/{len(self.photos)}", 100),
+                                   *([el("viber", "downloadButton", "", 900)] if busy else []),
+                                   el("viber", "toolbar_overflow_button", "", 150)))
+        out = [root, el("viber", "toolbar", "", 100, "ViewGroup", bounds="[0,100][1000,200]"),
+               el("viber", "title", ANNA, 120, bounds="[0,120][500,170]"),
+               el("viber", "menu_viber_call", "", bounds="[500,100][900,200]", content_desc="Free call"),
+               el("viber", "send_text", "", 2000, "EditText")]
+        for (kind, side, text, when), y in zip(self.feed, self.y):
+            a, b = y - self.at + self.TOP, y - self.at + self.TOP + (780 if kind == "photo" else 80)
+            a, b = max(a, self.TOP), min(b, self.BOTTOM)
+            if b <= a:
+                continue
+            x1, x2 = (30, 700) if side == "слева" else (300, 970)
+            out.append(el("viber", "balloonView", "", bounds=f"[{x1},{a}][{x2},{b}]"))
+            if kind == "text":
+                out.append(el("viber", "textMessageView", text, bounds=f"[{x1 + 9},{a}][{x2 - 9},{b}]"))
+            if kind == "call":
+                out.append(el("viber", "callText", text, bounds=f"[{x1 + 9},{a}][{x2 - 9},{b}]"))
+            out.append(el("viber", "timestampView", when, bounds=f"[{x2 - 99},{max(a, b - 20)}][{x2 - 9},{b}]"))
+        return ph.parse(screen(*out))
+
+    def click(self, n, nth):
+        self.taps.append(n.text or n.id)
+        if self.close_after == self.taps[-1]:                 # просмотр неожиданно закрылся: на экране снова чат
+            self.open, self.menu = None, False
+            return
+        if n.id == "toolbar_overflow_button":
+            self.menu = True
+        elif n.text == "Save to gallery":
+            self.menu = False
+            if self.open not in self.stale:
+                name = f"IMG-{self.open}-V.jpg"
+                self.disk[name], self.born[name] = self.bytes(self.open), len(self.disk)
+        elif n.id == "balloonView":
+            y = n.center[1] - self.TOP + self.at
+            self.open = max(i for i, top in enumerate(self.y) if top <= y)
+
+    def back(self):
+        self.backs += 1
+        if self.menu:
+            self.menu = False
+        else:
+            self.open = None
+
+    def scroll_back(self, scale=.6):
+        self.at = max(0, self.at - int(1800 * scale))
+
+    def scroll_down(self):
+        self.at = min(self.bottom, self.at + 1400)
+
+    def refresh(self):
+        pass
+
+    def files(self, folder):
+        return {n: (len(b), self.born.get(n, 0)) for n, b in self.disk.items()}
+
+    def sha(self, path):
+        return hashlib.sha256(self.disk[Path(path).name]).hexdigest()
+
+    def pull(self, path, to):
+        i = Path(path).name
+        to.write_bytes(self.disk[i][:-1] if i in self.broken else self.disk[i])
+
+
+class Guard(unittest.TestCase):
+    """Общая защита касаний: ни звонка, ни удаления, ни отправки, ни касания не в том окне."""
+
+    def refused(self, nodes, n, *a, **k):
+        with self.assertRaises(ph.WrongScreen):
+            ph.guard_tap(nodes, n, *a, **k)
+
+    def test_never_calls_or_deletes(self):
+        for app, id_, words in (("viber", "menu_viber_call", {}), ("viber", "menu_video_call", {}),
+                                ("viber", "recent_searches_calls_icon", {}), ("whatsapp", "voip_button", {}),
+                                ("viber", "x", {"content_desc": "Free call"}), ("whatsapp", "x", {"content_desc": "Video call"}),
+                                ("whatsapp", "x", {"content_desc": "Voice call"}), ("viber", "x", {"text": "Delete"}),
+                                ("viber", "x", {"text": "Delete for everyone"}), ("viber", "x", {"text": "Удалить"}),
+                                ("viber", "x", {"text": "Позвонить"})):
+            with self.subTest(id=id_, words=words):
+                n = ph.parse(screen(el(app, id_, y=100, **words)))[0]
+                self.refused([n], n)
+                self.refused([n], n, sending=True)            # и из send / attach — тоже
+
+    def test_send_only_when_sending(self):
+        for app, id_ in (("viber", "btn_send"), ("whatsapp", "send")):
+            n = ph.parse(screen(el(app, id_, y=100)))[0]
+            self.refused([n], n)
+            self.assertEqual(ph.guard_tap([n], n, sending=True), 0)
+        n = ph.parse(screen(el("viber", "title", "a.pdf", 100).replace("com.viber.voip", ph.FILE_PICKERS[0])))[0]
+        self.refused([n], n)
+
+    def test_point_over_call_button(self):
+        nodes = ph.parse(screen(el("viber", "title", "Save to gallery", bounds="[600,150][990,210]"),
+                                el("viber", "menu_viber_call", bounds="[700,110][830,250]")))
+        self.refused(nodes, nodes[0])
+
+    def test_gone_moved_or_wrong_window(self):
+        a, b = ph.parse(screen(el("viber", "x", "Файл", 100), el("viber", "x", "Файл", 200)))
+        self.assertEqual((ph.guard_tap([a, b], a), ph.guard_tap([a, b], b)), (0, 1))
+        self.refused([b], a)
+        self.refused([a, b], a, where=lambda ns: False)
+
+    def test_viewer_is_known_by_all_signs(self):
+        app = ph.APPS["viber"]
+        image, share = el("viber", "image", y=300), el("viber", "menu_share", y=100)
+        call, entry = el("viber", "menu_viber_call", y=100), el("viber", "send_text", y=900)
+        self.assertTrue(ph.is_viewer(ph.parse(screen(image, share)), app))
+        for nodes in ((image,), (share,), (image, share, call), (image, share, entry)):
+            self.assertFalse(ph.is_viewer(ph.parse(screen(*nodes)), app))
+
+    def test_phone_clicks_only_what_stands_in_place(self):
+        """Последний шаг, уже на телефоне: рамка без текста на другом месте — чужая (например, строка звонка)."""
+        here, there = ph.parse(screen(el("viber", "balloonView", y=100), el("viber", "balloonView", y=500)))
+        for on_phone, clicked in (([here], [0]), ([there, here], [1]), ([there], []), ([], [])):
+            clicks = []
+
+            class U2:
+                jsonrpc = type("R", (), {"click": staticmethod(lambda k: clicks.append(k) or True)})
+
+                def __call__(self, instance=None, **_):
+                    b = on_phone[instance].box if instance is not None else (0, 0, 0, 0)
+                    return type("O", (), {"count": len(on_phone), "selector": instance,
+                                          "info": {"bounds": dict(zip(("left", "top", "right", "bottom"), b))}})
+            p = ph.Phone.__new__(ph.Phone)
+            p._u2 = U2()
+            with self.subTest(on_phone=on_phone), contextlib.suppress(ph.WrongScreen):
+                p.click(here, 0)
+            self.assertEqual(clicks, clicked)
+
+    def test_ordinary_words_are_not_calls(self):
+        for words in ("Callum", "Call me tomorrow", "Анна Ясенева"):
+            n = ph.parse(screen(el("viber", "from", words, 100)))[0]
+            self.assertEqual(ph.guard_tap([n], n), 0)
+
+
+class Photos(unittest.TestCase):
+    FEED = [("text", "слева", "самая ранняя", "09:00"), ("photo", "слева", "", "10:00"),
+            ("text", "слева", "это 1950 год", "10:01"), ("photo", "слева", "", "10:02"), ("photo", "справа", "", "10:03"),
+            ("call", "слева", "Missed call", "10:04"), ("text", "слева", "дом у реки", "10:05"),
+            ("photo", "слева", "", "10:06"), ("text", "справа", "спасибо", "10:07")]
+
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp(prefix="phone-photos-"))
+        self.addCleanup(shutil.rmtree, self.out, ignore_errors=True)
+
+    def go(self, p, last, ok=True):
+        text = io.StringIO()
+        a = ph.parser().parse_args(["photos", "viber", ANNA, "--last", str(last), "--out", str(self.out)])
+        with contextlib.redirect_stdout(text), unittest.mock.patch.object(ph.time, "sleep"):
+            if ok:
+                a.run(p, a)
+            else:
+                with self.assertRaises(ph.Refused):
+                    a.run(p, a)
+        self.assertNotIn("Delete", p.taps)
+        return text.getvalue()
+
+    def test_takes_all_photos_once_with_neighbours(self):
+        p = FakeViber(self.FEED)
+        text = self.go(p, 4)
+        self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 4, 7)])
+        parts = text.split("\n[")[1:]
+        self.assertEqual([x[:3] for x in parts], ["4/4", "3/4", "2/4", "1/4"])
+        for want in ("37×20", "совпал с телефоном; новый", "прислал: «Анна Ясенева» (слева), 10:06",
+                     "выше: (слева, 10:05) дом у реки", "ниже: (справа, 10:07) спасибо"):
+            self.assertIn(want, parts[0])
+        self.assertIn("владелец телефона (справа)", parts[1])
+        for x in parts[1:3]:
+            self.assertIn("выше: (слева, 10:01) это 1950 год", x)
+        self.assertIn("ниже: (слева, 10:01) это 1950 год", parts[3])
+        self.assertIn("выше: (слева, 09:00) самая ранняя", parts[3])
+
+    def test_only_last(self):
+        p = FakeViber(self.FEED)
+        self.go(p, 1)
+        self.assertEqual([x.name for x in self.out.iterdir()], ["IMG-7-V.jpg"])
+
+    def test_call_is_never_tapped(self):
+        p = FakeViber(self.FEED)
+        boxes = [x.time for x in ph.chat_items(p.nodes(), ph.APPS["viber"]) if x.kind == "photo"]
+        self.assertNotIn("10:04", boxes)
+        p = FakeViber([("call", "слева", "Missed call", "10:04")])
+        self.go(p, 1, ok=False)
+        self.assertEqual(p.taps, [])
+
+    def test_waits_for_download(self):
+        p = FakeViber(self.FEED, load=3)
+        with unittest.mock.patch.object(ph, "LOAD_SECONDS", 5):
+            self.go(p, 1)
+        self.assertLess(0, len(list(self.out.iterdir())))
+
+    def test_not_loaded_is_not_saved(self):
+        p = FakeViber(self.FEED, load=10 ** 9)
+        with unittest.mock.patch.object(ph, "LOAD_SECONDS", 0):
+            self.assertIn("не догрузился", self.go(p, 1, ok=False))
+        self.assertNotIn("Save to gallery", p.taps)
+
+    def test_no_new_file_is_said(self):
+        with unittest.mock.patch.object(ph, "SAVE_SECONDS", 0):
+            self.assertIn("новый файл не появился", self.go(FakeViber(self.FEED, stale=[7]), 1, ok=False))
+
+    def test_repeat_and_damaged(self):
+        p = FakeViber(self.FEED)
+        p.disk["IMG-copy-V.jpg"] = p.bytes(7)
+        self.assertIn("повтор: такой же файл уже был — IMG-copy-V.jpg", self.go(p, 1))
+        p = FakeViber(self.FEED, broken=["IMG-4-V.jpg"])
+        self.assertIn("не тот же файл", self.go(p, 2, ok=False))
+
+    def test_viewer_closed_in_the_middle_stops_everything(self):
+        """Просмотр закрылся сам — ни одного касания и ни одного «назад» после этого: под пальцем уже кнопка звонка."""
+        for last_tap in ("toolbar_overflow_button", "balloonView", "downloadButton"):
+            with self.subTest(closed_after=last_tap):
+                p = FakeViber(self.FEED, load=10 ** 9 if last_tap == "downloadButton" else 0, close_after=last_tap)
+                with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.object(ph.time, "sleep"), \
+                        unittest.mock.patch.object(ph, "wait_for", self.quick):
+                    a = ph.parser().parse_args(["photos", "viber", ANNA, "--last", "3", "--out", str(self.out)])
+                    with self.assertRaises(ph.Refused):
+                        a.run(p, a)
+                self.assertNotIn("Save to gallery", p.taps)
+                self.assertNotIn("menu_viber_call", p.taps)
+                if last_tap != "balloonView":                 # снимок не открылся — мы и так в чате, можно следующий
+                    self.assertEqual((p.taps[-1], p.taps.count(last_tap), p.backs), (last_tap, 1, 0))
+
+    @staticmethod
+    def quick(phone, found, seconds=6):
+        for _ in range(4):
+            got = found(phone.nodes())
+            if got:
+                return got
+        return None
+
+    def test_screen_changes_between_reading_and_tapping(self):
+        """Между чтением меню и касанием просмотр закрылся: касание отменяется последней проверкой."""
+        p = FakeViber(self.FEED)
+        p.open, p.menu = 7, True
+        item = next(n for n in p.nodes() if n.text == "Save to gallery")
+        p.open, p.menu = None, False
+        with self.assertRaises(ph.WrongScreen):
+            p.tap(item, lambda ns: ph.is_viewer(ns, ph.APPS["viber"]))
+        self.assertEqual(p.taps, [])
+
+    def test_broken_off_still_reports_saved(self):
+        p = FakeViber(self.FEED)
+        def pull(path, to, real=p.pull):
+            if "IMG-4" in path:
+                raise OSError("кабель")
+            real(path, to)
+        p.pull = pull
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text), self.assertRaises(OSError):
+            a = ph.parser().parse_args(["photos", "viber", ANNA, "--last", "3", "--out", str(self.out)])
+            a.run(p, a)
+        self.assertIn("IMG-7-V.jpg", text.getvalue())
+
+    def test_whatsapp_refused(self):
+        with self.assertRaises(ph.Refused):
+            run(FakePhone(chat()), "photos", "whatsapp", ANNA, "--out", str(self.out))
 
 
 if __name__ == "__main__":
