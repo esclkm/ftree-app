@@ -5,6 +5,7 @@ import type {Stats} from '../../data'
 import {Icon} from '../../components/Icon'
 import {matchesName, queryWords} from '../../nameSearch'
 import {Badges} from '../Badges'
+import {FamilyDates} from '../FamilyDates'
 import {nameIn, titleIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
 import {type IndexPerson, useIndex, useLinks} from '../useIndex'
@@ -29,6 +30,7 @@ export function Home() {
       <p>{t('home_intro', people.length, ix.index.places.length)}</p>
       <p className="life">{t('home_bio', withBio, people.length)}</p>
     </div></section>
+    <FamilyDates ix={ix} />
     <Explore />
     <div className="tiles">{TILES.map(([k, sub, to, ic]) =>
       <Link key={k} className="tile" to={to}><Icon name={ic} /><b>{t(k)}</b>{t(sub)}</Link>)}</div>

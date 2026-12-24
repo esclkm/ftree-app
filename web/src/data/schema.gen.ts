@@ -18,6 +18,10 @@ export type Provenance = "family" | "found" | "other_tree" | "inference";
  */
 export type Confidence = "high" | "normal" | "low";
 export type DocId = string;
+/**
+ * ГГГГ-ММ-ДД, новый стиль.
+ */
+export type Day1 = string;
 
 export interface SiteData {
   index: SiteIndex;
@@ -32,6 +36,7 @@ export interface SiteData {
   doc: DocFile;
   site: SiteFile;
   profiles: ProfilesFile;
+  dates: DatesFile;
 }
 /**
  * Лёгкий список всех для поиска, дерева, «кем приходится» и карты. Заменяет tree_data.js, kin_data.js и map_data.js: один человек — одна запись, разводы — один раз. Всё подробное — в файле человека.
@@ -1341,4 +1346,30 @@ export interface ProfilesFile {
       facebook?: string[];
     };
   };
+}
+/**
+ * Для «Ближайших дат» на главной: дни рождения, смерти и свадеб, чтобы не качать файлы всех людей. Только день, месяц и год без оговорок и не с низкой уверенностью; всё это уже есть в data/people/. Собирает tools/scripts/site_data/family_dates.py.
+ */
+export interface DatesFile {
+  schema: "dates/1";
+  /**
+   * Только те, у кого есть хотя бы одна такая дата.
+   */
+  people: {
+    id: Id;
+    born?: Day1;
+    died?: Day1;
+    /**
+     * Жив по правилу living.py. Нет — «исполнится» о человеке не говорим, даже если дня смерти не знаем.
+     */
+    living: boolean;
+  }[];
+  /**
+   * Одна строка на пару. Только пары, где живы оба и не разведены.
+   */
+  weddings: {
+    a: Id;
+    b: Id;
+    date: Day1;
+  }[];
 }

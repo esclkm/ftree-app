@@ -775,6 +775,31 @@ lg_gap|Неизвестен — можно искать|Nieznany — można szuk
 lg_sel|Выбран|Wybrany|Seleccionado|Selected
 lg_full|Все места заполнены до этой дуги|Wszystkie miejsca wypełnione do tego łuku|Todos los lugares completos hasta este arco|Every place filled up to this arc
 fan_full|все места заполнены до поколения {0}|wszystkie miejsca wypełnione do pokolenia {0}|todos los lugares completos hasta la generación {0}|every place filled through generation {0}
+fd_title|Ближайшие даты|Najbliższe daty|Próximas fechas|Upcoming dates
+fd_choose|Выберите, кто вы, — и здесь появятся дни рождения и памятные дни вашей родни.|Wybierz, kim jesteś — a pojawią się tu urodziny i rocznice Twojej rodziny.|Elija quién es usted y aquí aparecerán los cumpleaños y aniversarios de su familia.|Choose who you are, and your family’s birthdays and anniversaries will appear here.
+fd_none|Точных дат у вашей близкой родни в дереве пока нет.|W drzewie nie ma jeszcze dokładnych dat Twojej bliskiej rodziny.|Todavía no hay fechas exactas de su familia cercana en el árbol.|There are no exact dates for your close family in the tree yet.
+fd_more|Показать на год вперёд: ещё {0}|Pokaż cały rok: jeszcze {0}|Ver todo el año: {0} más|Show the whole year: {0} more
+fd_less|Свернуть|Zwiń|Ocultar|Show less
+fd_and|и|i|y|and
+fd_today|сегодня|dzisiaj|hoy|today
+fd_tomorrow|завтра|jutro|mañana|tomorrow
+fd_in_one|через {0} день|za {0} dzień|en {0} día|in {0} day
+fd_in_few|через {0} дня|za {0} dni|en {0} días|in {0} days
+fd_in_many|через {0} дней|za {0} dni|en {0} días|in {0} days
+fd_turns_one|исполнится {0} год|kończy {0} rok|cumple {0} año|turns {0}
+fd_turns_few|исполнится {0} года|kończy {0} lata|cumple {0} años|turns {0}
+fd_turns_many|исполнится {0} лет|kończy {0} lat|cumple {0} años|turns {0}
+fd_born_one|{0} год со дня рождения|{0} rok od dnia urodzin|{0} año desde su nacimiento|{0} year since birth
+fd_born_few|{0} года со дня рождения|{0} lata od dnia urodzin|{0} años desde su nacimiento|{0} years since birth
+fd_born_many|{0} лет со дня рождения|{0} lat od dnia urodzin|{0} años desde su nacimiento|{0} years since birth
+fd_died_one|{0} год со дня смерти|{0} rok od śmierci|{0} año desde su fallecimiento|{0} year since death
+fd_died_few|{0} года со дня смерти|{0} lata od śmierci|{0} años desde su fallecimiento|{0} years since death
+fd_died_many|{0} лет со дня смерти|{0} lat od śmierci|{0} años desde su fallecimiento|{0} years since death
+fd_wedding_one|{0} год со дня свадьбы|{0} rok od ślubu|{0} año de casados|{0} year since the wedding
+fd_wedding_few|{0} года со дня свадьбы|{0} lata od ślubu|{0} años de casados|{0} years since the wedding
+fd_wedding_many|{0} лет со дня свадьбы|{0} lat od ślubu|{0} años de casados|{0} years since the wedding
+fd_day9|9-й день после смерти|9. dzień po śmierci|noveno día del fallecimiento|9th day after death
+fd_day40|40-й день после смерти|40. dzień po śmierci|día 40 del fallecimiento|40th day after death
 ex_choose|Кто вы в этом дереве?|Kim jesteś w tym drzewie?|¿Quién es usted en este árbol?|Who are you in this tree?
 ex_choose_hint|Найдите себя — и здесь появится веер ваших предков: кем вам приходится каждый, с чьей стороны, кого ещё не нашли. Выбор хранится только в этом браузере, сменить его можно в «Настройках».|Znajdź siebie — a pojawi się tu wachlarz Twoich przodków: kim jest dla Ciebie każdy z nich, z której strony, kogo jeszcze nie znaleziono. Wybór jest zapisany tylko w tej przeglądarce, zmienisz go w „Ustawieniach”.|Búsquese a sí mismo y aquí aparecerá el abanico de sus antepasados: qué es cada uno para usted, de qué lado y a quién aún no se ha encontrado. La elección se guarda solo en este navegador; se cambia en «Ajustes».|Find yourself and your ancestor fan will appear here: how each person is related to you, on which side, and who is still missing. The choice is kept only in this browser; change it in Settings.
 ex_big|Крупно|Powiększ|Ampliar|Enlarge

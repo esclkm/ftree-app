@@ -9,7 +9,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SCHEMA = join(dirname(fileURLToPath(import.meta.url)), '..', 'schema')
-const KIND = [[/^index\.json$/, 'index'], [/^ui\.json$/, 'ui'], [/^gallery\.json$/, 'gallery'], [/^research\.json$/, 'research'],
+const KIND = [[/^index\.json$/, 'index'], [/^ui\.json$/, 'ui'], [/^gallery\.json$/, 'gallery'], [/^dates\.json$/, 'dates'], [/^research\.json$/, 'research'],
   [/^review\.json$/, 'review'], [/^progress\.json$/, 'progress'], [/^people\//, 'person'], [/^places\//, 'place'], [/^sources\//, 'source'], [/^docs\//, 'doc'],
   [/^private\/profiles\.json$/, 'profiles']]
 

@@ -5,6 +5,7 @@
   data/places/<id>.json     — место: названия, координаты, государства по годам
   data/sources/<id>.json    — источник: чей, откуда
   data/docs/<номер>.json    — заметка проекта, на которую есть ссылка: расшифровка, находка, документ человека
+  data/dates.json           — точные дни рождения, смерти, свадеб для «Ближайших дат» на главной (family_dates.py)
   data/research.json        — «Что ещё искать»: план поиска по предкам (<папка поиска>/ПОИСК_*.md)
   data/progress.json        — «Состояние дерева» и «Что нового»: цифры по родам и лента правок по дням (progress.py)
 
@@ -23,7 +24,7 @@ from cards.places import about_of, states_of, text_of as place_text_md
 from . import eras
 from .life import WHERE_COL, lifespan
 from .names import PLACE_SLUG_KEEP, assign_slugs, person_slugs, latin, person_names, place_names, slugify
-from . import profiles
+from . import family_dates, profiles
 from .privacy import Privacy, audio_source, social_only
 from .text import Text
 
@@ -655,6 +656,7 @@ class Export:
         out = {"index.json": self.index()}
         if ui := self.extras.ui():
             out["ui.json"] = {"schema": "ui/1", **ui}
+        out["dates.json"] = family_dates.collect(self.tree, self.life)
         out["gallery.json"] = self.gallery()
         if research := self.research():
             out["research.json"] = research
