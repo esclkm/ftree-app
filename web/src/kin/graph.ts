@@ -25,7 +25,7 @@ export class Kinship {
   }
 
   private F = (id: string) => this.P[id].g === 'F'
-  private divorced = (a: string, b: string) => [a, b].sort().join('|') in this.divorces
+  readonly divorced = (a: string, b: string) => [a, b].sort().join('|') in this.divorces
 
   /** предки: id → {d: сколько шагов вверх, via: через кого из детей шли вниз к исходному человеку} */
   private anc(id: string) {

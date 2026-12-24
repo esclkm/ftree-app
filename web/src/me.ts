@@ -19,5 +19,5 @@ export function setMe(id: string | null): void {
 }
 /** «Я» в компоненте React: сменили — компонент перерисуется сам */
 export function useMe(): string | null {
-  return useSyncExternalStore(f => { listeners.add(f); return () => listeners.delete(f) }, getMe)
+  return useSyncExternalStore(f => { listeners.add(f); return () => listeners.delete(f) }, getMe, getMe)
 }

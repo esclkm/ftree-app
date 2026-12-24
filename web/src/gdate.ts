@@ -55,6 +55,10 @@ export function fmtIso(iso: string, lang: Lang, ruCase: string[] = RU_NOM, prefi
   return new Intl.DateTimeFormat(LOCALE[lang], {...opt, timeZone: 'UTC'}).format(d).replace(/\s?г\.$/, '')
 }
 
+/** «2027-01-05» → «5 января», «5 stycznia», «5 de enero», «5 January» — день без года */
+export const fmtDayMonth = (iso: string, lang: Lang): string =>
+  new Intl.DateTimeFormat(LOCALE[lang], {day: 'numeric', month: 'long', timeZone: 'UTC'}).format(new Date(`${iso}T00:00:00Z`))
+
 const ISO = String.raw`\d{4}(?:-\d{2}(?:-\d{2})?)?`
 const CARD = new RegExp(String.raw`^(?:(?:(ABT|CAL|EST|BEF|AFT|FROM|TO) )?(${ISO})|BET (${ISO}) AND (${ISO})|FROM (${ISO}) TO (${ISO}))?(?: ?\(([^()]+)\))?$`)
 
