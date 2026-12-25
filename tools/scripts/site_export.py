@@ -653,6 +653,7 @@ loading|Загружается…|Wczytywanie…|Cargando…|Loading…
 not_found|Такой страницы нет|Nie ma takiej strony|No existe esta página|No such page
 load_error|Не удалось загрузить — проверьте связь и обновите страницу|Nie udało się wczytać — sprawdź połączenie i odśwież stronę|No se pudo cargar — revise la conexión y recargue la página|Could not load — check your connection and reload
 tree_scheme|Схема|Schemat|Esquema|Chart
+tree_back|Вернуть дерево на экран|Pokaż drzewo na ekranie|Volver al árbol|Bring the tree back
 tree_steps|По шагам|Krok po kroku|Paso a paso|Step by step
 tree_grand|Бабушки и дедушки|Dziadkowie|Abuelos|Grandparents
 tree_parents|Родители|Rodzice|Padres|Parents
@@ -1110,6 +1111,8 @@ ICONS = {
     "home": "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
     "place": "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z",
     "play": "M8 5v14l11-7z",
+    # «Вернуть дерево на экран»
+    "center": "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z",
     # режим заметок (web/src/app/notes): панель справа, «＋» у данных, разбор фото
     "note": "M3 10h11v2H3v-2zm0-2h11V6H3v2zm0 8h7v-2H3v2zm15.01-3.13l.71-.71c.39-.39 1.02-.39 1.41 0l.71.71c.39.39.39 1.02 0 1.41l-.71.71-2.12-2.12zm-.71.71l-5.3 5.3V21h2.12l5.3-5.3-2.12-2.12z",
     "add": "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
