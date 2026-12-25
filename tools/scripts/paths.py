@@ -219,6 +219,7 @@ RESEARCH_OFFLINE = PAVEL / "ПОИСК_ОФФЛАЙН.md"           # письм
 RESEARCH_DONE = PAVEL / "ПОИСК_СДЕЛАНО.md"              # что уже искали: нашлось и пусто
 RESEARCH_BY_PLACE = PAVEL / "ПОИСК_ПО_АРХИВАМ.md"       # те же открытые задачи по месту поиска (собирает search_by_place.py)
 SEARCH_LOG = PAVEL / "ИСКАЛИ_журнал.tsv"                # журнал: какие кадры, запросы, дела и кого смотрели (searched.py)
+GITHUB_SEEN = PAVEL / "GITHUB_просмотрено.tsv"          # какие хранилища GitHub смотрели и что решили (github_watch.py)
 # заметки этого дерева к навыкам: что искали, что нашли, решения (rodo skill-notes) — [skills] notes_dir в ftree.toml
 # (от корня дерева; rodo init пишет «3_research/search/навыки»); не задано — <папка поиска>/навыки
 SKILL_NOTES = ROOT / str(setting("FTREE_SKILL_NOTES", "", toml="skills.notes_dir") or (PAVEL / "навыки").relative_to(ROOT))
