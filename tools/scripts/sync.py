@@ -18,6 +18,7 @@
   status       — в начале сессии Claude (hook.py session): что отстало и требует человека —
                  переводы, которые пора сделать или не удалось, PDF старее своего текста (PDF собираем только по просьбе);
                  внешние копии дерева (MyHeritage, Familio, FamilySearch) и план поиска, отставшие от карточек и отчётов;
+                 проверка GitHub (github_watch.py), если ей больше 30 дней;
                  медиа, не ушедшее в облако (post-commit), и аудио, распознанное слежением за папкой, но не разобранное.
                  Всё локально: без сети и без ИИ.
 
@@ -150,7 +151,8 @@ def status():
     code, out = py("anchors", "check")
     if code:
         notes.append(out.splitlines()[-1].lower())
-    for check in (media_lag, audio_lag, myheritage_lag, mh_others_lag, familio_lag, familysearch_lag, search_plan_lag):
+    for check in (media_lag, audio_lag, myheritage_lag, mh_others_lag, familio_lag, familysearch_lag, search_plan_lag,
+                  github_lag):
         try:
             note = check()
         except Exception as e:  # сводка при старте не должна падать из-за одной проверки
@@ -270,6 +272,21 @@ def familysearch_lag():
     fresh |= set(git("ls-files", "--others", "--exclude-standard", "--", PEOPLE).stdout.splitlines())
     new = sum(1 for pid in take if pid not in linked and f"{PEOPLE}/{T.people[pid].stem}.md" in fresh)
     return fs_note(last, datetime.date.today(), new)
+
+
+GITHUB_DAYS = 30   # новые навыки и справочники на GitHub: раз в месяц хватает
+
+
+def github_note(last, today):
+    """Дата последней полной проверки GitHub → строка, если прошло больше месяца; ни разу не проверяли — молчим."""
+    if last is None or (today - last).days <= GITHUB_DAYS:
+        return None
+    return f"GitHub: проверка {ddmm(last)} — посмотреть новое: rodo github-watch"
+
+
+def github_lag():
+    import github_watch
+    return github_note(github_watch.read_seen()[0], datetime.date.today())
 
 
 def plan_note(updated, order_on, finding_days, today):

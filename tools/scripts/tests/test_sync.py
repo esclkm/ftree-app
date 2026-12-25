@@ -7,7 +7,7 @@ import sample_tree  # noqa: E402,F401  — дерево для тестов: в�
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import datetime  # noqa: E402
 
-from sync import familio_note, fs_note, mh_note, mh_others_note, plan_note, split_touched  # noqa: E402
+from sync import familio_note, fs_note, github_note, mh_note, mh_others_note, plan_note, split_touched  # noqa: E402
 import paths  # noqa: E402
 BIOS = paths.rel(paths.BIOS)
 FINDINGS = paths.rel(paths.FINDINGS)
@@ -73,6 +73,12 @@ class LagNotes(unittest.TestCase):
         note = fs_note(D(2026, 10, 17), D(2026, 10, 24), 3)
         self.assertNotIn("пора проверить", note)
         self.assertIn("ближней родни: 3", note)
+
+    def test_github_after_thirty_days(self):
+        self.assertIsNone(github_note(None, D(2026, 11, 1)))
+        self.assertIsNone(github_note(D(2026, 10, 1), D(2026, 10, 31)))      # ровно 30 дней — ещё рано
+        self.assertEqual(github_note(D(2026, 10, 1), D(2026, 11, 1)),
+                         "GitHub: проверка 01.10 — посмотреть новое: rodo github-watch")
 
     def test_search_plan(self):
         today = D(2026, 10, 24)
