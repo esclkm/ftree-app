@@ -12,6 +12,7 @@
     tools/py tools/scripts/familysearch.py records --film 007700000 --surname Ясенев   # плёнку отбирает сам скрипт
     tools/py tools/scripts/familysearch.py tree --given Иван --surname Ясенев --born 1875-1890
     tools/py tools/scripts/familysearch.py fulltext "Вербичи" --years 1880-1900
+    tools/py tools/scripts/familysearch.py fulltext "Yasen* Philadelphia" --all-words --film 007700000   # все слова, одна плёнка
     tools/py tools/scripts/familysearch.py catalog 123456          # что в деле каталога, где, какие плёнки
     tools/py tools/scripts/familysearch.py film 007700000 --frames 1-20 --tsv /tmp/k.tsv   # кадры плёнки → id
     tools/py tools/scripts/familysearch.py frames 007700000 596-600 <папка> --name Вербичи_1893
@@ -47,6 +48,8 @@ CDP = paths.SCRIPTS / "browser_cdp.mjs"
 RATE = paths.ARCHIVES_LOCAL / "familysearch_rate.json"
 GRODNO = "4166194"          # «Беларусь, Гродно. Метрические книги, 1649–1915» — коллекция по умолчанию
 PAGE = 50                   # записей на страницу ответа
+TEXT_PAGE = 100             # то же для текста страниц: больше 100 за раз сайт не отдаёт (чужой опыт, [В])
+FILM_TRUST = 300            # дальше этой строки фильтр плёнки в тексте страниц теряется (чужой опыт, [В])
 PAUSE = 5                   # секунд между запросами
 HOURLY = 150                # запросов поиска в час (второй 429 был на ≈200-м, 08.10.2026)
 STOP_AFTER_429 = 15 * 60
@@ -121,7 +124,7 @@ def browser(js, timeout):
         return json.loads(data) if isinstance(data, str) else data
 
 
-def get_seq(urls, stop_when_short=True, post=None):
+def get_seq(urls, stop_when_short=True, post=None, page=PAGE):
     """Запросы по одному с паузой, с учётом общего лимита. → (ответы, состояние «не дошло» или '')."""
     state = rate_load()
     now = time.time()
@@ -132,7 +135,7 @@ def get_seq(urls, stop_when_short=True, post=None):
         print(f"  ⚠ {why}: делаю {n} из {len(urls)}")
     wait_gap(state)
     opt = json.dumps(post or {})
-    stop = f"(body.entries||[]).length<{PAGE}" if stop_when_short else "false"
+    stop = f"(body.entries||[]).length<{page}" if stop_when_short else "false"
     res = browser(GET_SEQ % (json.dumps(urls[:n], ensure_ascii=False), PAUSE, opt, stop), 60 + (PAUSE + 10) * n)
     got_429 = any(r["status"] == 429 for r in res)
     rate_save(state, [r["t"] for r in res], got_429, time.time())
@@ -434,9 +437,26 @@ def cmd_tree(a):
     return 0
 
 
-def cmd_fulltext(a):
-    p = [("count", str(min(a.max, 100))), ("offset", "0"), ("m.defaultFacets", "on"), ("m.queryRequireDefault", "on"),
-         ("q.text", a.text)]
+def text_terms(text):
+    """Запрос по частям: точная фраза в кавычках — одна часть, остальное — по словам; знак + или - остаётся при части."""
+    if text.count('"') % 2:
+        sys.exit(f"запрос «{text}» — кавычка не закрыта")
+    return re.findall(r'[+-]?"[^"]*"\S*|\S+', text)
+
+
+def require_all(text):
+    """«Yasen* "Red Harbor"» → «+Yasen* +"Red Harbor"»: без плюса сайт ищет любое из слов."""
+    return " ".join(t if t[0] in "+-" else "+" + t for t in text_terms(text))
+
+
+def fulltext_params(a):
+    text, name = (a.text or "").strip(), (a.name or "").strip()
+    if not text and not name:
+        sys.exit("нужен текст или --name (одной плёнки мало)")
+    for val in (text, name):
+        if re.search(r"%[0-9A-Fa-f]{2}", val):   # закодированное закодируется второй раз, и сайт ответит пустотой
+            sys.exit(f"запрос «{val}» — писать знаки как есть (+, кавычки, пробел), без %2B и %22: кодирует скрипт")
+    p = [("q.text", require_all(text) if a.all_words else " ".join(text_terms(text)))]
     if a.place:
         p.append(("q.recordPlace", a.place))
     y1, y2 = years(a.years)
@@ -444,28 +464,69 @@ def cmd_fulltext(a):
         p += [("q.recordYear.from", y1), ("q.recordYear.to", y2)]
     if a.collection:
         p.append(("q.collectionId", a.collection))
-    what = "текст страниц: " + " ".join(f"{k[2:]}={v}" for k, v in p if k.startswith("q."))
+    if a.film:
+        if not re.fullmatch(r"\d{1,9}", a.film):
+            sys.exit(f"плёнка «{a.film}» — нужен номер из цифр (DGS), например 007700000")
+        p.append(("q.groupName", a.film.zfill(9)))
+    if name:
+        p.append(("q.fullName", name))
+    return [(k, v) for k, v in p if v]
+
+
+def snippet(content, terms):
+    """Кусок страницы вокруг первого найденного слова; нет слова в отрывке — подсветка сайта или начало с пометкой."""
+    text = re.sub(r"\s+", " ", content.get("textDocument") or "")
+    for t in terms:
+        word = re.sub(r"\s+", " ", t.lstrip("+").strip('"')).strip()
+        if t.startswith("-") or not re.search(r"\w", word):
+            continue
+        rx = re.escape(word).replace(r"\*", r"\w*").replace(r"\?", r"\w")
+        if m := re.search(rx, text, re.I):
+            return text[max(0, m.start() - 80): m.start() + 120]
+    marks = [x for x in content.get("highlightTexts") or [] if isinstance(x, str)]
+    if marks:
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", " … ".join(marks)))[:200]
+    return "(искомого в отрывке нет — открыть страницу) " + text[:200]
+
+
+def cmd_fulltext(a):
+    q = fulltext_params(a)
+    text = dict(q).get("q.text", "")
+    what = "текст страниц: " + " ".join(f"{k[2:]}={v}" for k, v in q)
     if already(what, a.force):
         return 0
-    res, problem = get_seq([f"/service/search/fulltext/search?{qs(p)}"])
-    body = res[0]["body"] if res else {}
-    total = (body or {}).get("results") or 0
+    terms = text_terms(text)
+    if len(terms) > 1 and not any(t[0] == "+" for t in terms):
+        print("  слова через пробел сайт ищет как «любое из»; нужны все сразу — --all-words")
+    want = max(a.max, 1)
+    base = "/service/search/fulltext/search?" + qs([("m.defaultFacets", "on"), ("m.queryRequireDefault", "on")] + q)
+    urls = [f"{base}&count={min(TEXT_PAGE, want - o)}&offset={o}" for o in range(0, want, TEXT_PAGE)]
+    res, problem = get_seq(urls, page=TEXT_PAGE)
+    total = next((r["body"].get("results") for r in res if r.get("body")), 0) or 0
     rows = []
-    for e in (body or {}).get("entries") or []:
-        c = e.get("content") or {}
-        text = re.sub(r"\s+", " ", c.get("textDocument") or "")
-        i = text.lower().find(a.text.lower().strip('"').split()[0]) if a.text.strip() else -1
-        snip = text[max(0, i - 80): i + 120] if i >= 0 else text[:200]
-        img = re.search(r"3:1:([A-Z0-9-]+)", json.dumps(e))
-        rows.append(f"{c.get('recordDate', '—')} | {c.get('recordType', '')} | {c.get('recordPlace', '—')} | "
-                    f"{img.group(1) if img else '—'} | …{snip}…")
-    print(f"{what}: у сайта {total}, показываю {len(rows)}")
-    for x in rows:
+    for r in res:
+        for e in (r["body"] or {}).get("entries") or []:
+            c = e.get("content") or {}
+            img = re.search(r"3:1:([A-Z0-9-]+)", json.dumps(e))
+            rows.append(f"{c.get('recordDate', '—')} | {c.get('recordType', '')} | {c.get('recordPlace', '—')} | "
+                        f"{img.group(1) if img else '—'} | …{snippet(c, terms + (a.name or '').split())}…")
+    shown = rows[:a.show]
+    print(f"{what}: у сайта {total}, забрано {len(rows)}, показываю {len(shown)}")
+    for x in shown:
         print("  " + x)
-    result = state_line(problem, len(rows), total)
+    lost = bool(a.film) and total > FILM_TRUST
+    if lost:
+        print(f"  ⚠ на плёнке больше {FILM_TRUST} находок: после {FILM_TRUST}-й строки сайт, по чужому опыту, забывает про "
+              "плёнку и подмешивает другие — сузить: --years, --place, --name, точнее слово или --all-words")
+    elif total > len(rows) and not problem:
+        print(f"  ещё {total - len(rows)} у сайта не забрано — сузить запрос или --max {min(total, 500)} --force")
+    result = state_line(problem, len(rows), total) + (f"; больше {FILM_TRUST} — фильтр плёнки ненадёжен" if lost else "")
     print(result + ("; автоматическая расшифровка рукописей кириллицей почти не покрывает — пусто не значит «нет»"
                     if not rows and not problem else ""))
-    log(a, what, a.text, result, state_word(problem, len(rows)))
+    if a.film and not rows and not problem:
+        print("  есть ли у плёнки расшифровка вообще — спросить частое слово её языка (wife) с тем же --film: "
+              "тоже 0 — плёнка не расшифрована, это не ответ")
+    log(a, what, " ".join(filter(None, [a.text, a.name])), result, state_word(problem, len(rows), len(rows), total))
     return 0
 
 
@@ -644,8 +705,12 @@ def main(argv=None):
     p.set_defaults(f=cmd_tree)
 
     p = sub.add_parser("fulltext", help="поиск по автоматической расшифровке страниц")
-    p.add_argument("text"), p.add_argument("--place"), p.add_argument("--years"), p.add_argument("--collection")
-    p.add_argument("--max", type=int, default=20)
+    p.add_argument("text", nargs="?", default="", help='слова, "точная фраза", Yasen* (любой конец), Jas?n (одна буква)')
+    p.add_argument("--place"), p.add_argument("--years"), p.add_argument("--collection")
+    p.add_argument("--film", help="только эта плёнка (DGS, цифры)")
+    p.add_argument("--name", help="фамилия среди имён людей, которые сайт выписал из текста (можно без текста)")
+    p.add_argument("--all-words", action="store_true", help="на странице есть каждое слово (иначе — любое из них)")
+    p.add_argument("--max", type=int, default=20, help="сколько страниц забрать (по 100 за запрос; 20)")
     common(p)
     p.set_defaults(f=cmd_fulltext)
 
