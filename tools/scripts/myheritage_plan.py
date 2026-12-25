@@ -190,7 +190,7 @@ def feminine(surname):
 
 
 def site_married(s):
-    """Фамилия после замужества, как её показывает сайт: «Агата Дубняк (Лесовский)» → «Лесовский»;
+    """Фамилия после замужества, как её показывает сайт: «Анна Дубняк (Лесовский)» → «Лесовский»;
     без фамилии при рождении — «Helena Jasieniew» → «Jasieniew»."""
     if not s.get("lastName"):
         return (s.get("name") or "")[len(s.get("firstName") or ""):].strip()
@@ -218,8 +218,8 @@ def site_names(p, tree):
     """Имя карточки → поля сайта {firstName, lastName[, marriedName]}. lastName на сайте — фамилия при рождении:
     жене с фамилией мужа («Helena Jasieniew», муж «Kazimierz Jasieniew») она идёт в marriedName, а в lastName — девичья
     из поля карточки maiden_name или пусто (26.10.2026: «Мастер проверки» сайта нашёл 32 таких жены).
-    Жене с девичьей фамилией в карточке («Агата Дубняк», муж «Иван Лесовский») — marriedName по мужу в женском
-    роде: без него сайт сам ставит в скобки фамилию мужа как есть, «Агата Дубняк (Лесовский)» (03.11.2026, 18 жён)."""
+    Жене с девичьей фамилией в карточке («Анна Дубняк», муж «Иван Лесовский») — marriedName по мужу в женском
+    роде: без него сайт сам ставит в скобки фамилию мужа как есть, «Анна Дубняк (Лесовский)» (03.11.2026, 18 жён)."""
     nm = split_name(p.name)
     if not nm:
         return None
@@ -723,7 +723,9 @@ def is_portrait(name):
 
 
 def site_avatars():
-    """cr_id → файл главного фото: первый открытый снимок человека на нашем сайте, который похож на портрет.
+    """cr_id → файл главного фото. Сначала — аватар нашего сайта (поле `avatar`, avatar.py): лицо, вырезанное по
+    порядку владельца дерева, а не общее фото на пятерых. Аватар — целый снимок могилы или документа не берём
+    (is_portrait). Нет аватара — первый открытый снимок человека, который похож на портрет.
     Закрытые (по паролю) на сайт MyHeritage не идут: берём только то, что открыто на нашем сайте."""
     folder = paths.SITE_EXPORT / "data" / "people"
     out = {}
@@ -731,6 +733,11 @@ def site_avatars():
         try:
             d = json.loads(j.read_text(encoding="utf-8"))
         except ValueError:
+            continue
+        av = d.get("avatar") or {}
+        f = paths.SITE_EXPORT / str(av.get("url") or "").lstrip("/")
+        if av.get("url") and not av.get("private") and f.is_file() and is_portrait(f.name):
+            out[d["id"]] = f
             continue
         for m in d.get("media") or []:
             f = paths.SITE_EXPORT / str(m.get("url") or "").lstrip("/")

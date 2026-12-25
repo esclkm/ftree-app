@@ -35,10 +35,29 @@ def gray3(img):
     return cv2.cvtColor(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
 
 
+def align_donor(src, donor):
+    """Подогнать картинку-донор под снимок: модель (Gemini) может слегка сдвинуть или обрезать кадр — 598 против 572 px
+    по ширине на пляжном снимке 24.11.2026. Без подгонки цвет моря ложится на песок. Сдвиг, масштаб, поворот — по яркости."""
+    H, W = src.shape[:2]
+    d = cv2.resize(donor, (W, H), interpolation=cv2.INTER_CUBIC)
+    k = 600 / max(H, W)
+    a = cv2.resize(cv2.cvtColor(src, cv2.COLOR_BGR2GRAY), None, fx=k, fy=k).astype(np.float32)
+    b = cv2.resize(cv2.cvtColor(d, cv2.COLOR_BGR2GRAY), (a.shape[1], a.shape[0])).astype(np.float32)
+    a = cv2.GaussianBlur(a, (0, 0), 2); b = cv2.GaussianBlur(b, (0, 0), 2)
+    M = np.eye(2, 3, dtype=np.float32)
+    try:
+        _, M = cv2.findTransformECC(a, b, M, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-6), None, 5)
+    except cv2.error:
+        print("донор: подгонка не сошлась — беру как есть"); return d
+    M[:, 2] /= k
+    print(f"донор подогнан: сдвиг {M[0,2]:.0f},{M[1,2]:.0f} px, масштаб {M[0,0]:.3f}")
+    return cv2.warpAffine(d, M, (W, H), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+
+
 def transfer_color(src, donor, blur=True):
     """Яркость — из src, цвет (a/b) — из donor (размер подгоняется). Размытие цвета прячет мелкие сдвиги донора."""
     H, W = src.shape[:2]
-    donor = cv2.resize(donor, (W, H), interpolation=cv2.INTER_CUBIC)
+    donor = align_donor(src, donor)
     L = cv2.cvtColor(src, cv2.COLOR_BGR2LAB)[:, :, 0]
     ab = cv2.cvtColor(donor, cv2.COLOR_BGR2LAB)[:, :, 1:].astype("float32")
     if blur:
@@ -91,8 +110,9 @@ def tame(col, strength=1.0, max_chroma=32.0):
     - цвет не выше max_chroma: иначе кожа на усилении ×2,2 выходит «варёной», красно-оранжевой."""
     lab = cv2.cvtColor(col, cv2.COLOR_BGR2LAB).astype("float32")
     L = lab[:, :, 0] * 100 / 255; ab = (lab[:, :, 1:] - 128) * strength   # OpenCV хранит L в 0..255 — переводим в 0..100
-    ab *= np.clip((L - 20) / 50, 0, 1)[..., None] ** 1.5          # L 20 и ниже — серый, от 70 — цвет полностью
-    dark = L < 60                                                  # синевы в волосах и тенях на старом фото не бывает:
+    ab *= np.clip((L - 8) / 20, 0, 1)[..., None]                   # почти чёрное (L ≤ 8) — серое; на тёмном снимке
+                                                                   # кожа и волосы оба около L 30 — их не разделить по яркости
+    dark = L < 45                                                  # синевы в волосах и тенях на старом фото не бывает:
     ab[:, :, 1][dark] = np.maximum(ab[:, :, 1][dark], 0)          # синюю составляющую в тёмном — в ноль
     c = np.hypot(ab[:, :, 0], ab[:, :, 1])
     ab *= (np.minimum(c, max_chroma) / np.maximum(c, 1e-6))[..., None]
@@ -100,7 +120,7 @@ def tame(col, strength=1.0, max_chroma=32.0):
     return cv2.cvtColor(np.clip(lab, 0, 255).astype("uint8"), cv2.COLOR_LAB2BGR)
 
 
-def colorize(inp, out, engine="flux", model="modelscope", strength=1.0, steps=None, seed=7, hint="", unify="", donor_path=None, recolor="", soften=""):
+def colorize(inp, out, engine="flux", model="modelscope", strength=1.0, steps=None, seed=7, hint="", unify="", donor_path=None, recolor="", soften="", max_chroma=32.0):
     img = cv2.imread(inp, cv2.IMREAD_COLOR)
     if img is None:
         sys.exit("не открыть " + inp)
@@ -111,7 +131,7 @@ def colorize(inp, out, engine="flux", model="modelscope", strength=1.0, steps=No
         donor = donor_flux(img, steps, seed, prompt) if engine == "flux" else donor_ddcolor(img, model)
         cv2.imwrite(os.path.splitext(out)[0] + "_донор.png", donor)   # сырой цвет модели — для перекраски без её повтора
     col = transfer_color(img, donor, blur=(engine == "flux"))
-    col = tame(col, strength)
+    col = tame(col, strength, max_chroma)
     if unify:  # все рамки (участки одного забора) — одним цветом: оттенок первой рамки; яркость не трогаем
         boxes = [[int(float(v)) for v in bx.split(",")] for bx in unify.split(";")]
         lab = cv2.cvtColor(col, cv2.COLOR_BGR2LAB); x1, y1, x2, y2 = boxes[0]
@@ -159,9 +179,10 @@ def main():
     ap.add_argument("--donor", help="готовая картинка-донор цвета (пропустить FLUX — для перекраски без 7 минут)")
     ap.add_argument("--recolor", default="", help="синие пятна в рамке перекрасить цветом образца: \"x1,y1,x2,y2@rx1,ry1,rx2,ry2\" (образец — например, лицо того же человека)")
     ap.add_argument("--soften", default="", help="приглушить цвет в рамке: \"x1,y1,x2,y2*0.7\", несколько — через ;")
+    ap.add_argument("--max-chroma", type=float, default=32.0, help="предел яркости цвета (32 — спокойно; 45–50 — живые цвета моря, песка, одежды)")
     a = ap.parse_args()
     st = a.strength if a.strength is not None else (2.2 if a.engine == "flux" else 1.0)
-    colorize(a.inp, a.out, a.engine, a.model, st, a.steps, a.seed, a.hint, a.unify, a.donor, a.recolor, a.soften)
+    colorize(a.inp, a.out, a.engine, a.model, st, a.steps, a.seed, a.hint, a.unify, a.donor, a.recolor, a.soften, a.max_chroma)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ import urllib.request
 from paths import ARCHIVES_ONLINE, ARCHIVES_TEXT, TREE, tree_conf
 
 API = "https://familio.org/api/v2"
+PAGE = 100  # с 30.10.2026 сайт не даёт больше 100 за раз (300 → ошибка)
 OUT = ARCHIVES_TEXT / "familio" / "settlements"      # имена тысяч чужих людей — вне git (документ дерева проект/ХРАНЕНИЕ.md)
 MAP = ARCHIVES_ONLINE / "familio" / "settlements.json"   # наше место → uuid деревни на Familio
 PAUSE = 3.0                                                # сайт под защитой от роботов — не торопимся
@@ -135,10 +136,10 @@ def cmd_dump(names: list[str], force: bool) -> None:
             continue
         people, page = [], 1
         while True:
-            js = get("persons", settlement=m[name]["uuid"], itemsPerPage=300, page=page)
+            js = get("persons", settlement=m[name]["uuid"], itemsPerPage=PAGE, page=page)
             data = js.get("data", [])
             people += [slim(x) for x in data]
-            if len(data) < 300:
+            if len(data) < PAGE:
                 break
             page += 1
             time.sleep(PAUSE)
@@ -190,7 +191,7 @@ def cmd_grep(surnames: list[str]) -> None:
     wanted = {stem(s): s for s in (surnames or tree_surnames())}
     for place, p in all_people():
         nm = p.get("name", "")
-        # фамилия — первое слово; девичья — в скобках: «Ясенева (Дубняк) Анна», «(Wierzbowska) Агата»
+        # фамилия — первое слово; девичья — в скобках: «Ясенева (Дубняк) Анна», «(Wierzbowska) Анна»
         words = [norm(w) for w in re.findall(r"[А-Яа-яЁё\-]+", nm.split(")")[-1])[:1] + re.findall(r"\(([^)]+)\)", nm)]
         hit = next((wanted[k] for k in wanted for w in words if w.startswith(k) and len(w) - len(k) <= 3), None)
         if hit:

@@ -16,8 +16,10 @@
  *   text [N]                    — видимый текст страницы, первые N знаков (по умолчанию 3000)
  *   eval '<js>' [--out файл]    — выполнить JS на странице (можно await); короткий ответ — сюда, длинный — в файл
  *   shot <файл.png>             — снимок видимой части (только если текста мало)
- *   login-check <сайт> [--wait] — вошёл ли Павел: familysearch | radzima | gaso. Не вошёл — открывает страницу входа
- *                                 и пишет «войди в окне Chrome»; с --wait ждёт входа до 10 минут
+ *   login-check <сайт> [--wait] [--fresh] — вошёл ли Павел: familysearch | radzima | gaso. Смотрит в свою вкладку:
+ *                                 уже на сайте и вход виден — сайт не грузится. Не вошёл — оставляет в своей вкладке
+ *                                 страницу входа и пишет «войди в окне Chrome»; --wait ждёт входа до 10 минут;
+ *                                 --fresh — загрузить заново (сайт ответил 401 или вошли в другой вкладке)
  *   download <папка> <url> [имя]          — скачать файл с входом Павла (fetch внутри страницы) прямо в папку
  *   batch <папка> <список.tsv> [--pause 3] — то же пачкой: строки «url<TAB>имя»; пауза между файлами ≥3 с
  *       [--isolated] [--warm <url>]       — сайт без входа: своё окно-контекст (не сбивает вкладку и загрузки других
@@ -33,6 +35,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ownTab, tabOwners, releaseTab, OWNER } from './cdp_tab.mjs';
 import { cdpPort, setting } from './settings.mjs';
+import { loginState } from './login_state.mjs';
 
 const PORT = cdpPort();  // 9333, если не задан (paths.py: CDP_PORT)
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -47,6 +50,8 @@ const SITES = {
   familysearch: {
     check: 'https://www.familysearch.org/en/search/',
     login: 'https://www.familysearch.org/en/search/',
+    here: (u) => u.hostname === 'www.familysearch.org' && !/^\/(service|platform|search\/filmdatainfo)\//.test(u.pathname), // шапка с «Sign In» есть на любой странице
+    authHost: 'ident.familysearch.org',
     // [П 02.10] без входа в шапке кнопка «Sign In» (иногда ещё и уход на ident.familysearch.org/…/login);
     // уход на вход бывает не всегда — одного адреса мало, ложное «вошёл» было
     js: `(async()=>{await new Promise(z=>setTimeout(z,3000));const h=location.hostname;const s=[...document.querySelectorAll('a,button')].filter(e=>/^\\s*sign in\\s*$/i.test(e.innerText||'')).length;return {in:h==='www.familysearch.org'&&s===0,why:h+location.pathname+(s?', видна «Sign In»':'')}})()`,
@@ -65,7 +70,6 @@ const SITES = {
     js: `(()=>{const t=document.body.innerText;const out=/Войти в кабинет/.test(t);const none=/нет купленных абонементов/i.test(t);return {in:!out,why:out?'видна «Войти в кабинет»':(none?'вошёл, абонемента нет':'вошёл')}})()`,
   },
 };
-const STOP_SIGNS = /are you a robot|unusual activity|captcha|подтвердите, что вы не робот|too many requests|слишком много запросов/i;
 
 // ---------- CDP ----------
 
@@ -121,14 +125,6 @@ async function page() {
   await c.send('Page.enable');
   await c.send('Runtime.enable');
   return c;
-}
-
-// отдельная вкладка для проверки: вкладку, где Павел вводит пароль, не перезагружаем
-async function scratchTab(fn) {
-  const t = await json('/json/new?about:blank', { method: 'PUT' });
-  const c = await connect(t.webSocketDebuggerUrl);
-  try { await c.send('Page.enable'); await c.send('Runtime.enable'); return await fn(c); }
-  finally { c.close(); await fetch(`${BASE}/json/close/${t.id}`).catch(() => {}); }
 }
 
 async function evaluate(c, expression) {
@@ -221,37 +217,31 @@ async function cmdStatus() {
   console.log(OWNER ? `эта сессия: ${OWNER.slice(0, 8)}` : 'номера сессии нет — команды берут ничью вкладку');
 }
 
-async function loginState(c, site) {
-  await navigate(c, site.check);
-  for (let i = 0; ; i++) {
-    try {
-      const text = await evaluate(c, 'document.body ? document.body.innerText.slice(0, 5000) : ""');
-      if (STOP_SIGNS.test(text)) return { stop: true, why: 'сайт просит доказать, что не робот, или ограничил запросы' };
-      return await evaluate(c, site.js);
-    } catch (e) { // страница ушла посреди проверки — обычно переадресация на вход; дождаться и спросить снова
-      if (i >= 3 || !/navigated or closed|context was destroyed/i.test(e.message)) throw e;
-      await sleep(2500);
-    }
-  }
-}
-
-async function cmdLoginCheck(name, wait) {
+// проверка входа — в своей вкладке и по возможности без загрузки (login_state.mjs); вкладку не закрываем
+async function cmdLoginCheck(name, wait, fresh) {
   const site = SITES[name];
   if (!site) { console.error(`сайт: ${Object.keys(SITES).join(' | ')}`); process.exit(2); }
-  await needChrome();
-  let s = await scratchTab((c) => loginState(c, site));
-  if (s.stop) { console.log(`✋ ${name}: ${s.why} — стоп, сказать Павлу`); process.exitCode = 3; return; }
-  if (s.in) { console.log(`вошёл (${name}: ${s.why})`); return; }
   const c = await page();
-  try { await navigate(c, site.login); } finally { c.close(); }
-  console.log(`не вошёл (${name}: ${s.why}). Павлу: войди в окне Chrome (профиль browser-profile) — страница входа открыта; отметь «запомнить меня»`);
-  if (!wait) { process.exitCode = 3; return; }
-  for (let i = 0; i < 40; i++) { // 10 минут, раз в 15 с — в отдельной вкладке
-    await sleep(15000);
-    s = await scratchTab((c2) => loginState(c2, site));
+  const tab = { evaluate: (js) => evaluate(c, js), navigate: (url) => navigate(c, url) };
+  const stopped = (s) => { console.log(`✋ ${name}: ${s.why} — стоп, сказать Павлу; после паузы — login-check ${name} --fresh`); process.exitCode = 3; };
+  try {
+    let s = await loginState(tab, site, { fresh });
+    if (s.stop) return stopped(s);
     if (s.in) { console.log(`вошёл (${name}: ${s.why})`); return; }
-  }
-  console.log('не вошёл за 10 минут'); process.exitCode = 3;
+    const here = await evaluate(c, 'location.href');
+    if (site.login !== site.check && new URL(here).hostname !== site.authHost && !here.startsWith(site.login)) await navigate(c, site.login);
+    console.log(`не вошёл (${name}: ${s.why}). Павлу: войди в окне Chrome (профиль browser-profile) — страница входа открыта; отметь «запомнить меня». Уже вошёл в другой вкладке — login-check ${name} --fresh`);
+    if (!wait) { process.exitCode = 3; return; }
+    for (let i = 0; i < 40; i++) { // 10 минут, раз в 15 с смотрим в ту же вкладку, сайт не грузим
+      await sleep(15000);
+      s = await loginState(tab, site, { wait: true });
+      if (s.stop) return stopped(s);
+      if (s.in) { console.log(`вошёл (${name}: ${s.why})`); return; }
+    }
+    s = await loginState(tab, site); // один раз перепроверить: вдруг вошёл в другой вкладке
+    if (s.in) { console.log(`вошёл (${name}: ${s.why})`); return; }
+    console.log('не вошёл за 10 минут'); process.exitCode = 3;
+  } finally { c.close(); }
 }
 
 // Скачать один файл: fetch внутри страницы того же сайта (вход подставит браузер) → <a download> → в папку.
@@ -333,6 +323,7 @@ async function main() {
   const out = flag('--out');
   const pause = Math.max(3, Number(flag('--pause') || 3)); // меньше 3 с — терялись файлы и злим сайт
   const wait = has('--wait');
+  const fresh = has('--fresh');
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case 'start': return cmdStart(rest[0]);
@@ -347,7 +338,7 @@ async function main() {
       try { const r = await c.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(rest[0] || '/tmp/browser_shot.png', Buffer.from(r.data, 'base64')); console.log('→', rest[0] || '/tmp/browser_shot.png'); } finally { c.close(); }
       return;
     }
-    case 'login-check': return cmdLoginCheck(rest[0], wait);
+    case 'login-check': return cmdLoginCheck(rest[0], wait, fresh);
     case 'download': {
       if (rest.length < 2) break;
       const name = rest[2] || path.basename(new URL(rest[1]).pathname);

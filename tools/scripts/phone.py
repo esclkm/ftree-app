@@ -43,6 +43,7 @@ PHONE_DIR = "/sdcard/Download"
 NOISE = ("com.android.systemui", "com.samsung.android.honeyboard", "com.google.android.inputmethod.latin",
          "com.touchtype.swiftkey")
 FILE_PICKERS = ("com.google.android.documentsui", "com.android.documentsui")
+PICK_SECONDS = 3                     # с: столько ждём, пока окно выбора закроется после нажатия на файл
 
 
 class Refused(Exception):
@@ -55,6 +56,10 @@ class AlreadySaved(Refused):
 
 class WrongScreen(Refused):
     """Открыто не то окно, что ждали. Вся цепочка останавливается: ни касаний, ни «назад» дальше не будет."""
+
+
+class NotPressed(WrongScreen):
+    """Телефон ответил «не нажал». Бывает и ложно: окно исчезло в миг нажатия, а касание сработало."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,7 @@ class App:
     browse: tuple[str, ...]          # «другие файлы» — из своего списка приложения в системное окно выбора
     empty_sign: tuple[str, ...]      # кнопка, которая есть, только пока поле пустое
     file_sends_at_once: bool         # выбор файла сразу отправляет, без просмотра
+    menu_stays: bool                 # меню вложений после отправки остаётся открытым
 
 
 # Номера элементов (resource-id) без имени пакета
@@ -83,14 +89,15 @@ APPS = {
                  entry=("send_text",), send=("btn_send",),
                  search=("menu_search",), search_field=("search_src_text",),
                  attach=("options_menu_open_more",), attach_file=("File", "Файл", "Plik"),
-                 browse=(), empty_sign=(), file_sends_at_once=True),
+                 browse=(), empty_sign=(), file_sends_at_once=True, menu_stays=True),
     "whatsapp": App("WhatsApp", "com.whatsapp",
                     chat_title=("conversation_contact_name",), bar=(), row_name=("conversations_row_contact_name",),
                     found_name=("conversations_row_contact_name",),
                     entry=("entry",), send=("send",),
                     search=("search_bar_inner_layout", "menuitem_search"), search_field=("search_input", "search_src_text"),
                     attach=("input_attach_button",), attach_file=("Document", "Документ", "Dokument"),
-                    browse=("browseOtherDocs",), empty_sign=("voice_note_btn",), file_sends_at_once=False),
+                    browse=("browseOtherDocs",), empty_sign=("voice_note_btn",), file_sends_at_once=False,
+                    menu_stays=False),
 }
 
 
@@ -107,6 +114,7 @@ LOAD_SECONDS, SAVE_SECONDS = 45, 5         # сохранённый файл п�
 SMALL = 1000                               # длинная сторона меньше — возможно, превью, а не снимок (обычно 1600)
 SCROLL_PART = 0.55                         # на какую часть переписки тянуть за раз: остальное — запас на разгон
 MESSAGE_HITS = ("search_message_list_result",)
+MESSAGE_TEXT = (CHAT_TEXT, "message_text")  # текст сообщения в Viber и WhatsApp
 
 
 # ---------- разбор экрана (без телефона) ----------
@@ -121,6 +129,7 @@ class Node:
     box: tuple[int, int, int, int]
     clickable: bool = False
     hint: str = ""
+    full_id: str = ""  # как на телефоне: у системных окон пакет в номере чужой — «android:id/title»
 
     @property
     def center(self) -> tuple[int, int]:
@@ -152,7 +161,7 @@ def parse(xml: str) -> list[Node]:
         out.append(Node(text="" if secret else e.get("text", ""), desc=e.get("content-desc", ""),
                         id=e.get("resource-id", "").rpartition("/")[2], cls=e.get("class", ""),
                         package=e.get("package", ""), box=box, clickable=e.get("clickable") == "true",
-                        hint=e.get("hint", "")))
+                        hint=e.get("hint", ""), full_id=e.get("resource-id", "")))
     return out
 
 
@@ -312,7 +321,7 @@ def guard_tap(nodes: list[Node], n: Node, where=None, sending: bool = False) -> 
         hit = other.box[0] <= x < other.box[2] and other.box[1] <= y < other.box[3]
         if hit and (never(other) or other.id in SEND_IDS and not sending):
             raise WrongScreen(f"под «{name}» — кнопка звонка, удаления или отправки (#{other.id}): не нажато")
-    alike = [m for m in nodes if (m.package, m.cls, m.id) == (n.package, n.cls, n.id)
+    alike = [m for m in nodes if (m.package, m.cls, m.full_id) == (n.package, n.cls, n.full_id)
              and (not n.text or m.text == n.text) and (not n.desc or m.desc == n.desc)]
     return alike.index(n)
 
@@ -482,7 +491,13 @@ class Tapper:
     """Единственный путь к касанию — для телефона и для его подмены в тестах: сначала guard_tap, потом click."""
 
     def tap(self, n: Node, where=None, sending: bool = False) -> None:
-        self.click(n, guard_tap(self.nodes(), n, where, sending))
+        nth = guard_tap(self.nodes(), n, where, sending)
+        try:
+            self.click(n, nth)
+        except NotPressed as e:
+            if sending:
+                raise WrongScreen(f"{e}, но могло уйти. Не повторять — сначала rodo phone read") from e
+            raise
 
 
 class Phone(Tapper):
@@ -534,7 +549,7 @@ class Phone(Tapper):
     def click(self, n: Node, nth: int) -> None:
         """Нажимает сам телефон, найдя элемент в этот же миг, — не по координатам: их мог бы занять уже другой элемент.
         Одинаковых несколько или нет текста (рамка снимка, значок) — нажимаем, только если стоит ровно на месте нашего."""
-        want = {"packageName": n.package, "className": n.cls, "resourceId": f"{n.package}:id/{n.id}" if n.id else "",
+        want = {"packageName": n.package, "className": n.cls, "resourceId": n.full_id,
                 "text": n.text, "description": n.desc}
         want = {k: v for k, v in want.items() if v}
         same = self.u2(**want).count
@@ -543,7 +558,7 @@ class Phone(Tapper):
             b = one.info["bounds"] if same > 1 or not (n.text or n.desc) else None
             if b is None or (b["left"], b["top"], b["right"], b["bottom"]) == n.box:
                 if not self.u2.jsonrpc.click(one.selector):
-                    raise WrongScreen(f"телефон не нажал «{one_line(n.text or n.desc or n.id)}»")
+                    raise NotPressed(f"телефон не нажал «{one_line(n.text or n.desc or n.id)}»")
                 return
         raise WrongScreen(f"«{one_line(n.text or n.desc or n.id)}» пропал с экрана — не нажато")
 
@@ -551,7 +566,7 @@ class Phone(Tapper):
         self.u2.press("back")
 
     def set_text(self, n: Node, text: str) -> None:
-        self.u2(resourceId=f"{n.package}:id/{n.id}").set_text(text)
+        self.u2(resourceId=n.full_id).set_text(text)
 
     def scroll_back(self) -> None:
         self.u2.swipe_ext("down", scale=0.6)
@@ -653,8 +668,26 @@ def cmd_open(phone, a) -> None:
     print(f"{app.title} открыт")
 
 
+def in_picker(nodes: list[Node]) -> bool:
+    return any(n.package in FILE_PICKERS for n in nodes)
+
+
+def leave_picker(phone) -> int:
+    """Закрыть системное окно выбора файла, если оно на экране; на любом другом экране ничего не нажимать.
+    Вернуть, сколько раз нажато «назад»."""
+    for pressed in range(4):
+        nodes = phone.nodes()
+        if not in_picker(nodes):
+            return pressed
+        phone.back()
+        # экран должен смениться и встать: «назад» посреди закрытия окна достался бы уже чату
+        wait_still(phone, lambda ns: ns if ns != nodes else None, 2)
+    return 4
+
+
 def to_chat_list(phone, app: App) -> list[Node]:
     """Дойти до списка чатов кнопкой «назад»; из приложения не выходить."""
+    leave_picker(phone)                                       # осталось поверх чата — приложение из-под него не поднять
     if not any(n.package == app.package for n in phone.nodes()):
         phone.start(app)
         wait_for(phone, lambda ns: any(n.package == app.package for n in ns))
@@ -962,7 +995,7 @@ def cmd_clear(phone, _a) -> None:
 
 def cmd_send(phone, a) -> None:
     text = Path(a.file).read_text(encoding="utf-8") if a.file else a.text or ""
-    nodes = phone.nodes()
+    nodes = settle(phone)                                     # подсказка Viber сдвигает поле — дать ей встать
     app = check_send(nodes, a.to, text, a.yes_send)
 
     def ready(ns):                                            # имя и текст — ещё раз, по экрану в миг касания
@@ -976,38 +1009,77 @@ def cmd_send(phone, a) -> None:
     print(f"отправлено: «{a.to}» ({app.title}). Проверить: rodo phone read")
 
 
+def file_item(nodes: list[Node], app: App) -> list[Node]:
+    """Пункт «Файл» меню вложений. Сообщение с таким же словом — не пункт."""
+    return [n for n in nodes if n.package == app.package and n.id not in MESSAGE_TEXT
+            and (n.text in app.attach_file or n.desc in app.attach_file)]
+
+
 def cmd_attach(phone, a) -> None:
     file = Path(a.path)
     if not file.is_file():
         raise Refused(f"нет файла {file}")
-    nodes = phone.nodes()
+    leave_picker(phone)
+    nodes = settle(phone)
     app = check_send(nodes, a.to, None, a.yes_send)
+
+    def ready(ns):
+        return check_send(ns, a.to, None, a.yes_send) is app
+    is_open = app.menu_stays and bool(file_item(nodes, app))      # меню осталось с прошлого раза: «+» его закрыл бы
     buttons = by_id(nodes, app, app.attach)
-    if len(buttons) != 1:
+    if not is_open and len(buttons) != 1:
         raise Refused("кнопка «приложить» не видна")
     phone.push(file)
-    phone.tap(buttons[0], lambda ns: check_send(ns, a.to, None, a.yes_send) is app)
-    item = wait_still(phone, lambda ns: [n for n in ns if n.package == app.package
-                                       and (n.text in app.attach_file or n.desc in app.attach_file)])
+    if not is_open:
+        phone.tap(buttons[0], ready)
+    item = wait_still(phone, lambda ns: file_item(ns, app))
     if not item:
         raise Refused("пункт «Файл» не нашёлся: посмотреть rodo phone screen")
-    phone.tap(item[0])
+    try:
+        phone.tap(item[0], ready if is_open else None)
+    except NotPressed:                                        # меню исчезает в миг нажатия; верим только открывшемуся окну
+        if not wait_for(phone, in_picker, 4):
+            raise
     if app.browse:
         other = wait_still(phone, lambda ns: by_id(ns, app, app.browse))
         if not other:
             raise Refused("пункт «другие файлы» не нашёлся: посмотреть rodo phone screen")
         phone.tap(other[0])
-    rows = wait_still(phone, lambda ns: [n for n in ns if n.package in FILE_PICKERS and n.text == file.name])
+
+    def file_rows(ns):
+        return [n for n in ns if n.package in FILE_PICKERS and n.text == file.name]
+
+    def picker_closed(ns):
+        return not in_picker(ns)
+    rows = wait_still(phone, file_rows)
     if not rows or len(rows) != 1:
         raise Refused(f"в окне выбора файла «{file.name}» не виден или не один — ничего не выбрано")
     phone.tap(rows[0], sending=True)                                        # Viber с этого места уже отправляет
+    if not wait_for(phone, picker_closed, PICK_SECONDS):
+        # При выборе окно закрывается. Открыто — значит, нажатие пропало (23.12.2026): ещё раз, но только один
+        rows = wait_still(phone, file_rows, 1.5)
+        if rows and len(rows) == 1:
+            try:
+                phone.tap(rows[0], sending=True)
+            except WrongScreen as e:                          # окно закрылось в последний миг: первое нажатие сработало
+                raise WrongScreen(f"{e}. Файл мог уйти с первого нажатия. Не повторять — сначала rodo phone read") from e
+            wait_for(phone, picker_closed, PICK_SECONDS)
+        if leave_picker(phone):                               # 0 — окно уже закрылось само, файл выбран
+            raise Refused("нажатие на файл не сработало: файл не выбран, ничего не отправлено")
     if not app.file_sends_at_once:
         preview = wait_still(phone, lambda ns: by_id(ns, app, app.send))
         if not preview:
             raise Refused("файл выбран, но кнопка отправки не появилась: посмотреть rodo phone screen")
         phone.tap(preview[0], sending=True)
-    if not wait_for(phone, lambda ns: chat_title(ns, app) == norm_name(a.to), 20):
+    here = in_chat(app, a.to)
+    if not wait_for(phone, here, 20):
         raise Refused("файл выбран, но чат не вернулся на экран. Не повторять — посмотреть rodo phone screen")
+    # меню не видно — «назад» не нажимаем: он вышел бы из чата
+    if app.menu_stays and wait_still(phone, lambda ns: here(ns) and file_item(ns, app), 1.5):
+        phone.back()
+        if not wait_for(phone, lambda ns: here(ns) and not file_item(ns, app)):
+            raise Refused("файл отправлен, но меню вложений не закрылось или чат уже не тот. Не повторять — посмотреть "
+                          "rodo phone screen")
     print(f"файл {file.name} отправлен: «{a.to}» ({app.title}). Проверить: rodo phone read")
 
 

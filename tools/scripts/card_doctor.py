@@ -244,17 +244,48 @@ def check_facts(name, text, fixes, flags):
     return text if new == body else text[:m.start(1)] + new + text[m.end(1):]
 
 
+def in_tree(notes):
+    """Имена карточек, связанных с деревом цепочкой «родитель — ребёнок — супруг» от корня (kinship.root_gedcom_id).
+    Отчество в названии допустимо у тех, кто с нами прямо не связан и в дерево не попадёт: подписи на документах,
+    поручители, люди из чужих дел (Павел, 25.11.2026). None — корень не найден, тогда проверяем всех."""
+    val = lambda f, k: (re.search(rf"^{k}:[ \t]*(.*)$", f, re.M) or [None, ""])[1].strip().strip('"')
+    root = paths.tree_conf("kinship.root_gedcom_id", "")
+    start = next((n for n, f in notes.items() if root and val(f, "gedcom_id") == root), None)
+    if not start:
+        return None
+    by_id = {val(f, "cr_id"): n for n, f in notes.items()}
+    ids = lambda f, k: re.findall(r"[a-z]{3}-\d{3}-[a-z]{3}-\d{3}",
+                                  " ".join(re.findall(rf"^{k}:.*(?:\n[ \t]+-.*)*", f, re.M)))
+    kids = defaultdict(list)
+    for n, f in notes.items():
+        for k in ("father_id", "mother_id"):
+            for i in ids(f, k):
+                kids[i].append(n)
+    seen, st = set(), [start]
+    while st:
+        n = st.pop()
+        if n in seen or n not in notes:
+            continue
+        seen.add(n)
+        f = notes[n]
+        st += [by_id[i] for k in ("father_id", "mother_id", "spouse_id") for i in ids(f, k) if i in by_id]
+        st += kids.get(val(f, "cr_id"), [])
+    return seen
+
+
 def check_people(notes, flags):
     """Даты и возраст родителей — сверка между карточками."""
     val = lambda f, k: (re.search(rf"^{k}:[ \t]*(.*)$", f, re.M) or [None, ""])[1].strip().strip('"')
     by_id = {val(f, "cr_id"): n for n, f in notes.items()}
+    ours = in_tree(notes)
     for n, f in notes.items():
         b, d = year(val(f, "born")), year(val(f, "died"))
         if b and d and d < b:
             flags.append(f"D1 {n}: смерть ({d}) раньше рождения ({b})")
         elif b and d and d - b > 110:
             flags.append(f"D1 {n}: прожил(а) {d - b} лет — проверить даты")
-        if re.search(r"(вич|вна|ична)\b", n) and not re.search(r"(вич|вна)$", n.split()[-1]):
+        if (ours is None or n in ours) and re.search(r"(вич|вна|ична)\b", n) \
+                and not re.search(r"(вич|вна)$", n.split()[-1]):
             flags.append(f"N1 {n}: похоже на отчество в названии карточки")
         for key, top in (("father_id", 70), ("mother_id", 55)):
             p = by_id.get(val(f, key))

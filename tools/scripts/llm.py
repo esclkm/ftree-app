@@ -259,7 +259,7 @@ def main() -> int:
     p.add_argument("--task", required=True)
     p.add_argument("--system", required=True)
     p.add_argument("--model", default="haiku", help="haiku | sonnet | copilot:<модель copilot> (свой лимит GitHub)")
-    p.add_argument("--image")
+    p.add_argument("--image", action="append", help="картинка; можно несколько раз — все за один вызов (служебное начало делится)")
     p.add_argument("--no-cache", action="store_true")
     args = parser.parse_args()
     if args.command == "status":

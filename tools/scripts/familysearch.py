@@ -142,7 +142,8 @@ def get_seq(urls, stop_when_short=True, post=None, page=PAGE):
     bad = [r["status"] for r in res if r["status"] != 200]
     if bad:
         code = bad[0]
-        why = {429: "429 — сайт просит паузу (стоп 15 мин для всех сессий)", 401: "401 — нет входа",
+        why = {429: "429 — сайт просит паузу (стоп 15 мин для всех сессий)",
+               401: "401 — нет входа (проверить: browser_cdp.mjs login-check familysearch --fresh)",
                403: "403 — закрыто для просмотра", -1: "ответ не JSON", -2: "сеть"}.get(code, f"HTTP {code}")
         return [r for r in res if r["status"] == 200], "не дошло: " + why
     return res, ""

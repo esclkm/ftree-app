@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+from dataclasses import replace
 from html import escape
 from pathlib import Path
 
@@ -187,6 +188,188 @@ class Send(unittest.TestCase):
                           files(name), screen(el("whatsapp", "send", "", 900, clickable="true")), empty)
             run(p, "attach", f.name, "--to", ANNA, "--yes-send")
             self.assertEqual(p.taps, ["input_attach_button", "Document", "browseOtherDocs", name, "send"])
+
+
+class FakeAttach(ph.Tapper):
+    """Чат Viber с меню вложений: «+» открывает и закрывает его, после отправки оно остаётся открытым."""
+
+    def __init__(self, name, menu=False, stays=True, lies="", picker=True, lines=("Привет",), deaf=0, at="chat"):
+        """lies — на каком нажатии телефон ответит «не нажал»; picker — откроется ли окно выбора файла;
+        deaf — сколько нажатий на файл пропадёт; at — что на экране сначала."""
+        self.name, self.menu, self.stays, self.lies, self.picker, self.lines = name, menu, stays, lies, picker, lines
+        self.deaf, self.at, self.taps, self.backs = deaf, at, [], 0
+
+    def nodes(self):
+        if self.at == "list":
+            return ph.parse(chat_list(ANNA, app="viber"))
+        if self.at == "picker":
+            return ph.parse(screen(el("viber", "", self.name, 500).replace("com.viber.voip", ph.FILE_PICKERS[0])))
+        if self.at == "other":
+            return ph.parse(screen(el("viber", "", self.name, 500).replace("com.viber.voip", "org.example")))
+        said = [el("viber", "textMessageView", t, 300 + 60 * i) for i, t in enumerate(self.lines)]
+        menu = [el("viber", "", t, 2200 + 60 * i) for i, t in enumerate(("Gallery", "File"))] if self.menu else []
+        return ph.parse(chat("viber", typed="", lines=()).replace("</hierarchy>", "".join(said + menu) + "</hierarchy>"))
+
+    def click(self, n, nth):
+        word = n.text or n.id
+        self.taps.append(word)
+        if word == "options_menu_open_more":
+            self.menu = not self.menu
+        elif word == "File" and self.picker:
+            self.at = "picker"
+        elif word == self.name and self.deaf:
+            self.deaf -= 1
+        elif word == self.name:
+            self.at, self.menu = "chat", self.stays
+        elif word == ANNA:
+            self.at = "chat"
+        if word == self.lies:
+            raise ph.NotPressed(f"телефон не нажал «{word}»")
+
+    def back(self):
+        self.backs += 1
+        if self.at == "picker":
+            self.at = "chat"                                  # меню под окном остаётся как было
+        else:
+            self.at, self.menu = ("chat" if self.menu else "list"), False
+
+    def push(self, file):
+        pass
+
+    def start(self, app):
+        """Приложение не поднимается поверх чужого окна — как было на телефоне."""
+
+
+class AttachMenu(unittest.TestCase):
+    """Меню вложений Viber на телефоне 23.12.2026: остаётся открытым, а «не нажал» бывает ложным."""
+
+    def go(self, **kw):
+        with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
+            p = FakeAttach(Path(f.name).name, **kw)
+            try:
+                run(p, "attach", f.name, "--to", ANNA, "--yes-send")
+                p.said = ""
+            except ph.Refused as e:
+                p.said = str(e)
+            return p
+
+    def test_menu_is_closed_after_sending(self):
+        p = self.go()
+        self.assertEqual((p.said, p.taps, p.backs), ("", ["options_menu_open_more", "File", p.name], 1))
+        self.assertEqual((p.at, p.menu), ("chat", False))
+
+    def test_no_back_when_menu_closed_itself(self):
+        """«Назад» без меню вышел бы из чата; слово «File» в сообщении — не меню."""
+        p = self.go(stays=False, lines=("File",))
+        self.assertEqual((p.said, p.taps, p.backs, p.at), ("", ["options_menu_open_more", "File", p.name], 0, "chat"))
+
+    def test_whatsapp_document_in_chat_is_not_a_menu(self):
+        """В WhatsApp меню закрывается само, а «Document» в переписке — присланный файл."""
+        with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+            old = chat(typed="").replace("</hierarchy>", el("whatsapp", "icon", "", 700, content_desc="Document") + "</hierarchy>")
+            p = FakePhone(old, screen(el("whatsapp", "", "Document", 500)),
+                          screen(el("whatsapp", "browseOtherDocs", "", 500)),
+                          screen(el("whatsapp", "", Path(f.name).name, 500).replace("com.whatsapp", ph.FILE_PICKERS[0])),
+                          screen(el("whatsapp", "send", "", 900)), old)
+            p.back = lambda: self.fail("«назад» вышел бы из чата")
+            run(p, "attach", f.name, "--to", ANNA, "--yes-send")
+            self.assertEqual(p.taps[0], "input_attach_button")
+
+    def test_open_menu_is_not_toggled(self):
+        p = self.go(menu=True)
+        self.assertEqual((p.said, p.taps), ("", ["File", p.name]))
+
+    def test_open_menu_chat_is_checked_again_after_push(self):
+        """Пока файл копируется, владелец мог открыть другой чат: «Файл» в нём не нажимаем."""
+        with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
+            p = FakeAttach(Path(f.name).name, menu=True)
+            real = p.nodes
+            def push(_):
+                p.nodes = lambda: [replace(n, text="Другая") if n.text == ANNA else n for n in real()]
+            p.push = push
+            with self.assertRaises(ph.Refused):
+                run(p, "attach", f.name, "--to", ANNA, "--yes-send")
+            self.assertEqual(p.taps, [])
+
+    def test_false_not_pressed_forgiven_only_with_picker(self):
+        p = self.go(lies="File")
+        self.assertEqual((p.said, p.taps[-1]), ("", p.name))
+        p = self.go(lies="File", picker=False)
+        self.assertIn("не нажал «File»", p.said)
+        self.assertEqual(p.taps, ["options_menu_open_more", "File"])
+        p = self.go(lies="options_menu_open_more")            # на другом нажатии не прощаем
+        self.assertEqual(p.taps, ["options_menu_open_more"])
+        self.assertIn("не нажал", p.said)
+
+    def test_sending_tap_is_never_forgiven(self):
+        with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
+            name = Path(f.name).name
+            p = FakeAttach(name, lies=name)
+            with self.assertRaisesRegex(ph.Refused, "могло уйти.*Не повторять.*rodo phone read"):
+                run(p, "attach", f.name, "--to", ANNA, "--yes-send")
+            self.assertEqual((p.taps.count(name), p.backs), (1, 0))
+        p = FakePhone(chat("viber"))
+        p.click = unittest.mock.Mock(side_effect=ph.NotPressed("телефон не нажал"))
+        with self.assertRaisesRegex(ph.Refused, "могло уйти.*Не повторять.*rodo phone read"):
+            run(p, "send", "--to", ANNA, "--text", TEXT, "--yes-send")
+        self.assertEqual(p.click.call_count, 1)
+
+    def test_file_is_tapped_again_only_if_picker_stays(self):
+        """23.12.2026: нажатие на второй файл пропало, окно выбора осталось поверх чата."""
+        with unittest.mock.patch.object(ph, "PICK_SECONDS", 0.05):
+            for deaf in (0, 1):
+                p = self.go(deaf=deaf)
+                self.assertEqual((p.said, p.taps.count(p.name), p.at, p.menu), ("", 1 + deaf, "chat", False))
+            p = self.go(deaf=9)
+        self.assertIn("файл не выбран, ничего не отправлено", p.said)
+        self.assertEqual((p.taps.count(p.name), p.backs, p.at), (2, 1, "chat"))
+
+    def test_picker_closing_late_is_not_tapped_again(self):
+        """Окно закрылось между ожиданием и повтором: файл уже выбран, второе нажатие отправило бы его дважды."""
+        with unittest.mock.patch.object(ph, "PICK_SECONDS", 0.05), tempfile.NamedTemporaryFile(suffix=".jpg") as f:
+            p = FakeAttach(Path(f.name).name, deaf=1)
+            real = ph.guard_tap
+
+            def guard(nodes, n, *rest):
+                if n.text == p.name and p.name in p.taps:
+                    p.at = "chat"
+                    nodes = p.nodes()
+                return real(nodes, n, *rest)
+            with unittest.mock.patch.object(ph, "guard_tap", guard), \
+                    self.assertRaisesRegex(ph.Refused, "мог уйти.*Не повторять"):
+                run(p, "attach", f.name, "--to", ANNA, "--yes-send")
+            self.assertEqual((p.taps.count(p.name), p.backs), (1, 0))
+
+    def test_leftover_picker_is_closed_first(self):
+        p = self.go(at="picker")
+        self.assertEqual((p.said, p.taps.count(p.name)), ("", 1))
+        p = FakeAttach("Фото-1.jpg", at="picker")
+        ph.to_chat_list(p, ph.APPS["viber"])
+        self.assertEqual((p.at, p.backs, p.taps), ("list", 2, []))        # окно выбора, потом чат
+
+    def test_no_back_on_other_screens(self):
+        p = FakeAttach("Фото-1.jpg", at="other")
+        with unittest.mock.patch.object(ph, "wait_for", lambda phone, found, *_: found(phone.nodes()) or None), \
+                self.assertRaises(ph.Refused):
+            ph.to_chat_list(p, ph.APPS["viber"])
+        for at in ("other", "chat", "list"):
+            p.at = at
+            self.assertEqual(ph.leave_picker(p), 0)
+        self.assertEqual((p.backs, p.taps), (0, []))
+        p = FakeAttach("Фото-1.jpg", at="picker")             # окно не закрывается — не больше четырёх раз
+        p.back = unittest.mock.Mock()
+        with unittest.mock.patch.object(ph, "wait_still"):
+            ph.leave_picker(p)
+        self.assertEqual(p.back.call_count, 4)
+
+    def test_send_waits_for_field_to_settle(self):
+        """Подсказка Viber сдвинула поле и кнопку сразу после первого чтения."""
+        p = FakePhone(chat("viber"), chat("viber", typed="Сообщение"))
+        moved, reads = ph.parse(chat("viber").replace("2120", "2090")), []
+        real = p.nodes
+        p.nodes = lambda: reads.append(1) or (moved if len(reads) == 1 else real())
+        run(p, "send", "--to", ANNA, "--text", TEXT, "--yes-send")
+        self.assertEqual(p.taps, ["btn_send"])
 
 
 class ChatAndDraft(unittest.TestCase):
@@ -427,6 +610,33 @@ class Guard(unittest.TestCase):
             with self.subTest(on_phone=on_phone), contextlib.suppress(ph.WrongScreen):
                 p.click(here, 0)
             self.assertEqual(clicks, clicked)
+
+    def test_phone_searches_by_real_id(self):
+        """Окно выбора файла: пакет documentsui, а номер строки — «android:id/title»."""
+        asked = []
+
+        class U2:
+            jsonrpc = type("R", (), {"click": staticmethod(lambda k: True)})
+
+            def __call__(self, **want):
+                asked.append(want["resourceId"])
+                return unittest.mock.Mock(count=int(want["resourceId"] == "android:id/title"))
+        p = ph.Phone.__new__(ph.Phone)
+        p._u2 = U2()
+        n = ph.parse(screen(el("viber", "", "Фото-1.jpg", 100, resource_id="android:id/title")
+                            .replace("com.viber.voip", ph.FILE_PICKERS[0])))[0]
+        self.assertEqual(n.id, "title")
+        p.click(n, 0)
+        p.set_text(n, "")
+        self.assertEqual(set(asked), {"android:id/title"})
+
+    def test_phone_says_not_pressed(self):
+        p = ph.Phone.__new__(ph.Phone)
+        p._u2 = unittest.mock.MagicMock()
+        p._u2.return_value.count = 1
+        p._u2.jsonrpc.click.return_value = False
+        with self.assertRaises(ph.NotPressed):
+            p.click(ph.parse(screen(el("viber", "", "File", 100)))[0], 0)
 
     def test_ordinary_words_are_not_calls(self):
         for words in ("Callum", "Call me tomorrow", "Анна Ясенева"):

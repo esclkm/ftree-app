@@ -482,6 +482,15 @@ def build(src):
             fam_lines[fid] += ["1 MARR"] + ([f"2 DATE {d}"] if d else []) + (T.place_lines(2, pl) if pl else [])
             rep["Добавлен брак (дата/место)"].append(f"{fid}: {' + '.join(ev['_persons'])} {d or ''}")
 
+    # ── роли в паре по полу из карточек: на сайте у двух семей муж записан женой и наоборот,
+    # другие программы (AncestralFire, Gramps) читают это как «муж — женщина»
+    for fid in fam_lines:
+        h, w = partners(fid)
+        if h in gid_stem and w in gid_stem and role(h) == "WIFE" and role(w) == "HUSB":
+            fam_lines[fid] = [f"1 HUSB @{w}@" if l == f"1 HUSB @{h}@" else f"1 WIFE @{h}@" if l == f"1 WIFE @{w}@" else l
+                              for l in fam_lines[fid]]
+            rep["Муж и жена поменяны местами по полу (на сайте наоборот)"].append(f"{fid}: мужем @{w}@, женой @{h}@")
+
     # ── сборка файла: шапка, люди, семьи, источники с сайта, наши источники, конец
     out = []
     for x, t, r in recs:
@@ -798,6 +807,11 @@ def check(src):
                 continue
             replaced = cur1.split()[1] in ("BIRT", "DEAT") and l[:1] in "234" and (
                 l.startswith(("2 DATE ", "2 PLAC ")) or l[:1] in "34") or l in ("1 BIRT Y", "1 DEAT Y")
+            # муж и жена поменяны по полу: та же пара, другая роль
+            swap = {"1 HUSB": "1 WIFE", "1 WIFE": "1 HUSB"}.get(l[:6])
+            if swap and have[swap + l[6:]] > 0:
+                have[swap + l[6:]] -= 1
+                replaced = True
             if not replaced:
                 lost_lines += 1
                 errors.append(f"@{x}@: строка с сайта пропала: {l[:100]}")
