@@ -19,9 +19,8 @@
   5г. bio_autotranslate — перевести биографии, у которых поменялся русский текст (кого — translations/00_АВТОПЕРЕВОД.md);
                       пропустить: --no-translate
   6. --dossiers     — «всё о человеке» для прямых предков (3_research/_dossiers/)
-  7. --books        — черновики книг (ручные правки не затираются: новое — в _generated/)
 
-Запуск:  python3 tools/scripts/update_all.py [--dossiers] [--books] [--no-translate]
+Запуск:  python3 tools/scripts/update_all.py [--dossiers] [--no-translate]
 """
 import os
 import subprocess
@@ -80,7 +79,3 @@ if "--dossiers" in sys.argv:
               if re.search(r"^  - Прямой-предок$", p.read_text(encoding="utf-8"), re.M)]
     run("person_dossier", *people)
     print(f"  досье: {len(people)} прямых предков → 3_research/_dossiers/")
-if "--books" in sys.argv:
-    run("build_book")
-    run("book_to_pdf")
-    run("rod_to_pdf")

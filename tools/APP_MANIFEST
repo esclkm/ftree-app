@@ -33,10 +33,7 @@ skip web/site_assets/netlify/public/
 # Навыки целиком об одном дереве — остаются в его данных
 tree .claude/skills/audio-argentina/      # расшифровка разговоров с одной ветвью родни: её речь, имена
 
-# Книги одного дерева (update_all.py --books): главы, порядок и люди зашиты в сами скрипты — остаются в данных
-tree tools/scripts/build_book.py          # сборка книги по кровной родне
-tree tools/scripts/book_to_pdf.py         # КНИГА_*.md → HTML/PDF
-tree tools/scripts/rod_to_pdf.py          # родословная роспись → PDF
+# Книги одного дерева: главы, порядок и люди зашиты в сами скрипты — остаются в данных
 tree tools/scripts/book_mk_figures.py     # схемы для книги о двух родах
 tree tools/scripts/book_mk_pdf.py         # та же книга → PDF
 tree tools/scripts/argentina_map.py       # карта пути одной ветви для её книги
