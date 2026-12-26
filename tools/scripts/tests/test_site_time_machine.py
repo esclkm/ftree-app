@@ -70,12 +70,32 @@ class Years(unittest.TestCase):
         self.assertTrue(f.by["dad"]["born"]["approx"])
         self.assertEqual(f.by["dad"]["born"]["by"], "old")
 
-    def test_no_estimate_from_an_estimate(self):
-        """Дед без года, отец без года, внук 1950: отец — оценка по внуку, а дед — нет: год отца сам оценка."""
+    def test_chain_of_estimates_gets_wider(self):
+        """Внук 1950, отец и дед без года: каждый шаг цепочки — плюс 10 лет разброса."""
         f = Folk().add("grandpa").add("dad", parents=("grandpa",)).add("kid", "1950", parents=("dad",))
         f.collect()
-        self.assertEqual(f.by["dad"]["born"]["year"], 1925)
-        self.assertNotIn("born", f.by["grandpa"])
+        self.assertEqual([(f.by[i]["born"]["year"], f.by[i]["born"]["spread"]) for i in ("dad", "grandpa")], [(1925, 10), (1900, 20)])
+        self.assertNotIn("spread", f.by["kid"]["born"])
+
+    def test_estimate_never_makes_parent_too_young(self):
+        """Сын 1940 года: по нему отец — 1915, но его матери тогда 10 лет; по жене — 1935, но сын моложе на 5 лет. Ничего не подходит — оценки нет."""
+        f = Folk().add("gran", "1905", sex="F").add("mum", "1935", sex="F").add("dad", parents=("gran",), spouse="mum").add("kid", "1940", parents=("dad",))
+        self.assertNotIn("born", f.time("dad"))
+        f = Folk().add("mum", "1900", sex="F").add("dad", "1870").add("old", "1905", parents=("dad",)).add("x", died="1910", parents=("mum", "dad"))
+        self.assertNotIn("born", f.time("x"))
+
+    def test_presumed_alive(self):
+        """Был отцом — предположительно жил до 60 и до рождения детей; без детей — не предполагаем: мог умереть ребёнком."""
+        f = Folk().add("a", "1785", facts=[fact("1811", "Записан в ревизии")]).add("b", "1835", parents=("a",)).add("lone", "1840", facts=[fact("1850", "Записан в ревизии")])
+        f.collect()
+        self.assertEqual((f.by["a"]["last"], f.by["a"]["likely"]), (1835, 1845))
+        self.assertNotIn("likely", f.by["lone"])
+        f = Folk().add("a", "1785").add("b", parents=("a",)).add("c", "1875", parents=("b",))   # сын — 1850, по внуку
+        self.assertEqual(f.time("a")["likely"], 1850)
+
+    def test_presumed_alive_till_about_death(self):
+        self.assertEqual(Folk().add("a", "1720", "ABT 1795", facts=[fact("1745", "Купил землю")]).time("a")["likely"], 1795)
+        self.assertNotIn("likely", Folk().add("a", "1720", "BEF 1795", facts=[fact("1745", "Купил землю")]).time("a"))
 
     def test_estimate_against_own_dates_is_dropped(self):
         """По ребёнку 1905 вышел бы 1880, но сам он уже служил в 1875 — оценки нет, есть «когда упомянут»."""
@@ -198,12 +218,32 @@ class Portraits(unittest.TestCase):
         group = "Ясеневы_застолье_1950-е.jpg"
         self.assertEqual(self.urls([group], faces={group: [("a", [.1, .1, .2, .2], 0)]}), [(f"/media/{group}", 1955, True, [.1, .1, .2, .2])])
 
+    def shots(self, media, private=()):
+        import site_export
+        ex = site_export.SiteExtras()
+        ex.private = {f"/media/{n}" for n in private}
+        d = {"f": {"media": [f"[[{n}]]" for n in media]}}
+        with mock.patch.dict(site_export.by_id, {"a": d}), mock.patch.object(site_export, "photo", lambda m: f"media/{m.strip('[]')}" if m else None):
+            return ex.shots("a")
+
+    def test_whole_shots(self):
+        """Снимок с годом берём и без отмеченного лица; «вероятно» — с пометкой; закрытый, могила, документ и без года — никогда."""
+        names = ["Иван-Ясенев_на-море_1968-09.jpg", "Иван-Ясенев-вероятно_у-дома_1950-е.jpg", "Иван-Ясенев_в-саду_1970.jpg", "Иван-Ясенев_могила_1990.jpg", "Иван-Ясенев_в-саду.jpg",
+                 "Иван-Ясенев_фото-удостоверение_1984.jpg"]
+        self.assertEqual(self.shots(names, private=[names[2]]), [("/media/" + names[1], 1955, True, True), ("/media/" + names[0], 1968, False, False)])
+
+    def test_shots_only_from_his_life(self):
+        class Extras(export.Extras):
+            def shots(self, pid):
+                return [("/media/a.jpg", 1890, False, False), ("/media/b.jpg", 1930, True, True), ("/media/c.jpg", 2026, False, False)]
+        self.assertEqual(Folk(Extras()).add("a", "1900", "1970").time("a")["shots"], [{"url": "/media/b.jpg", "year": 1930, "approx": True, "unsure": True}])
+
     def test_not_his_face(self):
         group = "Ясеневы_застолье_1950.jpg"
         self.assertEqual(self.urls([group]), [])                                             # общий снимок без рамок лиц
         self.assertEqual(self.urls([group], faces={group: [("b", [.1, .1, .2, .2], 0)]}), [])   # рамка другого человека
         for n in ("Иван-Ясенев_могила_2026-11-07.jpg", "Иван-Ясенев_портрет_restored.jpg", "Иван-Ясенев-вероятно_фото-на-документ.jpg",
-                  "Иван-и-Анна-Ясеневы_совместный-портрет.jpg", "Анна-и-Пётр_под-портретом-родителей.jpg"):
+                  "Иван-и-Анна-Ясеневы_совместный-портрет.jpg", "Анна-и-Пётр_под-портретом-родителей.jpg", "Иван-Ясенев_фото-профсоюзный-билет_1984.jpg"):
             self.assertEqual(self.urls([n]), [], n)
         scan = "GASO_1-1-1_revizskaya_1834_Yasenevy.jpg"                                      # в кружке — лист дела
         self.assertEqual(self.urls([scan], avatar=f"[[{scan}]]", avatar_from=f"[[{scan}]]"), [])

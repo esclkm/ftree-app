@@ -6,7 +6,7 @@ import {Provider} from 'react-redux'
 import {createMemoryRouter, RouterProvider} from 'react-router'
 import {afterEach, beforeEach, describe, expect, inject, it, vi} from 'vitest'
 import {LangRoot} from '../src/app/LangRoot'
-import {ROW, SECTIONS, sectionOf, SETTINGS} from '../src/app/sections'
+import {present, ROW, SECTIONS, sectionOf, SETTINGS} from '../src/app/sections'
 import {makeStore} from '../src/app/store'
 import {provide} from '../src/data'
 
@@ -50,8 +50,12 @@ describe('список разделов', () => {
       for (const lang of ['ru', 'pl', 'es', 'en'] as const) expect(ui.i18n[lang][s.label], `${lang} ${s.label}`).toBeTruthy()
     }
   })
-  it('ряд широкого экрана — прежние семь по порядку', () =>
-    expect(ROW.map(s => s.to)).toEqual(['/tree', '/map', '/people', '/lifelines', '/gallery', '/sources', '/news']))
+  it('«Машина времени» — в меню, только если она выгружена', () => {
+    expect(present(SECTIONS).map(s => s.to)).not.toContain('/time')
+    expect(present(SECTIONS, {time_machine: true}).map(s => s.to)).toContain('/time')
+  })
+  it('ряд широкого экрана — по порядку', () =>
+    expect(ROW.map(s => s.to)).toEqual(['/tree', '/map', '/people', '/lifelines', '/time', '/gallery', '/sources', '/news']))
 })
 
 describe('меню телефона', () => {

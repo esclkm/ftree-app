@@ -4,10 +4,12 @@
 Выключатель — ftree.toml, [site] time_machine = true; нет строки или false — нет ни файла, ни страницы.
 
 Правила, чтобы не выдумывать (карточки только читаем, ни одна оценка в них не пишется):
-- рождение: год из карточки (basis: card); нет — оценка по родне в одном шаге, у которой год записан в карточке: на 25 лет раньше
-  старшего ребёнка (child), как у супруга (spouse), на 25 позже родителя (parent), как у брата или сестры (sibling). Оценка от
-  оценки не считается. Спорит с его собственными датами (уже жил раньше, не дожил бы до детей) — оценки нет;
-- смерть неизвестна: last — последний год, когда он точно жив; дальше «судьба неизвестна», а после until (90 лет) его нет.
+- рождение: год из карточки (basis: card); нет — оценка по родне: на 25 лет раньше старшего ребёнка (child), как у супруга (spouse),
+  на 25 позже родителя (parent), как у брата или сестры (sibling). Сначала — по тем, у кого год записан; остальные — по уже
+  оценённым, цепочкой, и каждый шаг прибавляет SPREAD лет разброса (spread). Спорит с датами его, детей или родителей — оценки нет;
+- смерть неизвестна: last — последний год, когда он точно жив; likely — докуда предположительно жив: у кого были дети — до USUAL лет и
+  не раньше рождения последнего ребёнка, при примерной смерти — до неё; дальше «судьба неизвестна», а после until (90 лет) его нет.
+  Без детей не предполагаем: о многих известно только рождение, они могли умереть в детстве.
   Живых (нет смерти и нет 90 лет) это не касается;
 - свадьба: год из факта или события (card); нет — «не позже» рождения первого общего ребёнка (child); нет и его — none;
 - в тексте события нет того, что было позже него: куски с более поздним годом вырезаются (then).
@@ -26,6 +28,7 @@ from .privacy import social_only
 from .whereabouts import Whereabouts
 
 GENERATION, OLD = 25, 90
+SPREAD, USUAL, PARENT_AGE = 10, 60, 14
 FILE = "time.json"
 
 # факт с датой, но не о жизни человека: о снимке, странице в соцсети, имени, родстве
@@ -134,24 +137,22 @@ def _born_card(p):
     return p.born.first_year if p.born and p.born.first else None
 
 
-def _born_by_kin(p, people):
-    """(год, basis, номер родственника) — оценка по родне, у которой год записан в карточке; нет такой — None."""
-    known = [(y, i) for i in p.children if (y := _born_card(people[i]))]
-    if known:
-        y, i = min(known)
-        return y - GENERATION, "child", i
-    for i in p.spouses:
-        if y := _born_card(people[i]):
-            return y, "spouse", i
-    known = [(y, i) for i in p.father + p.mother if (y := _born_card(people[i]))]
-    if known:
-        y, i = max(known)   # младший из родителей: от старшего вышло бы слишком рано
-        return y + GENERATION, "parent", i
-    known = sorted((y, i) for par in p.father + p.mother for i in people[par].children if i != p.id and (y := _born_card(people[i])))
-    if known:
-        y, i = known[len(known) // 2]
-        return y, "sibling", i
-    return None
+def _died(p):
+    """Последний возможный год смерти; «после 1945» — года нет."""
+    return p.died.last_year if p.died and p.died.first and p.died.kind != "AFT" else None
+
+
+def _born_by_kin(p, people, known):
+    """[(год, basis, номер родственника)] — оценки по родне с известным годом (known: {номер: год}), сначала самая надёжная."""
+    def years(ids):
+        return sorted((known[i], i) for i in ids if i in known)
+    out = [(y - GENERATION, "child", i) for y, i in years(p.children)[:1]]
+    out += [(known[i], "spouse", i) for i in p.spouses if i in known][:1]
+    out += [(y + GENERATION, "parent", i) for y, i in years(p.father + p.mother)[-1:]]   # младший из родителей: от старшего вышло бы рано
+    if kin := years({i for par in p.father + p.mother for i in people[par].children if i != p.id}):
+        y, i = kin[len(kin) // 2]
+        out.append((y, "sibling", i))
+    return out
 
 
 class TimeMachine:
@@ -256,7 +257,7 @@ class TimeMachine:
                     continue
                 tr = {k: clean(v["text"]) for k, v in self.ex.extras.fact_tr(f).items() if v.get("text")}
                 out.append(self._event(f.date, clean(f.text), tr, clean(f.label) if f.label else "", low=f.confidence == "low"))
-        died = p.died.last_year if p.died and p.died.first and p.died.kind != "AFT" else None
+        died = _died(p)
         # «Рождение Анны» в линии жизни матери — о ребёнке, а не о ней: своё — только в год своего рождения или смерти
         own = {"birth": _born_card(p), "death": died}
         out = [e for e in out if e and not (died and e["from"] > died)]
@@ -301,30 +302,59 @@ class TimeMachine:
             self.states.append(eras.translate(self.ex.text.clean(era)))
         return self.state_no[era]
 
-    # ---------- человек ----------
+    # ---------- годы ----------
 
-    def person(self, p):
-        events, (places, moves) = self.events(p), self.whereabouts(p)
+    def _seen(self, p, events, places):
+        """Годы, когда он точно жив, по порядку."""
         seen = [y for e in events if not e.get("low") for y in (e["from"], e.get("to", e["from"]))]
         seen += [y for s in places if s["basis"] != "ev_death" for y in (s["from"], s["from"] if s.get("approx") else s.get("to", s["from"]))]
-        seen += self.wed.get(p.id, [])
-        kids = [y for c in p.children if (y := _born_card(self.people[c]))]
-        seen += kids
-        out = {"id": p.id}
+        seen += self.wed.get(p.id, []) + [y for c in p.children if (y := _born_card(self.people[c]))]
+        exact = _died(p)
+        return sorted(y for y in seen if not exact or y <= exact)
 
+    def estimate(self, seen):
+        """Год рождения без записи — по родне, цепочкой: {номер: {year, basis, by, spread}}. seen — {номер: годы, когда жив}."""
+        known = {i: y for i, p in self.people.items() if (y := _born_card(p))}
+        self.years, out, step = known, {}, 0
+
+        def fits(p, y):
+            exact = _died(p)
+            return y <= min(seen[p.id], default=y) and (not exact or y <= exact) \
+                and all(known[c] - y >= PARENT_AGE for c in p.children if c in known) \
+                and all(y - known[x] >= PARENT_AGE for x in p.father + p.mother if x in known)
+        while True:
+            step += 1
+            new = {}
+            for i, p in self.people.items():
+                if i not in known and (got := next((g for g in _born_by_kin(p, self.people, known) if fits(p, g[0])), None)):
+                    new[i] = dict(zip(("year", "basis", "by"), got)) | {"spread": SPREAD * step}
+            if not new:
+                return out
+            out |= new
+            known |= {i: x["year"] for i, x in new.items()}
+
+    def _likely(self, p, born, last, died):
+        """Докуда предположительно жив (правило — в шапке) или None."""
+        if died and died.kind not in ("AFT", "BEF"):
+            return died.first_year
+        if not born or not p.children:
+            return None
+        year = max([born + USUAL, last, *(self.years[c] for c in p.children if c in self.years)])
+        return min(year, died.last_year) if died and died.kind == "BEF" else year
+
+    # ---------- человек ----------
+
+    def person(self, p, events, places, moves, seen, guess):
+        out = {"id": p.id}
         born = _born_card(p)
         died = p.died if p.died and p.died.first else None
-        exact = died.last_year if died and died.kind != "AFT" else None
-        if exact:
-            seen = [y for y in seen if y <= exact]
+        exact = _died(p)
         if born:
             place = {"place": p.birth_place} if p.birth_place else {}
             out["born"] = {"year": born, "basis": "card", "date": p.born.card(), **({"approx": True} if p.born.approx else {}), **place}
-        elif guess := _born_by_kin(p, self.people):
-            y, basis, by = guess
-            if y <= min(seen, default=y) and (not exact or y <= exact) and not any(k - y < 14 for k in kids):
-                born = y
-                out["born"] = {"year": y, "basis": basis, "by": by, "approx": True}
+        elif guess:
+            born = guess["year"]
+            out["born"] = {**guess, "approx": True}
         if exact:
             out["died"] = {"year": exact, "date": died.card(), **({"approx": True} if died.approx else {}),
                            **({"place": p.death_place} if p.death_place else {})}
@@ -336,14 +366,30 @@ class TimeMachine:
             last = max([*seen, *([died.first_year] if died and died.kind == "AFT" else []), *([born] if born else [])], default=None)
             if last:
                 out["last"] = min(last, exact or last)
+                if (likely := self._likely(p, born, last, died)) and likely > out["last"]:
+                    out["likely"] = likely
             if not exact and (born or seen):
-                out["until"] = max((born or min(seen)) + OLD, last)
+                out["until"] = max((born or min(seen)) + OLD, last, out.get("likely", 0))
         if not born and seen:
             out["seen"] = [min(seen), max(seen)]
         photos = [{"url": u, **({"year": y} if y else {}), **({"approx": True} if y and rough else {}), **({"box": box} if box else {})}
                   for u, y, rough, box in self.ex.extras.portraits(p.id)]
-        return {**out, **{k: v for k, v in (("places", places), ("moves", moves), ("events", events), ("photos", photos)) if v}}
+        return {**out, **{k: v for k, v in (("places", places), ("moves", moves), ("events", events), ("photos", photos),
+                                                 ("shots", self._shots(p, exact))) if v}}
+
+    def _shots(self, p, died):
+        """Снимки с ним целиком, только из его жизни: место съёмки в наши дни и похороны — не о том, каким он был."""
+        out = []
+        for url, year, rough, maybe in self.ex.extras.shots(p.id):
+            if year >= (_born_card(p) or 0) and (not died or year <= died):
+                about = then(self.ex.text((self.ex.extras.photo_info(url) or {}).get("caption", "")), year + 5 if rough else year)
+                out.append({"url": url, "year": year, **({"approx": True} if rough else {}), **({"unsure": True} if maybe else {}),
+                            **({"text": _brief(about)} if about else {})})
+        return out
 
     def collect(self):
-        people = [self.person(p) for p in self.people.values()]
+        known = {i: (self.events(p), *self.whereabouts(p)) for i, p in self.people.items()}
+        seen = {i: self._seen(self.people[i], events, places) for i, (events, places, _) in known.items()}
+        guess = self.estimate(seen)
+        people = [self.person(p, *known[i], seen[i], guess.get(i)) for i, p in self.people.items()]
         return {"schema": "time/1", "people": people, "pairs": self.pairs, "eras": self.eras(people), "states": self.states}

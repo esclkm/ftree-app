@@ -1,12 +1,12 @@
 // «Кто где был»: места и переезды за выбранные годы (без страницы и карты). Записи — time.json (places, moves), правила их сбора — в шапке
 // tools/scripts/site_data/whereabouts.py. Здесь: повторы одного места — одна строка; нет записи за эти годы — последнее прежнее жильё с
-// пометкой (carried); из более поздних лет ничего не берём.
+// пометкой (carried); нет и его — место по родне, тоже с пометкой (kin).
 import type {Id, TimeFile, TimeMove, TimePerson, TimePlace, TimeSpot} from '../../data/schema.gen'
-import {overlaps, type Years} from './time'
+import {isChild, overlaps, type Years} from './time'
 
 /** Годы записи; open — конец ещё впереди, и его не называем */
 export interface Span { from: number; to?: number; open?: true }
-export interface Was { key: string; place?: Id; name?: string; at: Id[]; spans: Span[]; kind: TimePlace['kind']; basis: string; approx?: true; unsure?: true; carried?: true }
+export interface Was { key: string; place?: Id; name?: string; at: Id[]; spans: Span[]; kind: TimePlace['kind']; basis: string; approx?: true; unsure?: true; carried?: true; kin?: true }
 
 export const spotKey = (s: TimeSpot): string => s.place ?? `«${s.name}»`
 const end = (s: {from: number; to?: number}) => s.to ?? s.from
@@ -49,13 +49,29 @@ export function whereabouts(p: TimePerson, w: Years, inside: Inside = () => fals
   return out
 }
 
+const FAR = 60  // запись родни дальше от этих лет ни о чём не говорит
+/** Своей записи за эти годы и раньше нет: ближайшее по годам жильё — его самого позже, супруга или детей, у ребёнка — родителей; нет и там —
+ *  дедов и внуков. Место рождения супруга не в счёт: до свадьбы он жил у своих. Года родни на странице не называем — он может быть поздним */
+export function kinHome(p: TimePerson, w: Years, by: Map<Id, TimePerson>, near: (id: Id) => Near | undefined): Was[] {
+  const at = (ids: Id[], mate = false) => ids.flatMap(id => (by.get(id)?.places ?? []).filter(r => r.kind === 'home' && r.place && !(mate && r.basis === 'ev_birth')))
+  const me = near(p.id), up = me?.p ?? [], kids = me?.c ?? [], own = [...at([p.id]), ...at(me?.s ?? [], true), ...at(kids)]
+  const rings = [...(isChild(p, w) ? [at(up), own] : [own, at(up)]), at([...kids.flatMap(id => near(id)?.c ?? []), ...up.flatMap(id => near(id)?.p ?? [])])]
+  const gap = (r: TimePlace) => Math.max(r.from - w.to, w.from - end(r), 0)
+  for (const ring of rings) {
+    const [best] = ring.filter(r => gap(r) <= FAR).sort((a, b) => gap(a) - gap(b))
+    if (best) return [{key: spotKey(best), place: best.place, at: [], spans: [], kind: 'home', basis: 'kin', unsure: true, kin: true}]
+  }
+  return []
+}
+export interface Near { p: Id[]; s: Id[]; c: Id[] }
+
 export interface Here { id: Id; was: Was }
 export interface PlaceGroup { key: string; place?: Id; name?: string; people: Here[] }
-/** Места и кто в каждом был; сверху — где людей больше. unknown — о ком за эти годы и раньше записи нет */
-export function byPlace(people: TimePerson[], w: Years, inside?: Inside): {places: PlaceGroup[]; unknown: Id[]} {
+/** Места и кто в каждом был; сверху — где людей больше. unknown — о ком записи нет ни у него, ни у родни */
+export function byPlace(people: TimePerson[], w: Years, where: (p: TimePerson, w: Years) => Was[] = whereabouts): {places: PlaceGroup[]; unknown: Id[]} {
   const out = new Map<string, PlaceGroup>(), unknown: Id[] = []
   for (const p of people) {
-    const rows = whereabouts(p, w, inside)
+    const rows = where(p, w)
     if (!rows.length) unknown.push(p.id)
     for (const was of rows) {
       if (!out.has(was.key)) out.set(was.key, {key: was.key, place: was.place, name: was.name, people: []})

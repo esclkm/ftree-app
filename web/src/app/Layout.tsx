@@ -9,10 +9,10 @@ import {useLang, useT} from './i18n'
 import {LightboxProvider} from './Lightbox'
 import {NotesButton, NotesPanel} from './notes/NotesPanel'
 import {QuoteButton} from './notes/Quote'
-import {ROW} from './sections'
+import {present, ROW} from './sections'
 import {SiteMenu} from './SiteMenu'
 import {LANGS} from './ui'
-import {useLinks} from './useIndex'
+import {useIndex, useLinks} from './useIndex'
 
 /** Другая страница — с её начала; первая — там, где её открыл браузер */
 function useStartAtTop(path: string) {
@@ -25,7 +25,7 @@ function useStartAtTop(path: string) {
 }
 
 export function Layout() {
-  const t = useT(), lang = useLang(), href = useLinks(), loc = useLocation(), navigate = useNavigate()
+  const t = useT(), lang = useLang(), href = useLinks(), loc = useLocation(), navigate = useNavigate(), {ix} = useIndex()
   useStartAtTop(loc.pathname)
   // другой язык — тот же адрес с другим языком спереди: /ru/people/x → /es/people/x
   const switchTo = (l: Lang) => navigate(loc.pathname.replace(/^\/\w\w(?=\/|$)/, `/${l}`) + loc.search + loc.hash)
@@ -33,7 +33,7 @@ export function Layout() {
     <header className="appbar">
       <Link className="brand" to={href.home}><Icon name="tree" />{t('site')}</Link>
       <nav>
-        {ROW.map(({label, to, icon}) =>
+        {present(ROW, ix?.index).map(({label, to, icon}) =>
           <NavLink key={to} to={href.at(to)} title={t(label)} end className={({isActive}) => isActive ? 'on' : undefined}><Icon name={icon} /><span>{t(label)}</span></NavLink>)}
       </nav>
       <div className="actions">

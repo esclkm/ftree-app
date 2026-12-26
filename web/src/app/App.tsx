@@ -54,7 +54,7 @@ export const routes = (index: SiteIndex): RouteObject[] => [
     {path: 'news', element: <NewsPage />},  // «Что нового»: правки по дням
     {path: 'settings', element: <Settings />},  // кто я, поколения в дереве, язык
     {path: 'review', element: <Review />},  // разбор фото — только в режиме заметок (notes/)
-    // «Машина времени» — только если включена в ftree.toml ([site] time_machine); в меню её нет
+    // «Машина времени» — только если включена в ftree.toml ([site] time_machine)
     ...(index.time_machine ? [{path: 'time', element: <Suspense fallback={<Status state="loading" />}><TimePage /></Suspense>}] : []),
     {path: '*', element: <NotFound />},
   ]}]},
