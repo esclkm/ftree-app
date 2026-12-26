@@ -1052,6 +1052,7 @@ tm_unknown|Неизвестно|Nie wiadomo|No se sabe|Not known
 tm_more|Показать ещё {0}|Pokaż jeszcze {0}|Mostrar {0} más|Show {0} more
 tm_find|Имя человека|Imię i nazwisko|Nombre de la persona|Person's name
 tm_low|источник ненадёжный|źródło niepewne|fuente poco fiable|unreliable source
+nav_who|Кто на фото?|Kto to?|¿Quién es?|Who is it?
 w_title|Кто на фото?|Kto jest na zdjęciu?|¿Quién está en la foto?|Who is in the photo?
 w_card|Снимки, где узнаны не все. Помогите назвать людей.|Zdjęcia, na których nie wszyscy są rozpoznani. Pomóż nazwać osoby.|Fotos donde falta reconocer a alguien. Ayude a poner nombres.|Photos where not everyone is recognised. Help us name the people.
 w_intro|У людей на снимках стоят номера. Откройте снимок и скажите, кто под каким номером. Знаете не всех — ответьте про тех, кого знаете.|Osoby na zdjęciach mają numery. Otwórz zdjęcie i powiedz, kto jest pod którym numerem. Nie znasz wszystkich — odpowiedz o tych, których znasz.|Las personas de las fotos llevan números. Abra una foto y diga quién es cada número. Si no conoce a todos, responda por los que conozca.|People in the photos have numbers. Open a photo and tell us who is who. If you do not know everyone, answer for those you do.

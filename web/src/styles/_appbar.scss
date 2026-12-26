@@ -36,13 +36,21 @@
 }
 
 // узкий экран компьютера: шапка в одну строку на всех языках — сначала теснее, потом разделы без значков (подписи остаются)
-@media (min-width: 701px) and (max-width: 1400px) {
+@media (min-width: 701px) and (max-width: 1680px) {
   .appbar { gap: 8px 12px; > nav { gap: 2px; } > nav a { padding: 8px; } }
   .brand { margin-right: 0; }
 }
-@media (min-width: 701px) and (max-width: 1240px) {
+@media (min-width: 701px) and (max-width: 1560px) {
   .appbar { padding: 8px 12px; > nav a .ic { display: none; } }
   .notes-btn .ic { display: none; }
+}
+// планшет боком: девять разделов рядом с именем вошедшего
+@media (min-width: 701px) and (max-width: 1320px) {
+  .appbar { column-gap: 8px; > nav { gap: 0; } > nav a { padding: 8px 6px; font-size: 13.5px; } }
+}
+@media (min-width: 701px) and (max-width: 1220px) {
+  .account-btn span, .brand .ic { display: none; }  // имя — только значком, название — без значка: как на телефоне
+  .appbar > nav a { padding: 8px 5px; font-size: 13px; }
 }
 
 // меню разделов (SiteMenu.tsx) — только на телефоне
