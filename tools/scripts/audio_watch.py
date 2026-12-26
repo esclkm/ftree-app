@@ -24,32 +24,31 @@
 Лог — tools/.cache/audio_watch.log, состояние — tools/.cache/audio_watch.json (только на этом Mac).
 """
 import datetime
-import fcntl
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _watch  # noqa: E402
 import media  # noqa: E402
-import destinations  # noqa: E402
 import paths  # noqa: E402
 
 ROOT = paths.ROOT
 AUDIO = paths.AUDIO
 TRANSCRIPTS = paths.TRANSCRIPTS_AUDIO
 EXT = {".m4a", ".wav", ".mp3", ".aac", ".ogg", ".flac", ".amr", ".caf", ".aiff"}  # .opus — уже сжатое, не трогаем
-CACHE = paths.CACHE
-STATE = CACHE / "audio_watch.json"
-LOG = CACHE / "audio_watch.log"
-LABEL = f"com.ftree.{destinations.tree_name()}.audio-watch"   # своё у каждого дерева: два дерева — два слежения
-PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+WATCH = _watch.Watch("audio-watch")
+LOG = WATCH.log_file
+log, save_state, notify = WATCH.log, WATCH.save, _watch.notify
+
+
+def load_state():
+    return WATCH.load({"files": {}})
 
 
 def preset_for(name):
@@ -60,44 +59,8 @@ def preset_for(name):
     return None
 
 
-def log(msg):
-    CACHE.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a", encoding="utf-8") as f:
-        f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
-
-
-def load_state():
-    return json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"files": {}}
-
-
-def save_state(st):
-    CACHE.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(STATE)
-
-
-def notify(text):
-    subprocess.run(["osascript", "-e", f'display notification {json.dumps(text)} with title "Родословная"'],
-                   capture_output=True)
-
-
 def recordings():
     return sorted(p for p in AUDIO.iterdir() if p.suffix.lower() in EXT and not p.name.startswith("."))
-
-
-def settled(p, wait=5, rounds=3):
-    """Копирование закончилось: размер не менялся три замера подряд."""
-    last = -1
-    same = 0
-    while same < rounds:
-        if not p.exists():
-            return False
-        size = p.stat().st_size
-        same = same + 1 if size == last and size > 0 else 0
-        last = size
-        time.sleep(wait)
-    return True
 
 
 def next_slug(st):
@@ -187,20 +150,16 @@ def process(p, st):
 
 
 def cmd_run():
-    CACHE.mkdir(parents=True, exist_ok=True)
-    with open(CACHE / "audio_watch.lock", "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0  # уже идёт проход — он заберёт и новое (после каждой записи смотрит папку заново)
-        while True:
+    with WATCH.alone() as alone:
+        while alone:   # не одни — уже идёт проход: он заберёт и новое (после каждой записи смотрит папку заново)
             st = load_state()
             todo = [p for p in recordings() if p.name not in st["files"]]
             if not todo:
                 return 0
             p = todo[0]
-            if settled(p):
+            if _watch.settled([p]):
                 process(p, st)
+    return 0
 
 
 def cmd_compress_old():
@@ -262,18 +221,8 @@ def cmd_install():
     for name in seeded:
         st["files"][name] = {"status": "seeded"}
     save_state(st)
-    PLIST.parent.mkdir(parents=True, exist_ok=True)
-    plist = {"Label": LABEL, "ProgramArguments": [str(paths.PY), str(Path(__file__).resolve()), "run"],
-             "WatchPaths": [str(AUDIO)], "WorkingDirectory": str(ROOT),
-             "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
-             "StandardOutPath": str(LOG), "StandardErrorPath": str(LOG), "ProcessType": "Background"}
-    with PLIST.open("wb") as f:
-        plistlib.dump(plist, f)
-    uid = str(os.getuid())
-    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{LABEL}"], capture_output=True)
-    r = subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(PLIST)], capture_output=True, text=True)
-    if r.returncode:
-        print(f"launchctl не принял: {r.stderr.strip()}")
+    if err := WATCH.install(__file__, [AUDIO]):
+        print(f"launchctl не принял: {err}")
         return 1
     print(f"Слежение стоит: {AUDIO.relative_to(ROOT)} → распознать, сжать, в облако. "
           f"Уже лежащее отмечено разобранным: {len(seeded)}. Лог: {LOG.relative_to(ROOT)}")
@@ -281,16 +230,14 @@ def cmd_install():
 
 
 def cmd_uninstall():
-    subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
-    PLIST.unlink(missing_ok=True)
+    WATCH.uninstall()
     print("Слежение снято.")
     return 0
 
 
 def cmd_status():
-    on = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{LABEL}"], capture_output=True).returncode == 0
     st = load_state()
-    print(f"Слежение: {'стоит' if on else 'не стоит (audio_watch.py install)'}; папка {AUDIO.relative_to(ROOT)}")
+    print(f"Слежение: {'стоит' if WATCH.on() else 'не стоит (audio_watch.py install)'}; папка {AUDIO.relative_to(ROOT)}")
     for name, f in st["files"].items():
         if f.get("status") != "seeded":
             print(f"  {f['status']:7} {f.get('slug', ''):8} {name}  {f.get('note', '')}")

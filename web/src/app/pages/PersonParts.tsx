@@ -116,7 +116,8 @@ export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
 }
 
 /** Сетка снимков из media карточки (человека или места) с окном просмотра: подпись, кто где, всё о снимке.
- *  Порядок — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year). */
+ *  Порядок — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year),
+ *  снимки одной съёмки и одного события — подряд (photo_groups.toml). */
 export function MediaGallery({media, ix, title}: {media: Media[]; ix: Lookup; title: string}) {
   const t = useT(), lb = useLightbox(), lang = useLang()
   const shown = photosOf(media)

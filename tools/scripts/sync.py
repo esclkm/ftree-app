@@ -19,7 +19,8 @@
                  переводы, которые пора сделать или не удалось, PDF старее своего текста (PDF собираем только по просьбе);
                  внешние копии дерева (MyHeritage, Familio, FamilySearch) и план поиска, отставшие от карточек и отчётов;
                  проверка GitHub (github_watch.py), если ей больше 30 дней;
-                 медиа, не ушедшее в облако (post-commit), и аудио, распознанное слежением за папкой, но не разобранное.
+                 медиа, не ушедшее в облако (post-commit), и аудио, распознанное слежением за папкой, но не разобранное;
+                 похожие снимки, которые ждут решения (photo_watch.py; несверенные — сверит в фоне).
                  Всё локально: без сети и без ИИ.
 
 Запуск вручную:  python3 tools/scripts/sync.py status
@@ -151,7 +152,7 @@ def status():
     code, out = py("anchors", "check")
     if code:
         notes.append(out.splitlines()[-1].lower())
-    for check in (media_lag, audio_lag, myheritage_lag, mh_others_lag, familio_lag, familysearch_lag, search_plan_lag,
+    for check in (media_lag, audio_lag, photo_lag, myheritage_lag, mh_others_lag, familio_lag, familysearch_lag, search_plan_lag,
                   github_lag):
         try:
             note = check()
@@ -348,6 +349,12 @@ def audio_lag():
     if failed:
         out.append(f"аудио не распозналось: {', '.join(failed)} — лог tools/.cache/audio_watch.log")
     return "; ".join(out) or None
+
+
+def photo_lag():
+    """Новые фото: что нашла сверка на повторы и ждёт решения; несверенные — досверяет в фоне (photo_watch.py)."""
+    import photo_watch
+    return photo_watch.note()
 
 
 def site_open_reminder():
