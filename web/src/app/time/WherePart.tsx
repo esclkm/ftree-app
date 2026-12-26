@@ -9,7 +9,7 @@ import {nameIn, useLang, useT} from '../i18n'
 import {type Lookup, useLinks} from '../useIndex'
 import type {Years} from './time'
 import type {Arrow, Dot} from './mapGroups'
-import {byPlace, type Here, insideOf, type Span, spotKey, statesIn, trips, type Was} from './where'
+import {byPlace, type Here, type Span, spotKey, statesIn, trips, type Was} from './where'
 
 const TimeMap = lazy(() => import('./TimeMap'))
 /** Чем человек был занят в этом месте — слова вида записи; место жительства и «Линия жизни» в пояснении не нуждаются */
@@ -25,6 +25,7 @@ export function useYears() {
 export function useWasNote() {
   const t = useT(), years = useYears()
   return (x: Was, id: Id, w: Years): string => {
+    if (x.kin) return t('tm_by_kin', `${w.from}–${w.to}`)
     const when = x.spans.map(s => years(s, x.approx)).join(', ')
     if (x.carried) return t(`tm_carried_${kin.P[id]?.g === 'F' ? 'f' : 'm'}`, when, `${w.from}–${w.to}`)
     return [when, x.kind === 'temp' && !['ev_occupation', 'ev_education'].includes(x.basis) && t('tm_temp'), SAY.has(x.basis) && t(x.basis).toLowerCase(), x.unsure && t('tm_presumed')].filter(Boolean).join(' · ')
@@ -43,10 +44,10 @@ function useSeen() {
   return [ref, seen] as const
 }
 
-interface Props { people: TimePerson[]; w: Years; ix: Lookup; file: TimeFile; person?: Id; place?: Id; onPerson: (id: Id) => void; onPlace: (id: Id) => void }
-export function WherePart({people, w, ix, file, person, place, onPerson, onPlace}: Props) {
+interface Props { people: TimePerson[]; w: Years; ix: Lookup; file: TimeFile; where: (p: TimePerson, w: Years) => Was[]; person?: Id; place?: Id; onPerson: (id: Id) => void; onPlace: (id: Id) => void }
+export function WherePart({people, w, ix, file, where, person, place, onPerson, onPlace}: Props) {
   const t = useT(), lang = useLang(), href = useLinks(), note = useWasNote(), years = useYears(), [ref, seen] = useSeen()
-  const {places, unknown} = byPlace(people, w, insideOf(ix.places)), moves = trips(people, w)
+  const {places, unknown} = byPlace(people, w, where), moves = trips(people, w)
   const who = (id: Id) => nameIn(ix.people.get(id)!.names, lang)
   const spot = (s: TimeSpot) => (s.place ? nameIn(ix.places.get(s.place)!.names, lang) : s.name!)
   const lit = (g: {place?: Id; people: Here[]}) => (place ? g.place === place : g.people.some(x => x.id === person))

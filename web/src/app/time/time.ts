@@ -1,6 +1,6 @@
 // «Машина времени»: расчёт без страницы — кто на экране в выбранные годы, какой снимок ему подходит, кто с кем семья, что тогда было.
 // Правило одно на всё: ничего из более позднего, чем конец выбранных лет. Проверяют тесты (test/time.test.ts).
-import type {Id, TimeEvent, TimeFile, TimePair, TimePerson, TimePhoto} from '../../data/schema.gen'
+import type {Id, TimeEvent, TimeFile, TimePair, TimePerson, TimePhoto, TimeShot} from '../../data/schema.gen'
 import type {Kinship} from '../../kin/graph'
 
 export const STEP = 5
@@ -49,14 +49,14 @@ export function rootsOf(kin: Kinship, me: Id | null, of: string): Chosen {
 
 // ---------- жив ли ----------
 
-/** alive — жив; unknown — родился, но дальше last о нём ничего нет; nodate — когда жил, неизвестно; hidden — не родился, умер раньше
+/** alive — жив; likely — точных записей уже нет, но предположительно ещё жив (likely в time.json); unknown — родился, но дальше last о нём ничего нет; nodate — когда жил, неизвестно; hidden — не родился, умер раньше
  *  или ему было бы больше 90 */
-export type State = 'alive' | 'unknown' | 'nodate' | 'hidden'
+export type State = 'alive' | 'likely' | 'unknown' | 'nodate' | 'hidden'
 export function stateIn(p: TimePerson, w: Years): State {
   if (p.born && p.born.year > w.to) return 'hidden'
   if (p.died && p.died.year < w.from) return 'hidden'
   if (p.until !== undefined && p.until < w.from) return 'hidden'
-  if (p.born) return p.last !== undefined && p.last < w.from ? 'unknown' : 'alive'
+  if (p.born) return p.last === undefined || p.last >= w.from ? 'alive' : (p.likely ?? 0) >= w.from ? 'likely' : 'unknown'
   const known = p.seen ?? (p.died && [p.died.year, p.died.year])
   if (!known) return 'nodate'
   if (known[0] > w.to) return known[0] - w.to > LIFE ? 'hidden' : 'nodate'  // раньше первого упоминания: родился ли уже — не знаем
@@ -75,18 +75,32 @@ export const isApprox = (p: TimePerson): boolean => !p.born || p.born.basis !== 
 
 // ---------- портрет ----------
 
-const gap = (y: number, w: Years) => (y < w.from ? w.from - y : y > w.to ? y - w.to : 0)
-/** Ближайший по году снимок; far — год дальше 10 лет, нужна подпись. Взрослое фото ребёнку не годится. Нет снимка с годом — null, рисуем
+/** Сколько лет от снимка до выбранных лет. Год примерный («1960-е» — 1965) — плюс-минус пять */
+const gap = (x: {year?: number; approx?: true}, w: Years) => { const y = x.year!, a = x.approx ? 5 : 0; return Math.max(w.from - y - Math.max(a - 1, 0), y - a - w.to, 0) }
+/** Ближайший по году снимок; far — год дальше 10 лет, нужна подпись. Взрослое фото ребёнку не годится, детское взрослому — тоже. Нет снимка с годом — null, рисуем
  *  инициалы: на снимке без года человек может быть старше на полвека */
 export function portrait(p: TimePerson, w: Years): {photo: TimePhoto; far?: true} | null {
   const child = isChild(p, w)
-  const [best] = (p.photos ?? []).filter(x => x.year !== undefined && (!child || x.year - p.born!.year < ADULT))
-    .sort((a, b) => gap(a.year!, w) - gap(b.year!, w) || a.year! - b.year!)
-  return best ? {photo: best, ...(gap(best.year!, w) > FAR && {far: true as const})} : null
+  const [best] = (p.photos ?? []).filter(x => x.year !== undefined && (!p.born || child === x.year - p.born.year < ADULT))
+    .sort((a, b) => gap(a, w) - gap(b, w) || a.year! - b.year!)
+  return best ? {photo: best, ...(gap(best, w) > FAR && {far: true as const})} : null
 }
 /** Снимок без года — только внутри карточки и с подписью; есть портрет с годом или человек ещё ребёнок — не нужен */
 export const undated = (p: TimePerson, w: Years): TimePhoto | undefined =>
   (portrait(p, w) || isChild(p, w) ? undefined : p.photos?.find(x => x.year === undefined))
+
+/** Снимок и кто на нём из этих людей; near — лет до выбранных (0 — из этих лет) */
+export interface Shown { shot: TimeShot; ids: Id[]; near: number }
+/** Снимки этих лет, общий снимок — один раз. Нет ни одного — до трёх ближайших, не дальше FAR лет */
+export function shotsIn(people: TimePerson[], w: Years): Shown[] {
+  const all = new Map<string, Shown>()
+  for (const p of people) for (const shot of p.shots ?? []) {
+    const old = all.get(shot.url)
+    if (old) { old.ids.push(p.id); if (!shot.unsure) old.shot = shot } else all.set(shot.url, {shot, ids: [p.id], near: gap(shot, w)})
+  }
+  const rows = [...all.values()].sort((a, b) => a.shot.year - b.shot.year), now = rows.filter(x => x.near === 0)
+  return now.length ? now : rows.filter(x => x.near <= FAR).sort((a, b) => a.near - b.near).slice(0, 3)
+}
 
 // ---------- семьи ----------
 
@@ -127,6 +141,34 @@ export function families(ids: Id[], file: TimeFile, by: Map<Id, TimePerson>, w: 
   for (const f of list) f.children.sort((a, b) => age(a) - age(b))
   const oldest = (f: Family) => Math.min(...[...f.adults, ...f.children].map(age))
   return list.sort((a, b) => oldest(a) - oldest(b))
+}
+
+// ---------- ветки ----------
+
+/** Семьи одной ветки; head — человек, от которого она идёт вверх: дед или бабушка, ближе — отец, мать или тот, чей это род */
+export interface Branch { head: Id; homes: {family: Family; path: Id[]; beside?: Id}[] }
+/** Почему семья на экране: path — через кого она ведёт к тому, чей это род (по порядку вниз); beside — предка в семье нет, это брат или
+ *  сестра предка beside. Ветки — по порядку: сначала отцовские */
+export function branches(list: Family[], kin: Kinship, roots: Id[]): Branch[] {
+  const down = new Map<Id, Id | null>(roots.map(r => [r, null]))
+  for (const [id] of down) for (const p of kin.P[id]?.p ?? []) if (kin.P[p] && !down.has(p)) down.set(p, id)
+  const path = (id: Id | null | undefined): Id[] => { const out: Id[] = []; for (let x = id; x; x = down.get(x)) out.push(x); return out }
+  const out = new Map<Id, Branch>()
+  for (const family of list) {
+    const adult = family.adults.find(id => down.has(id)), child = family.children.find(id => down.has(id))
+    const near = [...family.adults, ...family.children].flatMap(id => kin.P[id].p).find(p => down.has(p))
+    const beside = adult || child ? undefined : near && down.get(near) || undefined
+    const parent = adult && down.get(adult) && (family.adults.length > 1 || family.children.length > 0)
+    const line = path(parent ? down.get(adult) : adult ?? child ?? beside), head = line.at(-3) ?? line[0] ?? family.adults[0] ?? family.children[0]
+    if (!out.has(head)) out.set(head, {head, homes: []})
+    out.get(head)!.homes.push({family, path: adult ? path(down.get(adult)) : line.slice(1), ...(beside && {beside})})
+  }
+  const order: Id[] = []
+  const walk = (id: Id, deep: number) => { order.push(id); if (deep) for (const p of kin.P[id]?.p ?? []) walk(p, deep - 1) }
+  roots.forEach(r => walk(r, 2))
+  for (const b of out.values()) b.homes.sort((x, y) => y.path.length - x.path.length)  // старшие поколения — выше
+  const place = (b: Branch) => { const i = order.indexOf(b.head); return i < 0 ? order.length : i }
+  return [...out.values()].sort((a, b) => place(a) - place(b))
 }
 
 // ---------- что было ----------

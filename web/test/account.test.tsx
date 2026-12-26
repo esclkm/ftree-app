@@ -108,7 +108,7 @@ describe('кнопка входа', () => {
 // Ширину текста здесь не измерить (раскладки в happy-dom нет) — проверяем то, что освобождает место; сама ширина проверена в браузере.
 describe('шапка на узком экране компьютера', () => {
   const css = compile('src/styles/_appbar.scss').css
-  it.each([[1024, 'none', '6px', 'none'], [1280, 'none', '8px', 'inline'], [1440, 'inline', '8px', 'inline'], [1600, 'inline', '14px', 'inline']])('%i точек', (width, icon, padding, name) => {
+  it.each([[1024, 'none', '5px', 'none'], [1280, 'none', '6px', 'inline'], [1440, 'none', '8px', 'inline'], [1600, 'inline', '8px', 'inline'], [1720, 'inline', '14px', 'inline']])('%i точек', (width, icon, padding, name) => {
     (window as unknown as {happyDOM: {setViewport: (v: object) => void}}).happyDOM.setViewport({width, height: 800})
     document.body.innerHTML = `<style>.ic, span { display: inline } ${css}</style><header class="appbar"><nav><a><i class="ic"></i>Дерево</a></nav><button class="account-btn"><span>Имя</span></button></header>`
     expect(getComputedStyle(document.querySelector('.ic')!).display).toBe(icon)

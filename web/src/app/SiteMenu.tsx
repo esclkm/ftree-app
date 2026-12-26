@@ -4,12 +4,12 @@ import {Link, useLocation} from 'react-router'
 import {Icon} from '../components/Icon'
 import type {Lang} from '../data/schema.gen'
 import {useLang, useT} from './i18n'
-import {GROUPS, SECTIONS, sectionOf, SETTINGS} from './sections'
+import {GROUPS, present, SECTIONS, sectionOf, SETTINGS} from './sections'
 import {LANGS} from './ui'
-import {useLinks} from './useIndex'
+import {useIndex, useLinks} from './useIndex'
 
 export function SiteMenu({switchTo}: {switchTo: (lang: Lang) => void}) {
-  const t = useT(), lang = useLang(), href = useLinks(), {pathname, key} = useLocation(), id = useId()
+  const t = useT(), lang = useLang(), href = useLinks(), {pathname, key} = useLocation(), id = useId(), {ix} = useIndex()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null)
   const now = sectionOf(pathname), label = now && t(now.label)
@@ -43,7 +43,7 @@ export function SiteMenu({switchTo}: {switchTo: (lang: Lang) => void}) {
       <nav className="menu-list" id={id} aria-label={t('nav_menu')}>
         {Object.entries(GROUPS).map(([group, title]) => <section key={group} aria-labelledby={id + group}>
           <h2 id={id + group}>{t(title)}</h2>
-          <ul>{SECTIONS.filter(s => s.group === group).map(s => <li key={s.to}>{item(s)}</li>)}</ul>
+          <ul>{present(SECTIONS, ix?.index).filter(s => s.group === group).map(s => <li key={s.to}>{item(s)}</li>)}</ul>
         </section>)}
         <div className="menu-foot">
           <div className="menu-langs" role="group" aria-label={t('set_lang')}>

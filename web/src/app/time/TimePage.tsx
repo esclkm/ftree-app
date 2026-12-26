@@ -1,5 +1,5 @@
 // «Машина времени», /<язык>/time: пять лет жизни рода — кто жил, сколько ему было, где он жил и что случилось. Что показать, решает time.ts;
-// годы, род и выбранный человек — в адресе: y, of=me|spouse|both|<человек>, sib=1, p — человек или at — место. Пункта в меню нет, вход по ссылке.
+// годы, род и выбранный человек — в адресе: y, of=me|spouse|both|<человек>, sib=1, p — человек или at — место. Пункт меню — в sections.ts.
 import {type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState} from 'react'
 import {Link, useSearchParams} from 'react-router'
 import {Icon} from '../../components/Icon'
@@ -15,16 +15,26 @@ import {nameIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
 import {Md} from '../Md'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
-import {ageIn, eventText, families, familyEvents, isApprox, lineage, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
+import {ageIn, branches, eventText, families, familyEvents, isApprox, lineage, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
   type State, stateIn, STEP, type Told, undated, type Years, yearsAt} from './time'
+import {Shots, Views} from './Shots'
 import './time.scss'
-import {insideOf, statesIn, type Was, whereabouts} from './where'
+import {insideOf, kinHome, statesIn, type Was, whereabouts} from './where'
 import {useWasNote, WherePart} from './WherePart'
 
 const parents = (id: Id): Id[] => kin.P[id]?.p ?? []
 const SHORT = 12, THIS_YEAR = new Date().getFullYear()
 /** Сдвиг снимка в кружке: центр лица — в середине, но край снимка внутрь кружка не заходит */
 const shift = (centre: number, full: number) => `${Math.min(0, Math.max(100 - full, 50 - centre * full))}%`
+
+type Where = (p: TimePerson, w: Years) => Was[]
+/** Где был — по своим записям, а нет их — по родне. Один расчёт на карту, список мест и карточку */
+function useWhere(ix: Lookup, by: Map<Id, TimePerson>): Where {
+  return useMemo(() => {
+    const inside = insideOf(ix.places)
+    return (p, w) => { const own = whereabouts(p, w, inside); return own.length ? own : kinHome(p, w, by, id => kin.P[id]) }
+  }, [ix, by])
+}
 
 export function TimePage() {
   const t = useT(), {ix} = useIndex(), q = useTimeQuery(ix?.index.built ?? '', {skip: !ix})
@@ -38,6 +48,7 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
   const t = useT(), lang = useLang(), me = useMe(), [params, setParams] = useSearchParams()
   const of = params.get('of') ?? 'me', siblings = params.get('sib') === '1', picked = params.get('p')
   const by = useMemo(() => new Map(file.people.map(p => [p.id, p])), [file])
+  const where = useWhere(ix, by)
   const {roots, note} = rootsOf(kin, me, of)
   const [root, second] = roots, last = THIS_YEAR
   const line = useMemo(() => new Set([root, second].flatMap(r => (r ? [...lineage(kin, r, siblings)] : []))), [root, second, siblings])
@@ -57,14 +68,15 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
   const pickPlace = (id: Id) => set({at: id === spot ? null : ix.places.get(id)!.slug, p: null})
 
   const states = new Map([...line].flatMap(id => { const p = by.get(id); return p ? [[id, stateIn(p, w)] as const] : [] }))
-  const shown = [...states].filter(([, s]) => s === 'alive' || s === 'unknown').map(([id]) => id)
+  const shown = [...states].filter(([, s]) => s !== 'nodate' && s !== 'hidden').map(([id]) => id)
   const nodate = [...states].filter(([, s]) => s === 'nodate').map(([id]) => id)
-  const alive = shown.filter(id => states.get(id) === 'alive').length
+  const alive = shown.filter(id => states.get(id) === 'alive').length, there = shown.filter(id => states.get(id) !== 'unknown')
   const person = picked ? by.get(kin.bySlug[picked] ?? '') : undefined
-  // сначала те, о ком знаем, что живы; семьи, где у всех судьба неизвестна, — в конце
-  const homes = families(shown, file, by, w, parents), known = [true, false].flatMap(sure => homes.filter(f => sure === [...f.adults, ...f.children].some(id => states.get(id) === 'alive')))
-  const here = (id: Id) => spot !== undefined && states.get(id) === 'alive' && whereabouts(by.get(id)!, w, insideOf(ix.places)).some(x => x.place === spot)
+  const homes = families(shown, file, by, w, parents), folk = there.map(id => by.get(id)!)
+  const here = (id: Id) => spot !== undefined && there.includes(id) && where(by.get(id)!, w).some(x => x.place === spot)
   const tile = (id: Id) => <Tile key={id} p={by.get(id)!} state={states.get(id)!} w={w} ix={ix} me={me} on={id === person?.id} here={here(id)} onPick={pick} />
+
+  const name = (id: Id) => nameIn(ix.people.get(id)!.names, lang)
 
   return <div className="tm" key={lang}>
     <h1 className="page-title">{t('tm_title')}</h1>
@@ -79,22 +91,32 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
         <button className="btn tonal" disabled={y + STEP > max} onClick={() => set({y: String(y + STEP)})}>{t('tm_later')} →</button>
         <input type="range" min={min} max={max} step={STEP} value={y} aria-label={t('tm_years')} aria-valuetext={`${w.from}–${w.to}`}
           onChange={e => set({y: e.target.value})} />
-        <span className="life">{t('tm_count', alive)}{shown.some(id => states.get(id) === 'unknown' || isApprox(by.get(id)!)) && ` · ${t('tm_dashed')}`}</span>
+        <span className="life">{t('tm_count', alive)}{there.length > alive && ` · ${t('tm_count_likely', there.length - alive)}`}{shown.some(id => states.get(id) !== 'alive' || isApprox(by.get(id)!)) && ` · ${t('tm_dashed')}`}</span>
       </section>
-      {picked && <PersonCard key={picked} p={person} state={person && stateIn(person, w)} w={w} ix={ix} file={file} me={me} close={() => set({p: null})} />}
-      {alive > 0 && <WherePart people={shown.filter(id => states.get(id) === 'alive').map(id => by.get(id)!)} w={w} ix={ix} file={file}
+      <div className="tm-cols">
+      <div className="tm-side">
+      {picked && <PersonCard key={picked} p={person} state={person && stateIn(person, w)} w={w} ix={ix} file={file} me={me} where={where} close={() => set({p: null})} />}
+      {there.length > 0 && <WherePart people={folk} w={w} ix={ix} file={file} where={where}
         person={person?.id} place={spot} onPerson={pick} onPlace={pickPlace} />}
-      <section className="tm-families">
-        {known.map(f => <div key={f.key} className="card tm-family">
+      <Shots people={folk} w={w} name={name} onPerson={pick} />
+      <Views places={folk.flatMap(p => where(p, w).flatMap(x => x.place ?? []))} w={w} ix={ix} />
+      </div>
+      <div className="tm-tree">
+      {shown.length > 0 && <p className="note">{t('tm_boxes')}</p>}
+      <div className="tm-branches">{branches(homes, kin, roots).map(b => <section key={b.head} className="tm-families">
+        <h2>{t('tm_branch', name(b.head))} <Kin me={me} id={b.head} /></h2>
+        {b.homes.map(({family: f, path, beside}) => <div key={f.key} className="card tm-family">
           {f.adults.length > 0 && <div className="tm-row">{f.adults.map(tile)}</div>}
           {f.pair && f.pair.basis !== 'card' && <p className="tm-guess">{f.pair.year ? t('tm_pair_by', f.pair.year) : t('tm_pair_unknown')}</p>}
           {f.children.length > 0 && <div className="tm-row kids">{f.children.map(tile)}</div>}
+          {beside ? <p className="tm-guess">{t('tm_beside', name(beside))}</p> : path.length > 0 && <p className="tm-guess">{t('tm_path', path.map(name).join(' → '))}</p>}
         </div>)}
-        {!shown.length && <p className="card status">{t('tm_nobody')}</p>}
-      </section>
+      </section>)}</div>
+      {!shown.length && <p className="card status">{t('tm_nobody')}</p>}
       {nodate.length > 0 && <section className="card tm-nodate"><h2>{t('tm_nodate')}</h2><div className="tm-row">{nodate.map(tile)}</div></section>}
       {lang !== 'ru' && <p className="note">{t('ru_note')}</p>}
       <Events title={t('tm_events')} rows={familyEvents(shown, file, w, parents)} w={w} ix={ix} names />
+      </div></div>
     </>}
   </div>
 }
@@ -141,7 +163,7 @@ function useAge() {
   return (p: TimePerson, w: Years): string | null => {
     const age = ageIn(p, w)
     if (!age) return null
-    return (isApprox(p) ? '≈ ' : '') + t(`tm_age_${plural(lang, age[1])}`, age[0] === age[1] ? age[1] : `${age[0]}–${age[1]}`)
+    return (isApprox(p) ? '≈ ' : '') + t(`tm_age_${plural(lang, age[1])}`, age[0] === age[1] ? age[1] : `${age[0]}–${age[1]}`) + (p.born?.spread ? ` (±${p.born.spread})` : '')
   }
 }
 
@@ -156,6 +178,12 @@ function useLifeNotes() {
   }
 }
 
+/** Точных записей о нём за эти годы уже нет */
+function useFate() {
+  const t = useT()
+  return (id: Id, state?: State): string | null => (state === 'unknown' ? t('tm_fate') : state === 'likely' ? t(`tm_likely_${kin.P[id].g === 'F' ? 'f' : 'm'}`) : null)
+}
+
 function usePhotoNote() {
   const t = useT()
   return (got: ReturnType<typeof portrait>): string | null => !got?.far ? null : t('tm_photo_year', (got.photo.approx ? '≈ ' : '') + got.photo.year)
@@ -163,9 +191,9 @@ function usePhotoNote() {
 
 interface TileProps { p: TimePerson; state: State; w: Years; ix: Lookup; me: Id | null; on: boolean; here: boolean; onPick: (id: Id) => void }
 function Tile({p, state, w, ix, me, on, here, onPick}: TileProps) {
-  const t = useT(), lang = useLang(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote(), got = state === 'nodate' ? null : portrait(p, w)
-  const lines = [state === 'nodate' ? null : age(p, w), ...(state === 'nodate' ? [] : notes(p, w)), state === 'unknown' ? t('tm_fate') : null].filter(Boolean)
-  return <button className={`tm-tile${isApprox(p) ? ' approx' : ''}${state === 'unknown' ? ' faint' : ''}${on ? ' on' : ''}${here ? ' here' : ''}`} aria-pressed={on} onClick={() => onPick(p.id)}>
+  const lang = useLang(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote(), fate = useFate(), got = state === 'nodate' ? null : portrait(p, w)
+  const lines = [state === 'nodate' ? null : age(p, w), ...(state === 'nodate' ? [] : notes(p, w)), fate(p.id, state)].filter(Boolean)
+  return <button className={`tm-tile${isApprox(p) || state === 'likely' ? ' approx' : ''}${state === 'unknown' ? ' faint' : ''}${on ? ' on' : ''}${here ? ' here' : ''}`} aria-pressed={on} onClick={() => onPick(p.id)}>
     <Portrait photo={got?.photo} id={p.id} ix={ix} />
     <span className="tm-text"><b>{nameIn(ix.people.get(p.id)!.names, lang)}</b>
       <Kin me={me} id={p.id} />
@@ -180,8 +208,8 @@ function Kin({me, id}: {me: Id | null; id: Id}) {
   return term ? <span className="tm-kin">{term}</span> : null
 }
 
-function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?: State; w: Years; ix: Lookup; file: TimeFile; me: Id | null; close: () => void}) {
-  const t = useT(), lang = useLang(), href = useLinks(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote()
+function PersonCard({p, state, w, ix, file, me, where, close}: {p?: TimePerson; state?: State; w: Years; ix: Lookup; file: TimeFile; me: Id | null; where: Where; close: () => void}) {
+  const t = useT(), lang = useLang(), href = useLinks(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote(), fate = useFate()
   const x = p && ix.people.get(p.id), box = useRef<HTMLElement>(null)
   useEffect(() => {  // нажали внизу страницы — карточка вверху: прокручиваем к её началу, если его не видно
     const top = box.current?.getBoundingClientRect().top ?? 0
@@ -190,19 +218,20 @@ function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?:
   if (!p || !x) return null
   const shut = <button className="btn tonal small tm-close" onClick={close}>{t('lb_close')}</button>
   const name = <h2><Link to={href.person(x.slug)}>{nameIn(x.names, lang)}</Link></h2>
-  if (state !== 'alive' && state !== 'unknown')  // не говорим, почему: «ещё не родился» и «уже умер» — тоже сведения из других лет
+  if (!state || state === 'nodate' || state === 'hidden')  // не говорим, почему: «ещё не родился» и «уже умер» — тоже сведения из других лет
     return <section className="card tm-person" ref={box}>{shut}<div>{name}<p className="life">{t('tm_not_here')}</p></div></section>
-  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = whereabouts(p, w, insideOf(ix.places)), extra = undated(p, w)
+  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = where(p, w), extra = undated(p, w)
   return <section className="card tm-person" ref={box}>
     {shut}
     <div className="tm-head"><Portrait photo={got?.photo} id={p.id} ix={ix} />
       <div>{name}<Kin me={me} id={p.id} />
-        <span>{[age(p, w), ...notes(p, w), state === 'unknown' ? t('tm_fate') : null].filter(Boolean).join(' · ')}</span>
-        {isApprox(p) && <small>{t(!p.born ? 'tm_basis_none' : p.born.basis === 'card' ? 'tm_basis_card' : 'tm_basis_kin')}</small>}
+        <span>{[age(p, w), ...notes(p, w), fate(p.id, state)].filter(Boolean).join(' · ')}</span>
+        {isApprox(p) && <small>{t(!p.born ? 'tm_basis_none' : p.born.basis === 'card' ? 'tm_basis_card' : 'tm_basis_kin', p.born?.spread ?? '')}</small>}
         {got?.far && <small>{photoNote(got)}</small>}</div></div>
     <Part title={t('tm_lived')}>{home.length > 0 ? <ul>{home.map(x => <Home key={x.key} id={p.id} x={x} w={w} ix={ix} file={file} />)}</ul> : <p className="life">{t('tm_unknown')}</p>}</Part>
     <Part title={t('tm_work')}>{work.length > 0 ? <EventList rows={work} w={w} /> : <p className="life">{t('tm_unknown')}</p>}</Part>
     <Events title={t('tm_now')} rows={now} w={w} ix={ix} />
+    <Shots people={[p]} w={w} name={id => nameIn(ix.people.get(id)!.names, lang)} inside />
     {extra && <figure className="tm-extra"><Portrait photo={extra} id={p.id} ix={ix} /><figcaption>{t('tm_photo_undated')}</figcaption></figure>}
     {before.length > 0 && <details><summary>{t('tm_before', before.length)}</summary><EventList rows={before} w={w} /></details>}
   </section>

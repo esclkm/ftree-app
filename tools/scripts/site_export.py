@@ -997,7 +997,12 @@ tm_years|Годы|Lata|Años|Years
 tm_earlier|раньше|wcześniej|antes|earlier
 tm_later|позже|później|después|later
 tm_count|Живы в эти годы: {0}|Żyjący w tych latach: {0}|Vivos en estos años: {0}|Alive in these years: {0}
+tm_count_likely|ещё предположительно: {0}|przypuszczalnie jeszcze: {0}|probablemente otros: {0}|presumably also: {0}
 tm_dashed|пунктир — годы примерные|linia przerywana — lata przybliżone|línea discontinua: años aproximados|dashed — years are approximate
+tm_boxes|В одном квадратике — одна семья: муж, жена и их дети. Квадратики собраны по веткам: у каждого деда и каждой бабушки ветка своя|Jeden kwadrat to jedna rodzina: mąż, żona i ich dzieci. Kwadraty są ułożone według gałęzi: każdy dziadek i każda babcia ma swoją|Cada recuadro es una familia: marido, esposa e hijos. Los recuadros van por ramas: cada abuelo y cada abuela tiene la suya|One box is one family: husband, wife and their children. Boxes are grouped by branch: each grandparent has their own
+tm_branch|Ветка: {0}|Gałąź: {0}|Rama: {0}|Branch: {0}
+tm_path|Дальше по линии: {0}|Dalej w linii: {0}|La línea sigue: {0}|The line goes on: {0}
+tm_beside|Брат или сестра: {0}|Brat lub siostra: {0}|Hermano o hermana: {0}|Sibling: {0}
 tm_nobody|За эти годы в этом роду никого не знаем|Z tych lat nie znamy nikogo z tego rodu|No conocemos a nadie de esta familia en estos años|We know of no one in this family in these years
 tm_pair_by|Женаты не позже {0} года|Małżeństwo najpóźniej od {0} roku|Casados a más tardar en {0}|Married no later than {0}
 tm_pair_unknown|Год свадьбы неизвестен|Rok ślubu nieznany|Año de la boda desconocido|Wedding year unknown
@@ -1012,11 +1017,13 @@ tm_born_f|родилась в {0}|urodzona w {0}|nacida en {0}|born in {0}
 tm_died_m|умер в {0}|zmarł w {0}|falleció en {0}|died in {0}
 tm_died_f|умерла в {0}|zmarła w {0}|falleció en {0}|died in {0}
 tm_fate|судьба в эти годы неизвестна|losy w tych latach nieznane|no se sabe qué fue de su vida en estos años|fate in these years unknown
+tm_likely_m|предположительно ещё жив: точной записи нет|przypuszczalnie jeszcze żył: brak pewnego zapisu|probablemente aún vivía: no hay registro seguro|presumably still alive: no firm record
+tm_likely_f|предположительно ещё жива: точной записи нет|przypuszczalnie jeszcze żyła: brak pewnego zapisu|probablemente aún vivía: no hay registro seguro|presumably still alive: no firm record
 tm_photo_year|снимок {0} года|zdjęcie z {0} roku|foto de {0}|photo from {0}
 tm_photo_undated|год снимка неизвестен|rok zdjęcia nieznany|año de la foto desconocido|photo year unknown
 tm_not_here|За эти годы о человеке ничего сказать нельзя — выберите другие|O tych latach nic nie można powiedzieć — wybierz inne|No se puede decir nada de estos años; elija otros|Nothing can be said about these years — pick others
 tm_basis_card|Год рождения в источнике примерный|Rok urodzenia w źródle jest przybliżony|El año de nacimiento en la fuente es aproximado|The birth year in the source is approximate
-tm_basis_kin|Год рождения — оценка по годам близкой родни|Rok urodzenia oszacowany według lat bliskich krewnych|Año de nacimiento estimado por los años de parientes cercanos|Birth year estimated from the years of close relatives
+tm_basis_kin|Год рождения — оценка по годам родни, плюс-минус {0} лет|Rok urodzenia oszacowany według lat krewnych, plus minus {0} lat|Año de nacimiento estimado por los años de parientes, {0} años más o menos|Birth year estimated from the years of relatives, give or take {0} years
 tm_basis_none|Год рождения неизвестен: известно только, что тогда человек жил|Rok urodzenia nieznany: wiadomo tylko, że wtedy żył|Año de nacimiento desconocido: solo se sabe que vivía entonces|Birth year unknown: we only know the person was alive then
 tm_lived|Где жил|Gdzie mieszkał|Dónde vivía|Where they lived
 tm_work|Чем занимался|Czym się zajmował|A qué se dedicaba|What they did
@@ -1033,9 +1040,14 @@ tm_temp|временно|czasowo|temporalmente|temporarily
 tm_presumed|предположительно|przypuszczalnie|probablemente|presumably
 tm_carried_m|предположительно: жил здесь до этого ({0}), записи за {1} нет|przypuszczalnie: mieszkał tu wcześniej ({0}), brak zapisu z lat {1}|probablemente: vivía aquí antes ({0}), no hay registro de {1}|presumably: lived here before ({0}), no record for {1}
 tm_carried_f|предположительно: жила здесь до этого ({0}), записи за {1} нет|przypuszczalnie: mieszkała tu wcześniej ({0}), brak zapisu z lat {1}|probablemente: vivía aquí antes ({0}), no hay registro de {1}|presumably: lived here before ({0}), no record for {1}
+tm_by_kin|предположительно, по записям родни: своей записи за {0} нет|przypuszczalnie, według zapisów krewnych: brak własnego zapisu z lat {0}|probablemente, según registros de parientes: no hay registro propio de {0}|presumably, from relatives' records: no record of their own for {0}
 tm_where_unknown|Где был, неизвестно|Nie wiadomo, gdzie byli|No se sabe dónde estaban|Not known where they were
 tm_map_legend|Число — сколько наших там было; белый кружок — предположительно. Соседние места собраны в один кружок: нажмите, чтобы раскрыть. Места без точных координат — только в списке|Liczba — ilu naszych tam było; białe kółko — przypuszczalnie. Sąsiednie miejsca są w jednym kółku: kliknij, aby je rozdzielić. Miejsca bez współrzędnych — tylko na liście|El número indica cuántos de los nuestros estaban allí; círculo blanco: probablemente. Los lugares cercanos van en un solo círculo: púlselo para abrirlo. Los lugares sin coordenadas aparecen solo en la lista|The number shows how many of ours were there; white circle — presumably. Nearby places share one circle: press it to open. Places without coordinates are only in the list
 tm_map_lines|Стрелка — откуда и куда, пунктир — временный отъезд. ⇄ на кружке — путь между местами внутри него|Strzałka — skąd i dokąd, przerywana — wyjazd czasowy. ⇄ na kółku — droga między miejscami wewnątrz niego|Flecha: de dónde a dónde; discontinua: partida temporal. ⇄ en el círculo: camino entre lugares dentro de él|Arrow — from where to where, dashed — temporary departure. ⇄ on a circle — a trip between places inside it
+tm_shots|Снимки этих лет|Zdjęcia z tych lat|Fotos de estos años|Photos from these years
+tm_shots_near|Снимков этих лет нет, ближайшие по годам|Brak zdjęć z tych lat, najbliższe w czasie|No hay fotos de estos años; las más cercanas|No photos from these years, the closest ones
+tm_shot_maybe|он ли это, под вопросом|nie ma pewności, czy to ta osoba|no es seguro que sea esa persona|not certain it is this person
+tm_views|Как тогда выглядели эти места|Jak wtedy wyglądały te miejsca|Cómo eran entonces estos lugares|What these places looked like then
 tm_unknown|Неизвестно|Nie wiadomo|No se sabe|Not known
 tm_more|Показать ещё {0}|Pokaż jeszcze {0}|Mostrar {0} más|Show {0} more
 tm_find|Имя человека|Imię i nazwisko|Nombre de la persona|Person's name
@@ -1282,6 +1294,7 @@ ICONS = {
     "next": "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
     # «Что нового» и «Состояние дерева»
     "history": "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
+    "time": "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
     "stats": "M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z",
     # «Веер предков»: два полукруга, один над другим
     "fan": "M2 18a10 10 0 0 1 20 0h-3a7 7 0 0 0-14 0zM7 18a5 5 0 0 1 10 0z",
@@ -1832,8 +1845,11 @@ def place_source(body):
 # Портрет для «Машины времени»: чего в кружок не ставим (могила, документ, письмо, лицо, дорисованное или раскрашенное программой,
 # «вероятно» — не точно, что это он) и по каким словам имени видно, что на снимке без рамок лиц — один человек
 NOT_A_FACE = re.compile(r"могил|mogi[lł]|письмо|оборот|траурн|патронташ|свидетельство-о|ГАСО|GASO|ГАМн|revizsk|ревизск|_вырезка|вероятно|FamilySearch|Ellis|__3Q9M|__33S7|_рожд|_брак|_смерть"
-                        r"|restored|реставрац|раскраска|-ИИ\b|было-стало|газетн", re.I)
-PORTRAIT = re.compile(r"(?<!совместный-)(?<!свадебный-)портрет(?!-пары|ом)|фото-(на-документ|из-|в-книжке|профиля|удостоверение|профсоюзн)|portret", re.I)
+                        r"|restored|реставрац|раскраска|-ИИ\b|было-стало|газетн|_Советский-железнодорожник", re.I)
+MAYBE = re.compile(r"вероятно|предп_", re.I)
+PAPER = r"фото-(?:в-книжке|удостоверение|профсоюзн)"   # разворот документа: лицо на нём — только по рамке, а как снимок он не годится
+NOT_A_SHOT = re.compile(NOT_A_FACE.pattern.replace("|вероятно", "") + "|" + PAPER, re.I)   # снимок целиком — и там, где он ли это, под вопросом
+PORTRAIT = re.compile(r"(?<!совместный-)(?<!свадебный-)портрет(?!-пары|ом)|фото-(на-документ|из-|профиля)|portret", re.I)
 
 
 class SiteExtras(export.Extras):
@@ -2161,6 +2177,14 @@ class SiteExtras(export.Extras):
             out[origin] = (a[0], y, photo_info.year_is_rough(origin, y), None)
         cut = a and a[0]   # среди снимков без года первым — выбранное для кружка лицо
         return sorted(out.values(), key=lambda x: (x[1] is None, x[1] or 0, x[0] != cut, x[0]))
+
+    def shots(self, pid):
+        import photo_info
+        out = []
+        for name in dict.fromkeys(N(link_target(m)) for m in as_list(by_id[pid]["f"].get("media"))):
+            if not NOT_A_SHOT.search(name) and (u := photo(name)) and "/" + N(u) not in self.private and (y := photo_info.year(name)):
+                out.append(("/" + u, y, photo_info.year_is_rough(name, y), bool(MAYBE.search(name))))
+        return sorted(out, key=lambda x: (x[1], x[0]))
 
     def stats(self, pid):
         return by_id[pid]["st"]
