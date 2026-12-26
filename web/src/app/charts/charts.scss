@@ -156,7 +156,7 @@ main:has(.explore.wide) { max-width: none; }
   .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(560px, 1040px); gap: 16px; align-items: start; padding: 16px 16px 64px; }
   .split:has(.side-tree.closed) { grid-template-columns: 48px minmax(0, 1040px); justify-content: center; }
   .side-tree { display: flex; flex-direction: column; position: sticky; top: 64px; height: calc(100vh - 80px); padding: 0; overflow: hidden;
-    #FamilyChart { flex: 1; height: auto; min-height: 0; } }
+    .tree-screen { flex: 1; min-height: 0; } #FamilyChart { height: 100%; } }  // схема лежит в .tree-screen: растёт обёртка, схема — во всю её высоту
   .side-tree.closed { display: block; height: auto; background: none; .btn { padding: 10px; } }
   .split-main { min-width: 0; }
 }
