@@ -6,7 +6,7 @@ import {setLanguage} from '../i18n'
 import {api} from './api'
 import {notes, persist} from './notes/model'
 import {setLang, ui} from './ui'
-import {persistWho, who} from './who/answers'
+import {persistWho, who, whoSent} from './who/answers'
 
 const remember = createListenerMiddleware()
 remember.startListening({
@@ -21,12 +21,12 @@ remember.startListening({
 
 remember.startListening({
   predicate: a => a.type.startsWith(`${who.name}/`),
-  effect: (_, api) => persistWho((api.getState() as {who: ReturnType<typeof who.reducer>}).who),
+  effect: (_, api) => { const s = api.getState() as {who: ReturnType<typeof who.reducer>; whoSent: ReturnType<typeof whoSent.reducer>}; persistWho(s.who, s.whoSent) },
 })
 
 export function makeStore() {
   const store = configureStore({
-    reducer: {[api.reducerPath]: api.reducer, ui: ui.reducer, notes: notes.reducer, who: who.reducer},
+    reducer: {[api.reducerPath]: api.reducer, ui: ui.reducer, notes: notes.reducer, who: who.reducer, whoSent: whoSent.reducer},
     middleware: m => m().prepend(remember.middleware).concat(api.middleware),
   })
   // язык из адреса (/pl/…) — начальное состояние, setLang не приходит: дереву и карте сказать сразу, иначе их

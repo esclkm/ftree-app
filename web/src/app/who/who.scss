@@ -79,6 +79,9 @@
 // принятый ответ: белая галочка в зелёном круге видна на светлом и тёмном
 .who-ok { display: flex; align-items: center; gap: 8px; font-weight: 500; min-width: 0; svg { flex: none; width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: #2c7d40; color: #fff; fill: currentColor; } }
 
+.who-ok small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.who-about .who-told { display: flex; gap: 6px; margin: 6px 0 0; font-size: 15px; color: var(--muted); white-space: pre-line; svg { flex: none; width: 18px; height: 18px; fill: currentColor; } }
+
 // полоса внизу экрана: стоит в конце страницы и прилипает к низу, пока страницу листают, — последнее поле она не закрывает
 .who-dock { position: sticky; bottom: 0; z-index: 30; margin-top: 16px; }
 html:has(.who-bar) { scroll-padding-bottom: 190px; }  // поле, в которое перешли с клавиатуры, не прячется под полосой

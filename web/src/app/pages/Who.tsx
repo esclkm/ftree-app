@@ -16,7 +16,7 @@ import type {Collected} from '../notes/outbox'
 import {SendBox} from '../notes/Send'
 import {useAppDispatch, useAppSelector} from '../store'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
-import {answered, plainText, type PhotoAnswer, toNote, whoActions, type WhoPhoto, type WhoState} from '../who/answers'
+import {answered, plainText, type PhotoAnswer, toNote, whoActions, type WhoPhoto, type WhoState, withSent} from '../who/answers'
 import {Bar} from '../who/Bar'
 import {PhotoForm} from '../who/PhotoForm'
 import {GalleryTabs, SearchBox} from './Gallery'
@@ -51,6 +51,7 @@ const textOf = (p: WhoPhoto, ix: Lookup | undefined): string[] => [...[p.title, 
   ...[...p.people.map(x => x.person), ...(p.others ?? [])].flatMap(id => { const x = id && ix?.people.get(id); return x ? Object.values(x.names) : [] })]
 
 export function WhoList() {
+  const sent = useAppSelector(s => s.whoSent)
   const t = useT(), href = useLinks(), {photos, done, colls, ix, isError} = useWho(), answers = useAppSelector(s => s.who)
   const {f, q, c, set, shown, query} = useFilter(photos, ix)
   useEffect(() => { document.title = `${t('w_title')} — ${t('site')}` }, [t])
@@ -70,7 +71,7 @@ export function WhoList() {
         {t(`w_${k || 'all'}`)} <span>{k ? inColl.filter(p => p.state === k).length : inColl.length}</span></button>)}</div>
     {!shown.length && <p className="note">{t(inColl.length ? 'search_none' : c ? 'w_coll_done' : 'w_none')}</p>}
     {!inColl.length && <p><Link className="btn tonal" to={href.at('/gallery/family') + (c ? `?c=${c}` : '')}><Icon name="pics" />{t('w_to_gallery')}</Link></p>}
-    <div className="who-grid">{shown.map(p => <Tile key={p.id} p={p} a={answers[p.id]} coll={collName(colls, p.collection)} to={href.at(`/who/${p.id}`) + query} />)}</div>
+    <div className="who-grid">{shown.map(p => <Tile key={p.id} p={p} a={answers[p.id]} sent={!!sent[p.id]} coll={collName(colls, p.collection)} to={href.at(`/who/${p.id}`) + query} />)}</div>
   </div>
 }
 
@@ -121,7 +122,7 @@ function Solved({p, colls, ix}: {p: WhoPhoto; colls: Colls; ix: Lookup}) {
   </section>
 }
 
-function Tile({p, a, coll, to}: {p: WhoPhoto; a?: PhotoAnswer; coll: string; to: string}) {
+function Tile({p, a, sent, coll, to}: {p: WhoPhoto; a?: PhotoAnswer; sent?: boolean; coll: string; to: string}) {
   const t = useT(), n = answered(p, a)
   return <Link className="who-tile" to={to}>
     <img loading="lazy" src={p.thumb} alt="" />
@@ -129,13 +130,14 @@ function Tile({p, a, coll, to}: {p: WhoPhoto; a?: PhotoAnswer; coll: string; to:
     <span>{[p.state === 'done' ? '' : t(`w_${p.state}`), p.people.length ? t('w_people_n', p.people.length) : ''].filter(Boolean).join(' · ')}</span>
     {coll && <span className="who-tile-coll">{coll}</span>}
     {a && <span className="who-done"><Icon name="check" />{t('w_answered', n)}</span>}
+    {!a && sent && <span className="who-done"><Icon name="check" />{t('w_sent_here')}</span>}
   </Link>
 }
 
 export function WhoPage() {
   const t = useT(), href = useLinks(), {id} = useParams(), {photos, done, colls, ix, isError} = useWho(), answers = useAppSelector(s => s.who)
   const {shown, query} = useFilter(photos, ix), [marking, setMarking] = useState(false)
-  const {from, sent} = useOutgoing({photos, done, colls, answers})
+  const {from, sent} = useOutgoing({photos, done, colls, answers}), told = useAppSelector(s => s.whoSent)[id ?? '']
   const solved = done?.find(x => x.id === id), p = photos?.find(x => x.id === id) ?? solved, title = p && (plainText(p.title) || t('w_untitled'))
   useEffect(() => { if (title) document.title = `${title} — ${t('w_title')} — ${t('site')}` }, [title, t])
   if (isError) return <Status state="error" />
@@ -155,9 +157,9 @@ export function WhoPage() {
       <span className="life">{i + 1} / {list.length}</span></nav>
     {caption}
     {coll && <p className="who-from"><b>{t('w_coll')}:</b> <Link to={`${href.at('/who')}?c=${p.collection}`}>{coll}</Link></p>}
-    <PhotoForm key={p.id} p={p} a={answers[p.id]} ix={ix} marking={marking} onMarking={setMarking} />
+    <PhotoForm key={p.id} p={p} a={answers[p.id]} sent={told} ix={ix} marking={marking} onMarking={setMarking} />
     {/* обводят человека — главная кнопка тогда «Готово» у снимка, и полоса уступает ей место */}
-    <div hidden={marking} className="who-dock"><Bar p={p} a={answers[p.id]} prev={prev && at(prev)} next={next && at(next)} all={href.at('/who') + query} from={from} onSent={sent} /></div>
+    <div hidden={marking} className="who-dock"><Bar p={p} a={answers[p.id]} all={withSent(p, answers[p.id], told)} told={!!told} prev={prev && at(prev)} next={next && at(next)} list={href.at('/who') + query} from={from} onSent={sent} /></div>
   </div>
 }
 

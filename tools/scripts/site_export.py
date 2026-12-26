@@ -1126,6 +1126,9 @@ w_next|Готово, следующий снимок|Gotowe, następne zdjęcie|
 w_send_all|Отправить всё ({0})|Wyślij wszystko ({0})|Enviar todo ({0})|Send all ({0})
 w_login_all|Войти и отправить всё ({0})|Zaloguj się i wyślij wszystko ({0})|Entrar y enviar todo ({0})|Log in and send all ({0})
 w_sent_n|Отправлено снимков: {0}. Спасибо!|Wysłane zdjęcia: {0}. Dziękujemy!|Fotos enviadas: {0}. ¡Gracias!|Photos sent: {0}. Thank you!
+w_sent_mark|отправлено|wysłano|enviado|sent
+w_sent_was|Отправлено: {0}|Wysłano: {0}|Enviado: {0}|Sent: {0}
+w_sent_here|Ответ отправлен|Odpowiedź wysłana|Respuesta enviada|Answer sent
 w_wait|Следующая отправка через {0} мин, ответы сохранены.|Następna wysyłka za {0} min, odpowiedzi są zapisane.|Próximo envío en {0} min; las respuestas están guardadas.|You can send again in {0} min, your answers are saved.
 w_name_box|Скажите, кто в новой рамке: без этого она не уйдёт.|Powiedz, kto jest w nowej ramce: bez tego nie zostanie wysłana.|Diga quién está en el marco nuevo: sin eso no se enviará.|Say who is in the new frame: it will not be sent without that.
 lb_close|Закрыть|Zamknij|Cerrar|Close

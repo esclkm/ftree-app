@@ -16,22 +16,23 @@ export interface PhotoAnswer { people: Record<string, Said>; added: Added[]; wha
 export type WhoState = Record<string, PhotoAnswer>
 export type Field = WhoAsk | 'comment'
 
-const STORE = 'who-answers'
+const STORE = 'who-answers', SENT = 'who-sent'
 const EMPTY: PhotoAnswer = {people: {}, added: [], what: '', when: '', where: '', lost: [], comment: '', at: 0}
 const blank = (a: PhotoAnswer) => !Object.keys(a.people).length && !a.added.length && !a.lost.length && !a.what.trim() && !a.when.trim() && !a.where.trim() && !a.comment.trim()
 
-function saved(): WhoState {
+function saved(key: string): WhoState {
+  if (typeof localStorage === 'undefined') return {}
   try {
-    const x = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Record<string, Partial<PhotoAnswer>>
+    const x = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, Partial<PhotoAnswer>>
     return Object.fromEntries(Object.entries(x).flatMap(([id, a]) =>
       a && typeof a.people === 'object' && Array.isArray(a.added) ? [[id, {...EMPTY, ...a, lost: Array.isArray(a.lost) ? a.lost : []}]] : []))
   } catch { return {} }
 }
-export function persistWho(s: WhoState): void { try { localStorage.setItem(STORE, JSON.stringify(s)) } catch { /* памяти нет — ответы живут до закрытия */ } }
+export function persistWho(s: WhoState, sent: WhoState): void { try { localStorage.setItem(STORE, JSON.stringify(s)); localStorage.setItem(SENT, JSON.stringify(sent)) } catch { /* памяти нет — ответы живут до закрытия */ } }
 
 export const who = createSlice({
   name: 'who',
-  initialState: (): WhoState => typeof localStorage === 'undefined' ? {} : saved(),
+  initialState: () => saved(STORE),
   reducers: {
     /** Ответ про номер n; null — снять ответ */
     say(s, {payload: {id, n, said}}: PayloadAction<{id: string; n: number; said: Said | null}>) {
@@ -72,6 +73,30 @@ export const who = createSlice({
   },
 })
 export const whoActions = who.actions
+
+/** Что уже ушло — чтобы на снимке было видно ответ, а не вопрос заново. Отправили о снимке ещё раз — складывается, новое важнее. */
+export const whoSent = createSlice({
+  name: 'whoSent',
+  initialState: () => saved(SENT),
+  reducers: {},
+  extraReducers: b => b.addCase(who.actions.sent, (s, {payload}) => {
+    for (const [id, a] of Object.entries(payload)) {
+      const was = s[id] ?? EMPTY, lost = [...new Set([...was.lost, ...a.lost])].filter(k => !a[k].trim())
+      s[id] = {people: {...was.people, ...a.people}, added: [...was.added, ...a.added.filter(x => x.said)], lost, at: a.at,
+        what: a.what || was.what, when: a.when || was.when, where: a.where || was.where, comment: [was.comment, a.comment].filter(x => x.trim()).join('\n')}
+      for (const k of a.lost) s[id][k] = ''
+    }
+  }),
+})
+
+/** Свои отметки из отправленного: владелец уже дал лицу номер — отметка больше не нужна */
+export const sentMarks = (p: WhoPhoto, sent?: PhotoAnswer): Added[] => (sent?.added ?? []).filter(({box: [l, t, r, b]}) => {
+  const x = (l + r) / 2, y = (t + b) / 2
+  return !p.people.some(({box: f}) => x >= f[0] && x <= f[2] && y >= f[1] && y <= f[3])
+})
+/** Ответы вместе с уже отправленными: для счёта и чтобы названного не предлагать снова */
+export const withSent = (p: WhoPhoto, a?: PhotoAnswer, sent?: PhotoAnswer): PhotoAnswer | undefined =>
+  sent ? {...(a ?? EMPTY), people: {...sent.people, ...a?.people}, added: [...sentMarks(p, sent), ...(a?.added ?? [])]} : a
 
 const one = (n: number | null, box: number[], said: Said) => ({n, box, answer: said.answer, person: said.person, label: said.label})
 /** Ответы о снимке → то, что уходит владельцу; отвечать нечего — null. Отметка без имени не уходит. */
