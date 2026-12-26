@@ -68,8 +68,9 @@ class StubTest(unittest.TestCase):
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         (self.root / "есть.pdf").write_bytes(b"real")
 
-    def run_stub(self, ci):
-        env = {k: v for k, v in os.environ.items() if k != "CI"} | ({"CI": "true"} if ci else {})
+    def run_stub(self, ci, github=False):
+        env = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS")}
+        env |= ({"CI": "true"} if ci else {}) | ({"GITHUB_ACTIONS": "true"} if github else {})
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()):
             return media.main(["--root", str(self.root), "--remote", "x:", "--open-remote", "y:", "stub"])
 
@@ -81,6 +82,20 @@ class StubTest(unittest.TestCase):
         self.assertEqual(self.run_stub(ci=True), 0)
         self.assertEqual((self.root / f"{PHOTOS_FAMILY}/Сергей_1950.jpg").stat().st_size, 0)
         self.assertEqual((self.root / "есть.pdf").read_bytes(), b"real")
+
+    def test_refuses_in_working_folder(self):   # CI=1 в рабочей папке: пустышки вставали на место убранных файлов
+        (self.root / ".git").mkdir()
+        self.assertEqual(self.run_stub(ci=True), 1)
+        self.assertFalse((self.root / f"{PHOTOS_FAMILY}/Сергей_1950.jpg").exists())
+
+    def test_works_in_clean_copy_and_on_github(self):
+        (self.root / ".git").write_text("gitdir: /x\n", encoding="utf-8")   # чистая копия из pre-push
+        self.assertEqual(self.run_stub(ci=True), 0)
+        (self.root / f"{PHOTOS_FAMILY}/Сергей_1950.jpg").unlink()
+        (self.root / ".git").unlink()
+        (self.root / ".git").mkdir()
+        self.assertEqual(self.run_stub(ci=True, github=True), 0)
+        self.assertTrue((self.root / f"{PHOTOS_FAMILY}/Сергей_1950.jpg").exists())
 
 
 if __name__ == "__main__":

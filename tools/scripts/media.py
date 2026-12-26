@@ -847,9 +847,16 @@ def cmd_stub(ctx: Ctx, args) -> int:
     if not os.environ.get("CI"):
         print("✋ stub — только для проверок на GitHub (переменная CI). Здесь нужные файлы — media.py pull")
         return 1
+    rows = load(ctx)
+    # Рабочая папка на Mac: свой .git (у чистой копии из pre-push .git — файл) и живые снимки. CI=1 здесь — по ошибке:
+    # пустышки легли бы на место убранных и переименованных файлов и вернулись в опись нулевыми.
+    if not os.environ.get("GITHUB_ACTIONS") and (ctx.root / ".git").is_dir() and any(
+            (ctx.root / rel).is_file() and (ctx.root / rel).stat().st_size for rel in rows):
+        print("✋ stub — это рабочая папка с настоящими файлами, пустышки сюда не ставим (CI=1 — только для чистой копии)")
+        return 1
     stamp = time.time() + 86400  # одно время у всех: «PDF старее страниц» (documents.py) не ловит пустышки
     made = 0
-    for rel in load(ctx):
+    for rel in rows:
         f = ctx.root / rel
         if not f.exists():
             f.parent.mkdir(parents=True, exist_ok=True)
