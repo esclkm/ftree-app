@@ -20,7 +20,8 @@
     tools/py tools/scripts/familysearch.py limit                   # сколько запросов осталось в этот час
 
 Лимиты сайта — встроены: один поток, пауза ≥5 с между запросами, не больше 150 запросов поиска в час на всех
-сессиях (счёт в `$ARCHIVES_LOCAL/familysearch_rate.json`). После 429 — стоп 15 минут для всех.
+сессиях (счёт в `$ARCHIVES_LOCAL/familysearch_rate.json`). После 429 — стоп 15 минут для всех. При отказе в строке
+«не дошло» и в журнале — время, сколько сайт просит ждать (Retry-After) и начало его ответа.
 
 Журнал «что искали». Перед поиском скрипт смотрит `ИСКАЛИ_журнал.tsv`: тот же запрос уже был — показывает итог
 и не ищет (`--force` — всё равно). После поиска сам пишет строку (`--no-log` — не писать). Итог — с состоянием:
@@ -95,10 +96,11 @@ def wait_gap(state):
 # ---------- браузер ----------
 
 GET_SEQ = """(async()=>{const urls=%s, pause=%d, opt=%s; const sl=ms=>new Promise(r=>setTimeout(r,ms)); const out=[];
-for(let i=0;i<urls.length;i++){ if(i) await sl(pause*1000); const t=Date.now()/1000; let st=0, body=null;
+for(let i=0;i<urls.length;i++){ if(i) await sl(pause*1000); const t=Date.now()/1000; let st=0, body=null, wait=null, why='';
  try{const r=await fetch(urls[i],Object.assign({headers:{accept:'application/json'}},opt)); st=r.status;
-  if(r.ok){const s=await r.text(); try{body=JSON.parse(s)}catch(e){body=null; st=-1}}}catch(e){st=-2}
- out.push({u:urls[i],t:t,status:st,body:body});
+  if(r.ok){const s=await r.text(); try{body=JSON.parse(s)}catch(e){body=null; st=-1}}
+  else{wait=r.headers.get('retry-after'); try{why=(await r.text()).slice(0,2000)}catch(e){}}}catch(e){st=-2}
+ out.push({u:urls[i],t:t,status:st,body:body,wait:wait,why:why});
  if([401,403,429].includes(st)) break;
  if(body && %s) break; }
 return JSON.stringify(out);})()"""
@@ -124,6 +126,17 @@ def browser(js, timeout):
         return json.loads(data) if isinstance(data, str) else data
 
 
+def refusal(r):
+    """Что сайт сам сказал при отказе: время, сколько просит ждать (Retry-After), начало ответа без разметки и адресов сети."""
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]*>", " ", r.get("why") or "")
+    text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}\b", "[адрес]", text, flags=re.I)
+    text = " ".join(text.split())[:120]
+    wait = " ".join(str(r.get("wait") or "").split())[:40]
+    ask = f"просит ждать {wait} с" if wait.isdigit() else f"просит ждать до {wait}" if wait else "сколько ждать — не сказал"
+    at = time.strftime("%H:%M", time.localtime(r["t"]))
+    return f"[{at}; сайт {ask}; ответ: {'«' + text + '»' if text else 'пустой'}]"
+
+
 def get_seq(urls, stop_when_short=True, post=None, page=PAGE):
     """Запросы по одному с паузой, с учётом общего лимита. → (ответы, состояние «не дошло» или '')."""
     state = rate_load()
@@ -139,12 +152,14 @@ def get_seq(urls, stop_when_short=True, post=None, page=PAGE):
     res = browser(GET_SEQ % (json.dumps(urls[:n], ensure_ascii=False), PAUSE, opt, stop), 60 + (PAUSE + 10) * n)
     got_429 = any(r["status"] == 429 for r in res)
     rate_save(state, [r["t"] for r in res], got_429, time.time())
-    bad = [r["status"] for r in res if r["status"] != 200]
+    bad = [r for r in res if r["status"] != 200]
     if bad:
-        code = bad[0]
+        code = bad[0]["status"]
         why = {429: "429 — сайт просит паузу (стоп 15 мин для всех сессий)",
                401: "401 — нет входа (проверить: browser_cdp.mjs login-check familysearch --fresh)",
                403: "403 — закрыто для просмотра", -1: "ответ не JSON", -2: "сеть"}.get(code, f"HTTP {code}")
+        if code > 0:
+            why += " " + refusal(bad[0])
         return [r for r in res if r["status"] == 200], "не дошло: " + why
     return res, ""
 
@@ -380,7 +395,7 @@ def cmd_records(a):
 def state_word(problem, n, got=None, total=None):
     """Слово для поля «состояние» журнала (searched.STATES)."""
     if problem:
-        return "закрыто" if "403" in problem else ("частично" if n else "не дошло")
+        return "закрыто" if problem.startswith("не дошло: 403") else ("частично" if n else "не дошло")
     if total and got is not None and got < total:
         return "частично" if n else "пусто"   # забрали не всё, что у сайта
     return "нашлось" if n else "пусто"

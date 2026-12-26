@@ -231,6 +231,32 @@ class FullText(unittest.TestCase):
         self.assertEqual(len(self.asked), 1)
         self.assertEqual((self.logged[0].state, self.logged[0].result), ("частично", "нашлось 100 из 300"))
 
+    def seq(self, **answer):
+        r = {"u": "x", "t": 1798279169.9, "status": 429, "body": None, **answer}
+        with mock.patch.object(fs, "browser", lambda js, timeout: [r]), mock.patch.object(fs, "rate_save"), \
+                mock.patch.object(fs, "rate_load", lambda: {"times": [], "stop_until": 0}):
+            return fs.get_seq(["x"])[1]
+
+    def test_refusal_reason_shown(self):
+        why = self.seq(wait="30", why="<html><style>a{}</style><b>Too many\n requests</b> from 203.0.113.7</html>")
+        self.assertTrue(why.startswith("не дошло: 429"))
+        self.assertIn("просит ждать 30 с", why)
+        self.assertIn("«Too many requests from [адрес]»", why)
+
+    def test_refusal_reason_absent(self):
+        why = self.seq(wait=None, why="")
+        self.assertIn("не сказал", why)
+        self.assertIn("ответ: пустой", why)
+
+    def test_refusal_text_does_not_change_state(self):
+        self.assertEqual(fs.state_word(self.seq(wait="403", why="error 403"), 0), "не дошло")
+        self.assertEqual(fs.state_word(self.seq(status=403, why="denied"), 0), "закрыто")
+
+    def test_refusal_fits_journal(self):
+        line = fs.state_line(self.seq(wait="30", why="x" * 2000), 0)
+        self.assertLess(len(line), 300)
+        self.assertIn("это не «нет»", line)
+
     def test_429_in_the_middle(self):
         self.run_cmd("deed", "--max", "300", total=300, status=429, fail_at=1)
         self.assertEqual(self.logged[0].state, "частично")
