@@ -4,13 +4,18 @@
 Старую карточку часто переснимают телефоном дважды: на одном снимке блик, на другом тень. Команда находит такие пары и
 собирает из них один снимок. Исходники не меняет и не удаляет — удаления здесь нет вообще.
 
-  rodo photo-same find [папка или файлы] [--new <файлы>] [--json ФАЙЛ]
-      без папки — все семейные снимки (messages и photos_family); --new — сверить только эти снимки с остальными
+  rodo photo-same find [папка или файлы] [--new <файлы>] [--json ФАЙЛ] [--all]
+      без папки — все семейные снимки (messages и photos_family); --new — сверить только эти снимки с остальными;
+      решённые пары не показывает, --all — показать и их
   rodo photo-same merge <снимок> <снимок> [ещё…] --out <файл.jpg> [--checked] [--prints] [--base <снимок>]
       рядом с итогом ложатся «…_карта.png» (что с какого снимка взято) и «…_сравнение.jpg» (исходники и итог);
       --checked — пару из группы «посмотреть глазами» человек или помощник посмотрел: это один кадр;
       --prints — на снимках два разных бумажных отпечатка: в листе сравнения так и будет написано;
       --base — основу выбрали глазами: числа не знают, что блик на пустом фоне лучше блика на лице
+  rodo photo-same pair <снимок> <снимок> --out <файл.jpg> --kind same|copy|look
+      для программы: который лучше, черновик сведения, если он есть, и лист сравнения; ответ — JSON (так зовёт photo_watch.py)
+  rodo photo-same decide <снимок> <снимок> [ещё…] --best <снимок> | --different | --merged <файл>
+      запомнить решение; хранится в дереве (3_research/tree_data/photo_same.tsv), карточек не меняет. Передумали — позвать ещё раз
 
 find делит найденное на пять групп: копия файла; один кадр (можно сводить); вырезка из большого снимка; посмотреть
 глазами; другой кадр той же сцены (не сводить). Одна это карточка или два отпечатка
@@ -50,6 +55,7 @@ except ImportError:
 import numpy as np  # noqa: E402
 
 import _photo_align as al  # noqa: E402
+import _photo_decided as decided  # noqa: E402
 
 IMG = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff"}
 CACHE = paths.CACHE / "photo_same"
@@ -332,6 +338,32 @@ def show(res: dict) -> None:
     print(f"\nВсего снимков: {res['photos']}, время: {res['seconds']} с")
 
 
+def hide_decided(res: dict) -> int:
+    """Убрать из найденного то, о чём уже решили; возвращает, сколько групп убрано."""
+    known = decided.load()
+    gone = 0
+    for what in ("copy", "same", "look", "other") if known else ():
+        rows = res["groups"][what]
+        res["groups"][what] = [r for r in rows if not decided.all_decided([decided.key(Path(f)) for f in r["files"]], known)]
+        gone += len(rows) - len(res["groups"][what])
+    return gone
+
+
+def decide(photos: list[Path], best: Path | None, different: bool, merged: Path | None) -> int:
+    photos = list(dict.fromkeys(p.resolve() for p in photos))
+    if missing := [p for p in (*photos, *filter(None, (best, merged))) if not p.is_file()]:
+        print("Нет файла: " + ", ".join(map(str, missing)))
+        return 2
+    if len(photos) < 2 or best and best.resolve() not in photos:
+        print("Нужно хотя бы два разных снимка." if len(photos) < 2 else "--best — один из этих снимков.")
+        return 2
+    answer = decided.DIFFERENT if different else decided.ONE if best else decided.MERGED
+    n = decided.decide(photos, answer, best or merged)
+    print(f"Запомнил: {answer}{' ' + (best or merged).name if best or merged else ''} (пар: {n}). Карточки не менял. "
+          f"Файл решений — {paths.rel(paths.PHOTO_DECIDED)}, в git.")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rodo photo-same", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -339,6 +371,7 @@ def main(argv=None) -> int:
     f.add_argument("where", nargs="*", type=Path)
     f.add_argument("--new", nargs="+", type=Path, default=[], help="сверить только эти снимки с остальными")
     f.add_argument("--json", type=Path, help="записать найденное ещё и сюда")
+    f.add_argument("--all", action="store_true", help="показать и решённые пары")
     f.add_argument("--jobs", type=int, default=5, help="процессов, не больше 5")
     m = sub.add_parser("merge", help="свести в один")
     m.add_argument("photos", nargs="+", type=Path)
@@ -346,15 +379,33 @@ def main(argv=None) -> int:
     m.add_argument("--checked", action="store_true", help="пару посмотрели глазами: это один кадр")
     m.add_argument("--prints", action="store_true", help="это два разных отпечатка одного негатива — так подписать лист")
     m.add_argument("--base", type=Path, help="какой снимок взять основой (иначе выберет по числам)")
+    p = sub.add_parser("pair", help="для программы: лучший снимок, черновик и лист сравнения")
+    p.add_argument("photos", nargs=2, type=Path)
+    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--kind", choices=("same", "copy", "look"), default="same", help="что ответил find; look и copy не сводим")
+    d = sub.add_parser("decide", help="запомнить решение о паре")
+    d.add_argument("photos", nargs="+", type=Path)
+    how = d.add_mutually_exclusive_group(required=True)
+    how.add_argument("--best", type=Path, help="один кадр, берём этот снимок")
+    how.add_argument("--different", action="store_true", help="это разные кадры")
+    how.add_argument("--merged", type=Path, help="один кадр, свели в этот файл")
     a = ap.parse_args(argv)
     if a.cmd == "find":
         res = find(a.where or [paths.FAMILY / "messages", paths.PHOTOS_FAMILY], a.new, max(1, min(5, a.jobs)))
+        gone = 0 if a.all else hide_decided(res)
         show(res)
+        if gone:
+            print(f"Уже решено и не показано групп: {gone} (показать — --all)")
         if a.json:
             a.json.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
         return 0
+    if a.cmd == "decide":
+        return decide(a.photos, a.best, a.different, a.merged)
     sys.modules.setdefault("photo_same", sys.modules[__name__])   # _photo_merge берёт приговор отсюда, а не из второй копии
     import _photo_merge
+    if a.cmd == "pair":
+        print(json.dumps(_photo_merge.pair(*a.photos, a.out, a.kind), ensure_ascii=False))
+        return 0
     return _photo_merge.command(a.photos, a.out, a.checked, a.prints, a.base)
 
 

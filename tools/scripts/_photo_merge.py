@@ -573,7 +573,7 @@ def command(photos: list[Path], out: Path, checked: bool, prints: bool = False, 
     if len(photos) < 2:
         print("Нужно хотя бы два разных снимка.")
         return 2
-    chart, table = out.with_name(out.stem + "_карта.png"), out.with_name(out.stem + "_сравнение.jpg")
+    chart, table = beside(out)
     if out.suffix.lower() not in (".jpg", ".jpeg", ".png"):
         print("Итог — .jpg или .png.")
         return 2
@@ -601,15 +601,47 @@ def command(photos: list[Path], out: Path, checked: bool, prints: bool = False, 
         print("Это разные бумажные отпечатки одного негатива: взятое с другого могло закрыть и грязь самой бумаги.")
     print(f"Свет выровнен на {rep['light']:.0%} площади. Лиц: {rep['faces']}. "
           f"Резкость: лучший исходник {rep['sharp_before']:.3f}, итог {rep['sharp_after']:.3f}")
+    write(out, names, result, who, main, warped, rep, prints)
+    print(f"Итог: {out}\nКарта: {chart}\nСравнение: {table}\nПосмотреть лист сравнения: лица, швы, не пропало ли что-то нужное.")
+    return 0
+
+
+def beside(out: Path) -> tuple[Path, Path]:
+    """Что ложится рядом с итогом: карта источников и лист сравнения."""
+    return out.with_name(out.stem + "_карта.png"), out.with_name(out.stem + "_сравнение.jpg")
+
+
+def write(out: Path, names: list[str], result, who, main: int, warped: dict, rep: dict, prints: bool) -> None:
+    chart, table = beside(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     back = cv2.cvtColor(lum(result), cv2.COLOR_GRAY2BGR)
-    order = [main] + [j for j in range(len(photos)) if j != main]
-    tint = np.array([COLORS[order.index(i) % len(COLORS)] for i in range(len(photos))], "f4")[who]   # серая — всегда основа
+    order = [main] + [j for j in range(len(names)) if j != main]
+    tint = np.array([COLORS[order.index(i) % len(COLORS)] for i in range(len(names))], "f4")[who]   # серая — всегда основа
     share = np.where(who == main, .15, .6)[..., None]
     tint, share = np.where(rep["dyed"][..., None] & (who == main)[..., None], np.float32(COLORS[1]), tint), np.where(rep["dyed"][..., None], .35, share)
     colored = (back * (1 - share) + tint * share).astype("u1")
     ps.save_image(out, result)
     ps.save_image(chart, colored)
     sheet([(("основа: " if j == main else "") + names[j], warped[j]) for j in order] + [("итог" + (" — из двух разных отпечатков" if prints else ""), result), ("цветное — с другого снимка", colored)], table)
-    print(f"Итог: {out}\nКарта: {chart}\nСравнение: {table}\nПосмотреть лист сравнения: лица, швы, не пропало ли что-то нужное.")
-    return 0
+
+
+def pair(a: Path, b: Path, out: Path, kind: str) -> dict:
+    """Для photo_watch.py: {"best": номер лучшего или None, "draft": черновик или None, "sheet": лист, "why": почему}.
+    kind — ответ find: сводим только «один кадр»; у копии лучше та, где больше точек; сомнительную пару только показываем.
+    Черновик прошлого раза перезаписывается."""
+    names, table = [a.name, b.name], beside(out)[1]
+    best, why = None, "решать глазами"
+    pics = [read(a), read(b)]
+    if kind == "copy":
+        size = [(p.shape[0] * p.shape[1], f.stat().st_size) for p, f in zip(pics, (a, b))]
+        best, why = int(size[1] > size[0]), "у лучшего больше точек или меньше сжатие"
+    elif kind == "same":
+        try:
+            result, who, best, warped, rep = merge([a, b])
+            write(out, names, result, who, best, warped, rep, False)
+            return {"best": best, "draft": str(out), "sheet": str(table), "why": "с другого снимка закрыты дефекты лучшего"}
+        except Refuse as e:
+            why, best = str(e), e.report["base"] if e.report else None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet([(("лучше: " if best == i else "") + names[i], p) for i, p in enumerate(pics)], table)
+    return {"best": best, "draft": None, "sheet": str(table), "why": why}
