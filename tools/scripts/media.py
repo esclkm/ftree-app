@@ -23,18 +23,23 @@
   media.py verify [--deep]        — облако против описи: каждый файл на месте, размер совпадает; --deep — ещё сверка
                                     содержимого (rclone check / cryptcheck) для того, что есть на диске
   media.py mv <старый> <новый>    — переименовать файл на диске, в описи и в открытом облаке, поправить ссылки в .md
-  media.py prune [-n]             — стереть из облака лишнее: найденное в сети, на которое ничто не ссылается, и старые
-                                    копии, которых нет в описи (на диске ничего не трогает); -n — только показать
+  media.py prune [-n] [--yes]     — показать лишнее в облаке: скачанное, которое дереву не нужно, и старые копии, которых
+                                    нет в описи (семейные — отдельной строкой). Стирает только с --yes и насовсем, мимо
+                                    корзины облака; на диске ничего не трогает. -n — только показать, даже с --yes
   media.py rm <путь> [--force]    — убрать файл с диска (в Корзину), из описи и из открытого облака (в его корзину);
                                     семейный оригинал — только с --force
   media.py check-staged           — для pre-commit: медиа в индексе git — стоп (новое на диске pre-commit вносит сам: add)
   media.py stub                   — только на GitHub (CI): пустые файлы по описи, чтобы проверки видели «файл есть»
 
-Что идёт в облако (решение владельца дерева, 23.11.2026): облако — копия того, что нужно, а не склад сырья.
-  • всё семейное (1_sources/family) и обработанное (2_transcripts) — всегда, даже если на сайте его нет;
-  • найденное в сети (вид found: сканы архивов, книги из Телеграма, фото мест, чужие деревья) — только если на файл
-    ссылается хоть что-то: карточка, опись, отчёт, сайт (имя файла встречается в .md/.json/.tsv… дерева или в сборке
-    сайта). Остальное — только на Mac: его всегда можно скачать заново. Привязал позже — уйдёт со следующим push.
+Что идёт в облако (решение владельца дерева, 26.12.2026): только то, что связано с деревом, — не склад скачанного.
+  • всё семейное (1_sources/family, вместе со звуком) и обработанное (2_transcripts) — всегда, даже если на сайте его нет;
+  • скачанное из сети (1_sources/found, 1_sources/others_trees) и черновики (1_sources/inbox) — только если на файл
+    ссылается карточка дерева (люди, места, события, источники, биографии в 3_research/tree) или его показывает сайт
+    как снимок (выгрузка 4_outputs/site_export/media). Ссылка из отчёта, журнала, сверки или навыка — не считается;
+  • файл из списка 1_sources/found/_ОТКУДА_СКАЧАТЬ.tsv (файл, МБ, откуда, ссылка, sha256) — никогда: вместо копии
+    хранится запись, где взять его снова. prune, прежде чем стереть скачанное, дописывает туда строку сам, если знает
+    источник (Телеграм: telegram/<группа>/files/<номер>_…). Источника не знает — не стирает, а показывает.
+Остальное — только на Mac. Привязал к карточке позже — уйдёт со следующим push.
 
 Вид хранилища: `rclone` — любой remote rclone (Jottacloud, S3/R2, Google Drive…), `local` — папка, `none` — никуда.
 Переменные (обычно не нужны; или ~/.config/ftree/env — paths.setting): MEDIA_ROOT — корень проекта; MEDIA_REMOTE,
@@ -216,45 +221,103 @@ def kind_of(rel: str) -> str:
     return "found"
 
 
-REF_EXT = (".md", ".json", ".jsonl", ".tsv", ".toml", ".yaml", ".yml", ".csv", ".txt")
 _REF_EXT = re.compile(r"\.(?:" + "|".join(e[1:] for e in sorted(MEDIA_EXT)) + r")\b", re.I)
 _REF_STOP = re.compile(r"[\[\]()|/\\\"'`\n\t<>]")
-_RAW = tuple(_R(p) + "/" for p in (paths.FOUND, paths.OTHERS_TREES))  # найденное в сети и чужие деревья
+# Скачанное: найденное в сети, чужие деревья и черновики, которые ещё не разобраны
+_RAW = tuple(_R(p) + "/" for p in (paths.FOUND, paths.OTHERS_TREES, paths.INBOX))
+# Карточки дерева. Служебные списки в корне 3_research/tree (_СВЕРКА.md…) и переводы — не карточки
+_CARDS = tuple(map(_R, (paths.PEOPLE, paths.PLACES, paths.EVENTS, paths.TREE_SOURCES, paths.BIOS)))
+SOURCES_LIST = Path(_R(paths.FOUND)) / "_ОТКУДА_СКАЧАТЬ.tsv"
+SOURCES_HEAD = ("файл", "МБ", "откуда", "ссылка", "sha256")
+_TELEGRAM = re.compile(re.escape(_R(paths.FOUND)) + r"/telegram/([^/]+)/files/(\d+)_")
+
+
+@dataclass
+class Rule:
+    """По чему решаем, нужен ли скачанный файл в облаке."""
+    cards: set[str]                 # имена файлов, на которые ссылаются карточки
+    site: set[tuple[str, str]] | None  # снимки на сайте: (сумма пути или "", имя); None — выгрузки сайта нет
+    listed: set[str]                # _ОТКУДА_СКАЧАТЬ.tsv: пути
+    listed_sha: set[str]            # …и суммы: переименованный файл остаётся в списке
+
+
+def cloud_rule(ctx: Ctx) -> Rule:
+    listed, listed_sha = source_list(ctx)
+    return Rule(referenced_names(ctx), site_photos(ctx), listed, listed_sha)
+
+
+def source_list(ctx: Ctx) -> tuple[set[str], set[str]]:
+    """Список «откуда скачать снова»: пути и суммы файлов."""
+    f = ctx.root / SOURCES_LIST
+    rows = [ln.split("\t") for ln in f.read_text(encoding="utf-8").splitlines()[1:] if ln.strip()] if f.exists() else []
+    return {nfc(r[0]) for r in rows}, {r[4].strip() for r in rows if len(r) > 4 and r[4].strip()}
+
+
+def telegram_source(rel: str) -> tuple[str, str] | None:
+    """Файл из группы Телеграма → (откуда, ссылка); номер сообщения — в имени файла или папки распакованного архива."""
+    m = _TELEGRAM.match(rel)
+    if not m:
+        return None
+    group, number = m.groups()
+    if re.fullmatch(r"(-100)?\d+", group):
+        group = group.removeprefix("-100")
+        return f"Телеграм, группа (закрытая) {group}, сообщение {number}", f"https://t.me/c/{group}/{number}"
+    return f"Телеграм, группа @{group}, сообщение {number}", f"https://t.me/{group}/{number}"
+
+
+def site_name(stem: str) -> str:
+    """Имя снимка, как его пишет site_export.py: всё, кроме букв, цифр, точки и дефиса, — подчёркивание."""
+    return re.sub(r"[^\w.-]", "_", nfc(stem))
+
+
+def site_photos(ctx: Ctx) -> set[tuple[str, str]] | None:
+    """Снимки в выгрузке сайта. Там два вида имён (site_export.py): photo() — «<имя>.jpg» прямо в media/, thumb() —
+    «<6 знаков суммы пути>_<имя до 80 знаков>.jpg» в media/l и media/s."""
+    top = ctx.root / _R(paths.SITE_EXPORT) / "media"
+    if not top.is_dir():
+        return None
+    out = {("", nfc(f.stem)) for f in top.glob("*.jpg")}
+    for f in (*top.glob("l/*.jpg"), *top.glob("s/*.jpg")):
+        digest, _, name = nfc(f.stem).partition("_")
+        out |= {("", name), (digest, name[:3])}
+    return out
+
+
+def on_site(ctx: Ctx, rel: str, site: set[tuple[str, str]] | None) -> bool:
+    """Сайт показывает этот файл как снимок? По имени, а если сайт вырезал из имени номер дома — по сумме пути."""
+    if not site or Path(rel).suffix.lower() not in PHOTO_EXT:
+        return False
+    name = site_name(Path(rel).stem)
+    digest = hashlib.md5(str(ctx.root / rel).encode()).hexdigest()[:6]
+    return ("", name) in site or ("", name[:80]) in site or (digest, name[:3]) in site
 
 
 def referenced_names(ctx: Ctx) -> set[str]:
-    """Имена медиа-файлов (без папки, в NFC), на которые что-то ссылается: текст дерева (карточки, описи, отчёты,
-    данные сайта) и файлы, которые сборка сайта положила в 4_outputs. Опись медиа — не ссылка (там все)."""
+    """Имена медиа-файлов (без папки, в NFC), на которые ссылаются карточки дерева: люди, места, события, источники,
+    биографии. Отчёты, журнал, сверки и навыки — не ссылка: там перечислено всё, что скачивали и смотрели."""
     names: set[str] = set()
-    # ссылка — то, что пишет человек или сайт: карточки, биографии, отчёты, расшифровки (3_research, 2_transcripts) и
-    # сборка сайта. Служебные списки рядом со сканами (vision.jsonl, описи внутри 1_sources) — не ссылка: там все листы.
-    for top in (_R(paths.RESEARCH), _R(paths.TRANSCRIPTS), _R(paths.OUTPUTS)):
-        for dirpath, dirs, files in os.walk(ctx.root / top):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
-            for name in files:
-                if is_media(name):
-                    if top == _R(paths.OUTPUTS):  # сборка сайта: «ba84b8_<имя>.jpg» — приставка-сумма + имя
-                        names.update((nfc(name), nfc(re.sub(r"^[0-9a-f]{6,8}_", "", name))))
-                elif name.endswith(REF_EXT) and not name.endswith(".jsonl"):
-                    try:
-                        text = (Path(dirpath) / name).read_text(encoding="utf-8", errors="ignore")
-                    except OSError:
-                        continue
-                    for m in _REF_EXT.finditer(text):  # от расширения назад до разделителя (быстрее regex с +?)
-                        head = text[max(0, m.start() - 300):m.start()]
-                        stops = list(_REF_STOP.finditer(head))
-                        cand = (head[stops[-1].end():] if stops else head) + m.group(0)
-                        words = cand.strip().split(" ")  # «см. Сергей 1950.jpg» — имя с пробелами: все хвосты
-                        names.update(nfc(" ".join(words[i:])) for i in range(len(words)))
+    for top in _CARDS:
+        for p in (ctx.root / top).rglob("*.md"):
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            for m in _REF_EXT.finditer(text):  # от расширения назад до разделителя (быстрее regex с +?)
+                head = text[max(0, m.start() - 300):m.start()]
+                stops = list(_REF_STOP.finditer(head))
+                cand = (head[stops[-1].end():] if stops else head) + m.group(0)
+                words = cand.strip().split(" ")  # «см. Сергей 1950.jpg» — имя с пробелами: все хвосты
+                names.update(nfc(" ".join(words[i:])) for i in range(len(words)))
     return names
 
 
-def wanted_in_cloud(row: dict, refs: set[str]) -> bool:
-    """Семейное, обработанное (вырезки, документы людей), звук и старое из истории — всегда; найденное в сети
-    (1_sources/found) и снимки чужих деревьев (1_sources/others_trees) — только привязанное."""
-    if excluded(row["path"]):  # сырьё, которому место в archives/raw (EXCLUDE), — никогда, даже из истории git
+def wanted_in_cloud(ctx: Ctx, row: dict, rule: Rule) -> bool:
+    """Семейное, обработанное и звук разговоров — всегда. Скачанное (_RAW), в том числе старое из истории git, — только
+    если на него ссылается карточка или его показывает сайт. Из списка «откуда скачать» — никогда."""
+    rel = row["path"]
+    if excluded(rel) or nfc(rel) in rule.listed:  # EXCLUDE — сырьё, которому место в archives/raw
         return False
-    return not row["path"].startswith(_RAW) or row["kind"] == "history" or nfc(Path(row["path"]).name) in refs
+    if not rel.startswith(_RAW):
+        return True
+    return row["sha256"] not in rule.listed_sha and (
+        nfc(Path(rel).name) in rule.cards or on_site(ctx, rel, rule.site))
 
 
 def store_of(rel: str, kind: str) -> str:
@@ -334,6 +397,32 @@ def rclone(*args, check=True, capture=True) -> subprocess.CompletedProcess:
     if check and r.returncode != 0:
         raise SystemExit(f"rclone {args[0]}: ошибка {r.returncode}\n{r.stderr[-2000:]}")
     return r
+
+
+NO_SPACE = re.compile(r"NO_AVAILABLE_SPACE|HTTP error 460")  # так Jottacloud отвечает, когда место кончилось
+
+
+def rclone_copy(*args) -> bool:
+    """rclone copy с выводом на ходу. Отказы «нет места» (по нескольку строк на файл) не печатает, а возвращает True."""
+    full = False
+    with subprocess.Popen(["rclone", "copy", *args], stderr=subprocess.PIPE, text=True, env=_env()) as proc:
+        for line in proc.stderr:
+            if NO_SPACE.search(line):
+                full = True
+            else:
+                print(redact(line), end="", file=sys.stderr, flush=True)
+    return full
+
+
+def space_used(address: str) -> str:
+    """«занято 5.0 ГБ из 5.0 ГБ»; облако не говорит — «сколько занято, облако не сообщает»."""
+    try:
+        about = json.loads(rclone("about", address, "--json", check=False).stdout or "{}")
+    except json.JSONDecodeError:
+        about = {}
+    if "used" not in about:
+        return "сколько занято, облако не сообщает"
+    return f"занято {about['used'] / 1e9:.1f} ГБ" + (f" из {about['total'] / 1e9:.1f} ГБ" if about.get("total") else "")
 
 
 def remote_type(address: str) -> str:
@@ -461,6 +550,31 @@ def stage_dir(items: list[tuple[str, Path]]) -> Path:
     return tmp
 
 
+def mb(rows_or_sizes) -> str:
+    return f"{sum(r['size'] if isinstance(r, dict) else r for r in rows_or_sizes) / 1e6:.1f} МБ"
+
+
+def only_on_mac(local: list[dict]) -> None:
+    if local:
+        print(f"только на Mac (скачано из сети, дерево на это не ссылается): {len(local)} файлов, {mb(local)}")
+
+
+def no_site(rule: Rule) -> None:
+    if rule.site is None:
+        print("⚠ выгрузки сайта нет (rodo site export): какие скачанные снимки он показывает, неизвестно — считаются "
+              "только ссылки из карточек")
+
+
+def drop_marks(ctx: Ctx, rows: dict[str, dict], rule: Rule, listing: dict) -> int:
+    """Снять пометку «в облаке» со скачанного, которого там уже нет и быть не должно. Нужное, но пропавшее, не трогаем:
+    о нём должен сказать verify."""
+    gone = [r for r in rows.values() if r.get("pushed") and r.get("remote") and ctx.base(r.get("store", CRYPT))
+            and key(r) not in listing and not wanted_in_cloud(ctx, r, rule)]
+    for r in gone:
+        del r["pushed"]
+    return len(gone)
+
+
 def cmd_status(ctx: Ctx, args) -> int:
     rows = load(ctx)
     rep = refresh(ctx, dict(rows))
@@ -470,12 +584,12 @@ def cmd_status(ctx: Ctx, args) -> int:
     print(f"Опись: {len(rows)} файлов, {sum(r['size'] for r in rows.values()) / 1e6:.0f} МБ на диске")
     for k, rs in sorted(kinds.items()):
         print(f"  {k:20} {len(rs):5}  в облаке {sum(1 for r in rs if r.get('pushed')):5}")
-    refs = referenced_names(ctx)
-    unsent = [p for p, r in rows.items() if not r.get("pushed") and wanted_in_cloud(r, refs)]
-    local = [r for r in rows.values() if not wanted_in_cloud(r, refs)]
-    if local:
-        print(f"только на Mac (найдено в сети, ни к чему не привязано): {len(local)} файлов, "
-              f"{sum(r['size'] for r in local) / 1e6:.0f} МБ")
+    rule = cloud_rule(ctx)
+    local = [r for r in rows.values() if not wanted_in_cloud(ctx, r, rule)]
+    skip = {r["path"] for r in local}
+    unsent = [p for p, r in rows.items() if not r.get("pushed") and p not in skip]
+    no_site(rule)
+    only_on_mac(local)
     for label, items in (("не в описи (новые)", rep["new"]), ("изменились на диске", rep["changed"]),
                          ("не отправлены в облако", unsent), ("нет локально (media.py pull)", rep["missing"])):
         if items:
@@ -524,14 +638,14 @@ def cmd_push(ctx: Ctx, args) -> int:
                 rows[r["path"]] = r
         print(f"новых {len(rep['new'])}, изменилось {len(rep['changed'])}, нет локально {len(rep['missing'])}")
         usable = {s for s in ctx.configured() if not (s == CRYPT and blocked)}
-        refs = referenced_names(ctx)
+        rule = cloud_rule(ctx)
+        no_site(rule)
         todo = [r for r in rows.values() if not r.get("pushed") and r.get("store", CRYPT) in usable
                 and (r["kind"] == "history" or (ctx.root / r["path"]).exists())]
-        local = [r for r in todo if not wanted_in_cloud(r, refs)]
-        todo = [r for r in todo if wanted_in_cloud(r, refs)]
-        if local:
-            print(f"только на Mac (найдено в сети, ни к чему не привязано): {len(local)} файлов, "
-                  f"{sum(r['size'] for r in local) / 1e6:.0f} МБ")
+        local = [r for r in todo if not wanted_in_cloud(ctx, r, rule)]
+        skip = {r["path"] for r in local}
+        todo = [r for r in todo if r["path"] not in skip]
+        only_on_mac(local)
         if args.dry_run:
             for store in sorted(usable):
                 part = [r for r in todo if r.get("store", CRYPT) == store]
@@ -552,6 +666,7 @@ def cmd_push(ctx: Ctx, args) -> int:
     if not items:
         print("отправлять нечего")
         return 0
+    full = set()  # хранилища, где кончилось место
     for store in (OPEN, CRYPT):
         part = [(r["remote"], src) for src, r in items if r.get("store", CRYPT) == store]
         if not part:
@@ -560,8 +675,8 @@ def cmd_push(ctx: Ctx, args) -> int:
         print(f"отправляю {len(part)} файлов в {redact(ctx.base(store))} …", flush=True)
         # шифрованное: имя = сумма, значит есть — то же самое; открытое: имя = путь, сверяем по содержимому
         how = ["--ignore-existing"] if store == CRYPT else ["--checksum"]
-        rclone("copy", "-L", *how, "--transfers", "4", "--stats-one-line", "--stats", "60s",
-               str(tmp), ctx.base(store), check=False, capture=False)
+        if rclone_copy("-L", *how, "--transfers", "4", "--stats-one-line", "--stats", "60s", str(tmp), ctx.base(store)):
+            full.add(store)
         shutil.rmtree(tmp, ignore_errors=True)
     shutil.rmtree(blobs_dir, ignore_errors=True)
     listing = remote_listing(ctx)
@@ -571,17 +686,25 @@ def cmd_push(ctx: Ctx, args) -> int:
         for path, r in sent.items():
             if path in rows and rows[path]["sha256"] == r["sha256"]:
                 rows[path]["pushed"] = date.today().isoformat()
+        if listing is not None:
+            drop_marks(ctx, rows, rule, listing)
         save(ctx, rows)
-    print(f"в облаке: {len(sent)} из {len(items)}" + ("" if len(sent) == len(items) else " — остальное: media.py push ещё раз"))
+    left = [remote_size(r) for _, r in items if r["path"] not in sent and r.get("store", CRYPT) in full]
+    if full and listing is not None and left:
+        print(f"✋ В облаке кончилось место: {space_used(ctx.base(min(full)))}; не поместилось {len(left)} файлов, {mb(left)}. "
+              "Что там лишнее — media.py prune -n")
+    print(f"в облаке: {len(sent)} из {len(items)}"
+          + ("" if len(sent) == len(items) or full else " — остальное: media.py push ещё раз"))
     return 0 if len(sent) == len(items) and not blocked else 1
 
 
 def cmd_verify(ctx: Ctx, args) -> int:
     if not ctx.configured():
         return not_configured(ctx)
-    refs = referenced_names(ctx)
+    rule = cloud_rule(ctx)
+    no_site(rule)
     rows = {p: r for p, r in load(ctx).items()  # сверяем только заданное и то, что должно быть в облаке
-            if ctx.base(r.get("store", CRYPT)) and wanted_in_cloud(r, refs)}
+            if ctx.base(r.get("store", CRYPT)) and wanted_in_cloud(ctx, r, rule)}
     listing = remote_listing(ctx)
     if listing is None:
         return 2
@@ -626,65 +749,150 @@ def cmd_verify(ctx: Ctx, args) -> int:
     extra = ""
     if orphans:
         by = {s: sum(1 for k in orphans if k[0] == s) for s in (OPEN, CRYPT)}
-        extra = f"; в облаке лишних: открытом {by[OPEN]}, шифрованном {by[CRYPT]} (старые версии или переименованное)"
+        extra = f"; в облаке лишних: открытом {by[OPEN]}, шифрованном {by[CRYPT]} (старые версии, переименованное или скачанное; показать — media.py prune -n)"
     print(f"Проверка: в описи {len(rows)}, в облаке {len(listing)}, расхождений {len(bad)}"
           + (f"; {', '.join(notes)}" if notes else "") + extra)
     return 1 if bad else 0
 
 
+def old_paths(ctx: Ctx, names: set[str]) -> dict[str, dict]:
+    """Чем были старые копии в шифрованном хранилище (там имя — сумма): их строки из прошлых версий описи в git."""
+    if not names:
+        return {}
+    log = subprocess.run(["git", "-C", str(ctx.root), "log", "--format=", "-p", "-U0", "--", MANIFEST.as_posix()],
+                         capture_output=True, text=True).stdout
+    out: dict[str, dict] = {}
+    for line in log.splitlines():
+        m = re.search(r'"remote": "([^"]+)"', line) if line.startswith("-{") else None
+        if m and m[1] in names:
+            with contextlib.suppress(json.JSONDecodeError):
+                out.setdefault(m[1], json.loads(line[1:]))
+    return out
+
+
+PRUNE_GROUPS = (  # что показывает prune: ключ, подпись, стирать ли
+    ("downloaded", "скачанное, дереву не нужно, источник записан", True),
+    ("old_family", "СТАРЫЕ ВЕРСИИ СЕМЕЙНЫХ ФАЙЛОВ (на Mac есть файл с тем же именем)", True),
+    ("old_processed", "СТАРЫЕ ВЕРСИИ СЕМЕЙНЫХ ДОКУМЕНТОВ И ОБРАБОТАННЫХ СНИМКОВ (2_transcripts)", True),
+    ("old", "старые копии остального: в описи их уже нет", True),
+    ("no_source", "скачанное, дереву не нужно, но источник неизвестен — впишите строку в " + SOURCES_LIST.name, False),
+    ("only_copy", "на Mac такого файла нет, в облаке может быть единственная копия", False),
+    ("unknown", "непонятно, что это: ни в описи, ни в её истории нет", False),
+)
+
+
+def prune_plan(ctx: Ctx, rows: dict[str, dict], rule: Rule, listing: dict) -> tuple[dict[str, list], list[tuple]]:
+    """Разложить лишнее в облаке по PRUNE_GROUPS: группа → [(ключ, размер, подпись)]; и строки, которых не хватает в
+    списке «откуда скачать»."""
+    by_key: dict[tuple, list[dict]] = {}   # шифрованное: одно имя на одинаковое содержимое — строк может быть несколько
+    for r in rows.values():
+        if r.get("remote"):
+            by_key.setdefault(key(r), []).append(r)
+    on_mac = {nfc(Path(p).name) for p in rows if (ctx.root / p).exists()}
+    before = old_paths(ctx, {name for store, name in listing if store == CRYPT and (store, name) not in by_key})
+    plan: dict[str, list] = {g: [] for g, *_ in PRUNE_GROUPS}
+    new_sources = []
+
+    def listed(r: dict) -> bool:
+        return nfc(r["path"]) in rule.listed or r["sha256"] in rule.listed_sha
+
+    for k, size in sorted(listing.items()):
+        store, name = k
+        if k in by_key:
+            same = by_key[k]
+            if any(wanted_in_cloud(ctx, r, rule) for r in same):
+                continue
+            here = [r for r in same if r["kind"] != "history" and (ctx.root / r["path"]).exists()
+                    and sha256(ctx, r["path"])[0] == r["sha256"]]
+            known = next((r for r in here if listed(r) or telegram_source(r["path"])), None)
+            if known and not listed(known):
+                new_sources.append((known["path"], f"{known['size'] / 1e6:.1f}", *telegram_source(known["path"]), known["sha256"]))
+            plan["downloaded" if known else "no_source" if here else "only_copy"].append((k, size, (known or same[0])["path"]))
+            continue
+        was = before.get(name) if store == CRYPT else {"path": name, "kind": kind_of(name)}
+        if not was or (store == OPEN and not name.startswith(tuple(d + "/" for d in SCAN_DIRS))):
+            plan["unknown"].append((k, size, name))
+            continue
+        rel = was["path"]
+        if rel.startswith(_R(paths.FAMILY) + "/") or was["kind"] == "audio":
+            group = "old_family" if nfc(Path(rel).name) in on_mac else "only_copy"
+        elif rel.startswith(_R(paths.TRANSCRIPTS) + "/"):
+            group = "old_processed"
+            rel += "" if nfc(Path(rel).name) in on_mac else " · на Mac файла с таким именем нет"
+        elif rel.startswith(_RAW) and nfc(rel) not in rule.listed and nfc(Path(rel).name) not in on_mac:
+            group = "no_source"
+        else:
+            group = "old"
+        plan[group].append((k, size, rel))
+    return plan, new_sources
+
+
+def add_sources(ctx: Ctx, new: list[tuple]) -> None:
+    """Дописать строки в список «откуда скачать снова»."""
+    if not new:
+        return
+    f = ctx.root / SOURCES_LIST
+    text = f.read_text(encoding="utf-8") if f.exists() else "\t".join(SOURCES_HEAD) + "\n"
+    if not text.endswith("\n"):
+        text += "\n"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text + "".join("\t".join(row) + "\n" for row in new), encoding="utf-8")
+
+
 def cmd_prune(ctx: Ctx, args) -> int:
-    """Стереть из облака то, чему там не место: найденное в сети без ссылок и старые копии, которых нет в описи.
-    Диск не трогаем. Стираем только то, что есть на диске или чего нет в описи (старые версии того же файла):
-    файл описи, которого нет на Mac, — единственная копия, его не трогаем."""
+    """Показать, а с --yes — стереть из облака то, чему там не место. Диск не трогаем. Стираем насовсем, поэтому только
+    то, что есть на Mac (у скачанного ещё и записано, откуда его взять), и старые версии обработанного. Остальное — показать."""
     if not ctx.configured():
         return not_configured(ctx)
     listing = remote_listing(ctx)
     if listing is None:
         return 2
-    refs = referenced_names(ctx)
+    rule = cloud_rule(ctx)
+    no_site(rule)
     with locked(ctx):
         rows = load(ctx)
-    expected = {key(r): r for r in rows.values() if r.get("remote")}
-    shared = {}  # шифрованное: одно имя на одинаковое содержимое — нужен ли файл хоть одной строке
-    for r in rows.values():
-        if r.get("remote"):
-            shared[key(r)] = shared.get(key(r), False) or wanted_in_cloud(r, refs)
-    drop, kept_only_copy = [], []
-    for k, size in listing.items():
-        r = expected.get(k)
-        if r is None:
-            drop.append((k, size, None))                         # старая копия: в описи такого нет
-        elif not shared[k]:
-            # есть на диске — или это сырьё из EXCLUDE: его копия в archives/raw, и его можно скачать заново
-            if excluded(r["path"]) or (r["kind"] != "history" and (ctx.root / r["path"]).exists()):
-                drop.append((k, size, r))
-            else:
-                kept_only_copy.append(r["path"])
-    for store in (OPEN, CRYPT):
-        part = [(k, sz, r) for k, sz, r in drop if k[0] == store]
-        print(f"{STORE_NAME[store]}: стереть {len(part)} файлов, {sum(sz for _, sz, _ in part) / 1e6:.0f} МБ "
-              f"(без ссылок {sum(1 for *_, r in part if r)}, старых копий {sum(1 for *_, r in part if not r)})")
-    for p in kept_only_copy[:10]:
-        print(f"  оставлено — на Mac нет, в облаке единственная копия: {p}")
-    if args.dry_run or not drop:
+    plan, new_sources = prune_plan(ctx, rows, rule, listing)
+    for group, title, erase in PRUNE_GROUPS:
+        if plan[group]:
+            print(f"{'стереть' if erase else 'оставить'} — {title}: {len(plan[group])} файлов, "
+                  f"{mb(size for _, size, _ in plan[group])}")
+            for (store, _), size, label in plan[group]:
+                print(f"  {label} · {mb([size])}" + (" · закрытое" if store == CRYPT else ""))
+    drop = [k for group, _, erase in PRUNE_GROUPS if erase for k, *_ in plan[group]]
+    total = mb(size for group, _, erase in PRUNE_GROUPS if erase for _, size, _ in plan[group])
+    if new_sources:
+        print(f"в {SOURCES_LIST.name} допишется строк: {len(new_sources)}")
+    if args.dry_run or not args.yes:
+        stale = drop_marks(ctx, rows, rule, listing)  # rows здесь не сохраняем — только посчитать
+        print(f"снять пометку «в облаке» (там этих файлов уже нет): {stale}")
+        print(f"показано, ничего не стёрто; стереть {len(drop)} файлов, {total}, насовсем — media.py prune --yes")
         return 0
-    for store, base in ((OPEN, ctx.open_remote), (CRYPT, ctx.remote)):
-        names = [ctx._names[k] for k, _, _ in drop if k[0] == store]
+    if drop and rule.site is None:
+        print("✋ не стираю: без выгрузки сайта не понять, какие снимки он показывает")
+        return 2
+    add_sources(ctx, new_sources)  # сначала запись, откуда скачать, потом удаление
+    for store in (OPEN, CRYPT):
+        names = [ctx._names[k] for k in drop if k[0] == store]
         if not names:
             continue
         lst = Path(tempfile.mkdtemp(prefix="media_prune_")) / "files.txt"
         lst.write_text("\n".join(names) + "\n", encoding="utf-8")
-        rclone("delete", "--files-from-raw", str(lst), base, check=False, capture=False)
+        # корзина Jottacloud занимает место, а чистить её всю нельзя — там бывают и личные файлы: эти стираем мимо неё
+        # (под шифрованным хранилищем лежит тот же Jottacloud; другим видам облака настройка безразлична)
+        rclone("delete", "--jottacloud-hard-delete", "--files-from-raw", str(lst), ctx.base(store), check=False, capture=False)
         shutil.rmtree(lst.parent, ignore_errors=True)
-    gone = {r["path"] for _, _, r in drop if r}
-    with locked(ctx):  # пометку «в облаке» снять: привяжут позже — push отправит снова
+    after = remote_listing(ctx) if drop else listing
+    if after is None:
+        print("✋ облако не ответило после удаления: что стёрто, неизвестно — повторите media.py prune -n")
+        return 2
+    with locked(ctx):  # опись перечитать: пока шло удаление, её мог дописать коммит соседней сессии
         rows = load(ctx)
-        for p in gone:
-            if p in rows:
-                rows[p].pop("pushed", None)
+        stale = drop_marks(ctx, rows, rule, after)
         save(ctx, rows)
-    print(f"стёрто из облака: {len(drop)}; на диске ничего не тронуто")
-    return 0
+    left = [k for k in drop if k in after]
+    print(f"стёрто из облака насовсем: {len(drop) - len(left)} из {len(drop)}; снято пометок «в облаке»: {stale}; "
+          "на диске ничего не тронуто")
+    return 1 if left else 0
 
 
 def cmd_pull(ctx: Ctx, args) -> int:
@@ -890,6 +1098,7 @@ def main(argv=None) -> int:
     p.add_argument("new")
     p = sub.add_parser("prune")
     p.add_argument("-n", "--dry-run", action="store_true")
+    p.add_argument("--yes", action="store_true")
     p = sub.add_parser("rm")
     p.add_argument("path")
     p.add_argument("--force", action="store_true")
