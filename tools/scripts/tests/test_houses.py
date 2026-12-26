@@ -62,6 +62,19 @@ def with_event(events, title, persons, date):
                                         f'persons:{ps}\nplace: "[[Вербичи — хата Прокопа]]"\n---\n', encoding="utf-8")
 
 
+def house_tree(extra="", lived=()):
+    """Дом в Вербичах: extra — его годы («built: 1925; gone: 1935»), lived — даты, когда в нём жили."""
+    fm = HOUSE[0].replace("    gone: BET 1941 AND 1943\n", "".join(f"    {x}\n" for x in extra.split("; ") if x))
+    t = fact_tree(places_extra={"Вербичи — хата Прокопа": (fm, "")})
+    root = Path(t.places["hse-001-aaa-001"].card).parents[1]
+    for i, date in enumerate(lived):
+        with_event(root / "events", f"Жил {i}", ["Прокоп"], date)
+    t = cards.load(root)
+    if t.errors:
+        raise AssertionError(t.errors)
+    return t
+
+
 class Houses(unittest.TestCase):
     def test_house_without_residents_warns(self):
         t = fact_tree(places_extra={"Вербичи — хата Прокопа": HOUSE})
@@ -88,18 +101,47 @@ class Houses(unittest.TestCase):
         self.assertIn("parent_place", msgs)
 
 
+class HouseLived(unittest.TestCase):
+    """Когда в доме жили наши — одинаково на странице дома и в списке домов на карте."""
+
+    def lived(self, *dates, extra=""):
+        t = house_tree(extra, dates)
+        e, pl = Export(t), t.places["hse-001-aaa-001"]
+        keys = ("from", "to", "from_after")
+        page, entry = ({k: h[k] for k in keys if k in h} for h in (e.house(pl), e.house_entry(pl)))
+        self.assertEqual(page, entry)
+        return page
+
+    def test_open_and_closed(self):
+        self.assertEqual(self.lived("FROM 1958", "BET 1957 AND 1965"), {"from": 1957})
+        self.assertEqual(self.lived("AFT 1960", "BET 1957 AND 1965"), {"from": 1957})
+
+    def test_only_closed(self):
+        self.assertEqual(self.lived("FROM 1958 TO 1960", "BET 1957 AND 1965"), {"from": 1957, "to": 1965})
+        self.assertEqual(self.lived("BEF 1943"), {"to": 1943})
+        self.assertEqual(self.lived("TO 1950"), {"to": 1950})
+
+    def test_open_ends_when_house_is_gone(self):
+        self.assertEqual(self.lived("FROM 1920", extra="gone: 1943"), {"from": 1920, "to": 1943})
+        self.assertEqual(self.lived("FROM 1920", extra="gone: BET 1941 AND 1943"), {"from": 1920, "to": 1943})
+        self.assertEqual(self.lived("FROM 1920", extra="gone: AFT 1943"), {"from": 1920})
+
+    def test_one_year(self):
+        self.assertEqual(self.lived("1985"), {"from": 1985, "to": 1985})
+        self.assertEqual(self.lived("FROM 1985"), {"from": 1985})
+
+    def test_after_is_not_exact_start(self):
+        self.assertEqual(self.lived("AFT 1944"), {"from": 1944, "from_after": True})
+        self.assertEqual(self.lived("AFT 1944", "FROM 1950 TO 1960"), {"from": 1944, "from_after": True})
+        self.assertEqual(self.lived("AFT 1944", "FROM 1945 TO 1960"), {"from": 1945}, "точный год — сразу после")
+
+
 class HouseStates(unittest.TestCase):
     """У дома — государства города только за годы, когда дом стоял."""
     ALL = ["до 1915", "1921–1939", "1939–1991", "1941–1944", "с 1991"]
 
     def shown(self, extra="", lived=(), place="hse-001-aaa-001"):
-        fm = HOUSE[0].replace("    gone: BET 1941 AND 1943\n", "".join(f"    {x}\n" for x in extra.split("; ") if x))
-        t = fact_tree(places_extra={"Вербичи — хата Прокопа": (fm, "")})
-        root = Path(t.places["hse-001-aaa-001"].card).parents[1]
-        for i, date in enumerate(lived):
-            with_event(root / "events", f"Жил {i}", ["Прокоп"], date)
-        t = cards.load(root)
-        self.assertEqual(t.errors, [])
+        t = house_tree(extra, lived)
         self.rows = Export(t).place(t.places[place]).get("states", [])
         return [s["date"]["ru"] for s in self.rows]
 

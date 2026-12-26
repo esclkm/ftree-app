@@ -635,12 +635,14 @@ map_tab_houses|Дома|Domy|Casas|Homes
 houses_intro|Дома, где жила семья: кто в них жил и когда, как был устроен дом и что с ним стало.|Domy, w których mieszkała rodzina: kto i kiedy w nich mieszkał, jak były zbudowane i co się z nimi stało.|Las casas donde vivió la familia: quién vivió en ellas y cuándo, cómo eran y qué fue de ellas.|The homes where the family lived: who lived there and when, what the house was like and what became of it.
 houses_none|Пока ни одного дома.|Na razie żadnego domu.|Todavía no hay casas.|No homes yet.
 house_people|Кто жил в доме|Kto mieszkał w domu|Quién vivió en la casa|Who lived here
+house_lived|наши жили|rodzina mieszkała|la familia vivió|the family lived here
 house_residents|жили|mieszkało|vivieron|lived here
 house_built|построен|zbudowany|construida|built
 house_gone|дома не стало|domu już nie ma|la casa ya no existe|gone
 house_no_date|годы неизвестны|lata nieznane|años desconocidos|years unknown
 yr_until|до|do|hasta|until
 yr_since|с|od|desde|since
+yr_after|после|po|después de|after
 house_kind_private|свой дом|dom własny|casa propia|private house
 house_kind_apartment|квартира|mieszkanie|piso|flat
 house_kind_barrack|барак|barak|barracón|barrack

@@ -82,7 +82,7 @@ def residents(places, people, events, problems):
 ABOUT = 2   # «ок. 1940» — это 1938–1942 (как в check_bio.py)
 
 
-def _years(g, give=0):
+def years_of(g, give=0):
     """Дата → (первый год, последний год); None — с этой стороны не ограничено. «До 1915» кончается 1914-м (как
     era_periods в site_export.py). give — запас в годах для «ок.», «расч.», «оцен.»."""
     if not g or not g.first:
@@ -97,10 +97,10 @@ def _years(g, give=0):
 
 def _first_lived(rows):
     """Самая ранняя дата жизни в доме. Её нет или кто-то жил ещё раньше неизвестно с какого года («до 1930») — None."""
-    known = [r.date for r in rows if _years(r.date)[0]]
-    first = min(known, key=lambda d: _years(d, ABOUT)[0], default=None)
-    open_ends = [y1 for y0, y1 in (_years(r.date) for r in rows) if y1 and not y0]
-    return None if first and any(y < _years(first)[0] for y in open_ends) else first
+    known = [r.date for r in rows if years_of(r.date)[0]]
+    first = min(known, key=lambda d: years_of(d, ABOUT)[0], default=None)
+    open_ends = [y1 for y0, y1 in (years_of(r.date) for r in rows) if y1 and not y0]
+    return None if first and any(y < years_of(first)[0] for y in open_ends) else first
 
 
 def states_in(states, house, rows):
@@ -108,11 +108,11 @@ def states_in(states, house, rows):
     Начало — built, а его нет — первый известный год жизни в доме (rows — residents); конец — gone. Чего не знаем,
     с той стороны не режем. Период отбрасываем, только если он точно мимо: «ок.» — с запасом ABOUT лет."""
     start, gone = house["built"] or _first_lived(rows), house["gone"]
-    lo, hi = _years(start, ABOUT)[0], _years(gone, ABOUT)[1]
-    from_year, to_year = _years(start)[0], _years(gone)[1]
+    lo, hi = years_of(start, ABOUT)[0], years_of(gone, ABOUT)[1]
+    from_year, to_year = years_of(start)[0], years_of(gone)[1]
     out = []
     for s in states:
-        a, b = _years(s.date)
+        a, b = years_of(s.date)
         if (lo and b and b < lo) or (hi and a and a > hi):
             continue
         y0 = min(from_year, b or from_year) if from_year and (a is None or a < from_year) else a
@@ -121,4 +121,4 @@ def states_in(states, house, rows):
             day0, day1 = y0 and dates.Day(y0), y1 and dates.Day(y1)
             s = replace(s, date=dates.GDate("", day0) if y0 == y1 else dates.GDate("FROM" if y0 else "TO", day0, day1))
         out.append(s)
-    return sorted(out, key=lambda s: _years(s.date)[0] or 0)  # обрезка могла поменять, кто начался раньше
+    return sorted(out, key=lambda s: years_of(s.date)[0] or 0)  # обрезка могла поменять, кто начался раньше

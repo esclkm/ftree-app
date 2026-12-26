@@ -19,7 +19,7 @@ import re
 
 import dates
 from cards.notes import as_list, link_target
-from cards.houses import states_in
+from cards.houses import states_in, years_of
 from cards.kinship import ROOT as HOME_GEDCOM, levels as kinship_levels
 from cards.places import about_of, states_of, text_of as place_text_md
 from . import eras
@@ -448,29 +448,33 @@ class Export:
     # ---------- дом ----------
 
     def house_entry(self, pl):
-        """Дом в общем списке — для раздела «Дома» на карте: {kind, from, to, residents} или None."""
+        """Дом в общем списке — для раздела «Дома» на карте: {kind, from, to, from_after, residents} или None."""
         if pl.house is None:
             return None
-        y0, y1 = self.house_years(pl.id)
-        return _drop_empty({"kind": pl.house["kind"], "from": y0, "to": y1,
+        return _drop_empty({"kind": pl.house["kind"], **self.house_years(pl),
                             "residents": len(dict.fromkeys(r.person for r in self.tree.residents.get(pl.id, [])))},
                            keep=("residents",))
 
     def house(self, pl):
-        """Свойства дома (cards/houses.py) и годы, когда в нём жили наши: {kind, built, gone, from, to} или None."""
+        """Свойства дома (cards/houses.py) и годы, когда в нём жили наши: {kind, built, gone, from, to, from_after} или None."""
         if pl.house is None:
             return None
-        years = self.house_years(pl.id)
         return _drop_empty({"kind": pl.house["kind"], "built": date_json(pl.house["built"]),
-                            "gone": date_json(pl.house["gone"]), "from": years[0], "to": years[1]})
+                            "gone": date_json(pl.house["gone"]), **self.house_years(pl)})
 
-    def house_years(self, place_id):
-        """Первый и последний год, про который известно, что в доме жили наши (по датам жильцов); чего нет — None."""
-        # «до 1943» (BEF) — только конец, «после 1956» (AFT) — только начало: иначе вышло бы, что жили один год
-        rows = [r.date for r in self.tree.residents.get(place_id, []) if r.date and r.date.first]
-        y0 = [d.first_year for d in rows if d.kind != "BEF"]
-        y1 = [d.last_year for d in rows if d.kind != "AFT"]
-        return (min(y0) if y0 else None, max(y1) if y1 else None)
+    def house_years(self, pl):
+        """Когда в доме жили наши (по датам жильцов): {from, to, from_after}. Чего не знаем, того поля нет: нет to — живут
+        или неизвестно, до какого года; from_after — жили после этого года («после 1944»), точное начало неизвестно."""
+        rows = [r.date for r in self.tree.residents.get(pl.id, []) if r.date and r.date.first]
+        # «до 1943» — только конец; «после 1956» и «с 1958» — конец открыт, если дом не снесён
+        known = min((d.first_year for d in rows if d.kind not in ("BEF", "TO", "AFT")), default=None)
+        after = min((d.first_year for d in rows if d.kind == "AFT"), default=None)
+        from_after = after is not None and (known is None or after + 1 < known)
+        if any(d.kind == "AFT" or (d.kind == "FROM" and not d.b) for d in rows):
+            to = years_of(pl.house["gone"])[1]
+        else:
+            to = max((d.last_year for d in rows), default=None)
+        return {"from": after if from_after else known, "to": to, "from_after": from_after or None}
 
     def homes(self, pid):
         """Дома человека по году: [{place, date, what}] — из тех же жильцов, что на странице дома."""

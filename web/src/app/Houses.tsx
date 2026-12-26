@@ -28,9 +28,11 @@ function shape(d: GDate, lo: number, hi: number): {a: number; b: number; cls?: s
   return {a: ys[0], b: ys[1], cls: ys[0] === ys[1] ? 'dot' : undefined}
 }
 
-/** «1956–2010», «1985», «с 1956», «до 1943» (t — надписи: yr_since, yr_until) */
-export function span(a: number | undefined, b: number | undefined, t: (k: string) => string) {
+/** Когда в доме жили наши: «1956–2010», «1985», «с 1956», «после 1944», «до 1943» (t — надписи: yr_since, yr_after, yr_until) */
+export function span(h: {from?: number; to?: number; from_after?: true} | undefined, t: (k: string) => string) {
+  const {from: a, to: b, from_after: after} = h ?? {}
   if (a === undefined) return b === undefined ? '' : `${t('yr_until')} ${b}`
+  if (after) return `${t('yr_after')} ${a}${b === undefined ? '' : ` – ${b}`}`
   return b === undefined ? `${t('yr_since')} ${a}` : b === a ? `${a}` : `${a}–${b}`
 }
 
@@ -73,7 +75,7 @@ export function HouseChips({pl}: {pl: PlaceFile}) {
   return <div className="chips house-chips">
     <span className="chip"><Icon name="home" /><b>{t(h.kind ? `house_kind_${h.kind}` : 'map_tab_houses')}</b></span>
     {h.built && <span className="chip">{t('house_built')} <b>{dateIn(h.built, lang)}</b></span>}
-    {(h.from ?? h.to) !== undefined && <span className="chip">{t('house_residents')} <b>{span(h.from, h.to, t)}</b></span>}
+    {(h.from ?? h.to) !== undefined && <span className="chip">{t('house_lived')} <b>{span(h, t)}</b></span>}
     {h.gone && <span className="chip">{t('house_gone')} <b>{dateIn(h.gone, lang)}</b></span>}
   </div>
 }
@@ -153,7 +155,7 @@ export function HousesList({ix, words = []}: {ix: Lookup; words?: string[]}) {
             <Link className="house-row" to={href.place(h.slug)}>
               <Icon name="home" />
               <span className="house-name">{houseName(h, ix, lang)}</span>
-              <span className="life">{[h.house?.kind ? t(`house_kind_${h.house.kind}`) : '', span(h.house?.from, h.house?.to, t),
+              <span className="life">{[h.house?.kind ? t(`house_kind_${h.house.kind}`) : '', span(h.house, t),
                 h.house?.residents ? `${t('house_residents')}: ${h.house.residents}` : ''].filter(Boolean).join(' · ')}</span>
             </Link>
           </li>

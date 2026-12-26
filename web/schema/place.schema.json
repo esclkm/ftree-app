@@ -307,9 +307,15 @@
           "$ref": "common.schema.json#/$defs/Date"
         },
         "from": {
+          "description": "Первый год, когда в доме жили наши.",
           "type": "integer"
         },
+        "from_after": {
+          "description": "Точное начало неизвестно: жили после года from.",
+          "const": true
+        },
         "to": {
+          "description": "Последний год; нет — живут или неизвестно, до какого года.",
           "type": "integer"
         }
       },
