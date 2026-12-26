@@ -38,6 +38,7 @@ ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import media  # noqa: E402 — виды файлов (VIDEO_EXT) и где ffmpeg
+import photo_groups  # noqa: E402 — снимки одной съёмки и одного события — подряд
 import destinations  # noqa: E402 — куда выкладывать (ftree.toml, [[site.target]])
 import paths  # noqa: E402
 import dates  # noqa: E402
@@ -1753,7 +1754,7 @@ for root, kind in ((paths.PHOTOS_PLACES, "place"), (paths.PHOTOS_HISTORY, "theme
 if theme_unplaced:
     print(f"albums.toml: снимков событий без альбома (на сайт не идут) — {len(theme_unplaced)}: " + ", ".join(theme_unplaced[:8]))
 for a in albums.values():
-    a["photos"].sort(key=lambda r: (r["year"] or 9999, r["desc"]))
+    a["photos"] = photo_groups.arrange(sorted(a["photos"], key=lambda r: r["desc"]), name=lambda r: r["path"].name, year=lambda r: r["year"])
     a["url"] = f"gallery/{a['slug']}.html"
     a["nm"] = places[a["place"]] if a["place"] else {"ru": a["title"], "en": latin_place(a["title"], "en"), "pl": latin_place(a["title"], "pl")}
     if (ti := a.get("info")) and ti.get("ru"):
@@ -2051,21 +2052,20 @@ class SiteExtras(export.Extras):
 
     def media(self, pid, by_year=True):
         """Фото человека. by_year — по году снимка, от ранних к поздним, чтобы возраст на снимках не прыгал
-        (photo_info.year: опись «Где и когда», имя файла, «около …»); без года — в конце, в порядке карточки."""
+        (photo_info.year: опись «Где и когда», имя файла, «около …»); без года — в конце, в порядке карточки. Одна съёмка и одно событие — подряд
+        (photo_groups.toml): снимок без года тогда стоит со своими."""
         ms = as_list(by_id[pid]["f"].get("media"))
         return self._photos(ms, by_year) + self._videos(ms)
 
     def place_media(self, place_id):
-        """Семейные снимки из media карточки места (двор, дом, улица) — так же по году, от ранних к поздним."""
+        """Семейные снимки из media карточки места (двор, дом, улица) — так же по году и по группам."""
         ms = as_list(places[self.place_stem[place_id]]["f"].get("media"))
         return self._photos(ms) + self._videos(ms)
 
     def _photos(self, items, by_year=True):
         ms = [m for m in items if photo(m)]
-        if by_year:
-            import photo_info
-            ys = {m: photo_info.year(link_target(m)) for m in ms}
-            ms.sort(key=lambda m: (ys[m] is None, ys[m] or 0))
+        if by_year:   # одна съёмка и одно событие — подряд, на месте своего года (photo_groups.toml)
+            ms = photo_groups.arrange(ms, name=link_target)
         urls = [photo(m) for m in ms]
         return [("/" + u, "/" + N(u) in self.private) for u in dict.fromkeys(urls)]
 

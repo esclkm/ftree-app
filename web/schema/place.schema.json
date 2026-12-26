@@ -273,7 +273,7 @@
       "additionalProperties": false
     },
     "media": {
-      "description": "Семейные снимки из media карточки места — по году съёмки, от ранних к поздним.",
+      "description": "Семейные снимки из media карточки места — по году съёмки, от ранних к поздним; снимки одной съёмки или события — подряд.",
       "type": "array",
       "items": {
         "$ref": "common.schema.json#/$defs/Media"
