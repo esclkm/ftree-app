@@ -34,6 +34,10 @@ class SiteDocuments(unittest.TestCase):
         cls.add("Умерший Тестовый", 0, "1932", "Закрытая книга", [cls.place], "access: closed\n")
         cls.add("Умерший Тестовый", 0, "1933", "Книга без места", [])
         cls.add("Живой Тестовый", 1, "2010", "Книга живого", [cls.place])
+        cls.export()
+
+    @classmethod
+    def export(cls):
         env = {k: v for k, v in os.environ.items() if not k.startswith("FTREE_")}
         env.update(FTREE_ROOT=str(cls.root), FTREE_ENV_FILE=str(cls.root.parent / "no-env"), FTREE_SITE_EXPORT=str(cls.out))
         r = subprocess.run([str(TOOLS / "py"), str(TOOLS / "scripts" / "site_export.py")], cwd=cls.root, env=env,
@@ -88,6 +92,18 @@ class SiteDocuments(unittest.TestCase):
         private = json.loads((self.out / "site.json").read_text(encoding="utf-8"))["private_files"]
         self.assertIn(tile["cover"], private)
         self.assertIn(tile["pdf"], private)
+
+    def test_z_rebuilt_pdf_replaces_old_copy(self):
+        """Последним (имя на z): PDF пересобран под тем же именем — новый, а потом возвращён с более старым временем."""
+        pdf = next((self.root / paths.rel(paths.DOCUMENTS)).rglob("1931*.pdf"))
+        copy = self.out / self.tiles(self.place)["Открытая книга"]["pdf"][1:]
+        self.assertEqual(copy.read_bytes(), pdf.read_bytes())
+        for shift in (100, -100):
+            at = copy.stat().st_mtime + shift
+            pdf.write_bytes(pdf.read_bytes() + b"% rebuilt\n")
+            os.utime(pdf, (at, at))
+            self.export()
+            self.assertEqual(copy.read_bytes(), pdf.read_bytes(), shift)
 
 
 if __name__ == "__main__":

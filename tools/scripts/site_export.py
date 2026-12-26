@@ -228,7 +228,7 @@ def file_url(target):
         return photo(p.name)
     dst = OUT / "files" / (hashlib.md5(str(p).encode()).hexdigest()[:8] + "_"
                            + re.sub(r"[^\w.-]", "_", no_address_name(N(p.stem)) + p.suffix))
-    if not dst.exists():
+    if not dst.exists() or (dst.stat().st_size, dst.stat().st_mtime) != (p.stat().st_size, p.stat().st_mtime):  # пересобран или возвращён старый
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dst)
     copied.add(dst.name)
