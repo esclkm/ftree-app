@@ -44,12 +44,12 @@ def _cells(line: str) -> list[str]:
 
 @functools.cache
 def rows() -> list[dict]:
-    """Все строки таблиц описей: {"inv", "title", "section", "header", "cells"}."""
+    """Все строки таблиц описей: {"inv", "line" (номер строки файла, с нуля), "title", "section", "header", "cells"}."""
     out = []
     invs = [p for base in (paths.SOURCES, paths.TRANSCRIPTS) if base.exists() for p in base.rglob("00_ОПИСЬ*.md")]
     for inv in sorted(invs):
         title, section, header = inv.stem, "", None
-        for line in N(inv.read_text(encoding="utf-8")).splitlines():
+        for i, line in enumerate(N(inv.read_text(encoding="utf-8")).split("\n")):
             if line.startswith("# "):
                 title = line[2:].strip()
             if line.startswith("#"):
@@ -64,7 +64,7 @@ def rows() -> list[dict]:
             if header is None:
                 header = cells
                 continue
-            out.append({"inv": inv, "title": title, "section": section, "header": header, "cells": cells})
+            out.append({"inv": inv, "line": i, "title": title, "section": section, "header": header, "cells": cells})
     return out
 
 

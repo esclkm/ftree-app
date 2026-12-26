@@ -121,6 +121,10 @@ class Extras:
         названия на языках, "km", "ours_place": cr_id} или None}]}] — строки как в описях, их чистит выгрузка"""
         return []
 
+    def who(self):
+        """«Кто на фото?» (photo_who.collect): снимки, где не все узнаны, — без закрытых паролем; у каждого ещё url, thumb, w, h"""
+        return []
+
     def place_people(self, place_id):
         """Кто связан с местом и чем: [(cr_id человека, [ev_birth, pp_born, ev_residence …])] — как на странице места"""
         return []
@@ -606,6 +610,16 @@ class Export:
                   for a in self.extras.gallery()]
         return {"schema": "gallery/1", "albums": albums}
 
+    def who(self):
+        """«Кто на фото?» — тексты описи через ту же очистку; имя файла — только в адресе картинки, как у галереи (без номера дома)."""
+        def face(p):
+            return _drop_empty({**p, "person": p["person"] if p["person"] in self.tree.people else None,
+                                "name": self.text.clean(p["name"]), "basis": self.text(p["basis"])})
+        texts = ("title", "who", "when", "where", "question")
+        return {"schema": "who/1", "photos": [
+            _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state")}, **{k: self.text(x[k]) for k in texts},
+                         "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",)) for x in self.extras.who()]}
+
     def research(self):
         """«Что ещё искать» — та же очистка и те же ссылки по номеру, что у текстов источников; нет файла — None."""
         r = self.extras.research()
@@ -681,6 +695,7 @@ class Export:
             out["ui.json"] = {"schema": "ui/1", **ui}
         out["dates.json"] = family_dates.collect(self.tree, self.life)
         out["gallery.json"] = self.gallery()
+        out["who.json"] = self.who()
         if research := self.research():
             out["research.json"] = research
         out["review.json"] = self.review()

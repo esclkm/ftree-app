@@ -3,6 +3,7 @@
 // Настоящее модальное окно браузера (<dialog>): клавиатура и чтение с экрана из него не выходят, Escape — «Назад».
 import {type ChangeEvent, type ReactNode, type SyntheticEvent, useCallback, useId, useLayoutEffect, useRef} from 'react'
 import {useT} from '../i18n'
+import type {WhoOut} from './model'
 import type {OutRow, Picks} from './outbox'
 
 export interface PreviewProps {
@@ -72,10 +73,21 @@ function Row({r: {key, on, out}, single, dropped, onTick, onBare, onComment}: Ro
       : <label className="preview-tick"><input type="checkbox" checked={on} onChange={tick} /><b>{out.what}</b></label>}
     <p className="send-hint">{out.page}</p>
     {out.photo && <p className="preview-text">{t('nk_photo')}: {out.photo}</p>}
+    {out.who && <WhoLines w={out.who} />}
     {out.quote && <blockquote>{out.quote}</blockquote>}
     {dropped && <p className="send-hint">{t('s_frag_gone')}</p>}
     {(out.quote || dropped) && <button type="button" className="linkbtn" onClick={bare}>{t(dropped ? 's_frag_back' : 's_frag_drop')}</button>}
-    <label className="preview-comment"><span>{t('s_comment')} {!out.comment.trim() && <em className="chip none">{t('s_bare')}</em>}</span>
+    <label className="preview-comment"><span>{t('s_comment')} {!out.comment.trim() && !out.who && <em className="chip none">{t('s_bare')}</em>}</span>
       <textarea rows={2} value={out.comment} onChange={comment} maxLength={4000} placeholder={t('n_comment_ph')} /></label>
   </article>
+}
+
+/** Ответы о снимке: «5 — да, это …» — по строке на человека */
+function WhoLines({w}: {w: WhoOut}) {
+  const t = useT()
+  return <ul className="preview-who">
+    {w.people.map((p, i) => <li key={p.n ?? `+${i}`}><b>{p.n ?? t('w_new')}</b> — {t(`w_out_${p.answer}`, p.label ?? '')}</li>)}
+    {w.when.trim() && <li><b>{t('w_when')}</b> — {w.when}</li>}
+    {w.where.trim() && <li><b>{t('w_where')}</b> — {w.where}</li>}
+  </ul>
 }

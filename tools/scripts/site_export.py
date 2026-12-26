@@ -56,6 +56,7 @@ from site_data.life import WHERE_COL, life_year  # noqa: E402,F401
 from site_data.privacy import EMAIL, PHONE, Privacy, audio_source, closed_document, is_audio, no_contacts, unpublished  # noqa: E402,F401
 
 OUT = paths.SITE_EXPORT
+DATA_ONLY = __name__ == "__main__" and "--data" in sys.argv[1:]
 if __name__ == "__main__" and "--out" in sys.argv:  # до чтения дерева: фото пишутся в OUT по ходу
     OUT = Path(sys.argv[sys.argv.index("--out") + 1]).resolve()
 
@@ -874,10 +875,12 @@ nk_state|Государства по годам|Państwa według lat|Estados por
 nk_para|Абзац|Akapit|Párrafo|Paragraph
 nk_quote|Цитата|Cytat|Cita|Quote
 nk_photo|Фото|Zdjęcie|Foto|Photo
+nk_who|Кто на фото|Kto jest na zdjęciu|Quién está en la foto|Who is in the photo
 nt_person|человек|osoba|persona|person
 nt_place|место|miejsce|lugar|place
 nt_source|источник|źródło|fuente|source
 nt_album|альбом фото|album zdjęć|álbum de fotos|photo album
+nt_photo|снимок|zdjęcie|foto|photo
 n_md_title|Заметки к родословной — {0}|Notatki do drzewa genealogicznego — {0}|Notas para el árbol genealógico — {0}|Family tree notes — {0}
 n_md_intro|Правки, собранные на сайте. Поправь исходники по правилам CLAUDE.md проекта (источник → карточка → биография), потом проверки. Человек, место, источник — по номеру (`cr_id` в свойствах карточки в `3_research/tree/`); биография — по пути; фото — по имени файла (на сайте пробелы и знаки стали `_`, длинное имя обрезано до 80 знаков) — в `media` карточек и в `1_sources/`. Цитата — текст, как он был на сайте в момент заметки.|Poprawki zebrane na stronie. Popraw źródła według zasad CLAUDE.md projektu (źródło → karta → biografia), potem kontrole. Osoba, miejsce, źródło — po numerze (`cr_id` we właściwościach karty w `3_research/tree/`); biografia — po ścieżce; zdjęcie — po nazwie pliku (na stronie spacje i znaki zamieniono na `_`, długą nazwę skrócono do 80 znaków) — w `media` kart i w `1_sources/`. Cytat — tekst taki, jaki był na stronie w chwili notatki.|Correcciones reunidas en el sitio. Corrige las fuentes según las reglas de CLAUDE.md del proyecto (fuente → ficha → biografía) y luego las comprobaciones. Persona, lugar, fuente: por número (`cr_id` en las propiedades de la ficha en `3_research/tree/`); biografía: por la ruta; foto: por el nombre del archivo (en el sitio los espacios y signos pasaron a `_`, un nombre largo se corta a 80 caracteres), en `media` de las fichas y en `1_sources/`. La cita es el texto tal como estaba en el sitio al tomar la nota.|Corrections collected on the site. Fix the sources following the project's CLAUDE.md rules (source → card → biography), then run the checks. Person, place, source — by number (`cr_id` in the card properties in `3_research/tree/`); biography — by path; photo — by file name (on the site spaces and signs became `_`, a long name is cut to 80 characters) — in the cards' `media` and in `1_sources/`. A quote is the text as it was on the site when the note was made.
 n_md_page|Страница|Strona|Página|Page
@@ -1036,6 +1039,57 @@ tm_unknown|Неизвестно|Nie wiadomo|No se sabe|Not known
 tm_more|Показать ещё {0}|Pokaż jeszcze {0}|Mostrar {0} más|Show {0} more
 tm_find|Имя человека|Imię i nazwisko|Nombre de la persona|Person's name
 tm_low|источник ненадёжный|źródło niepewne|fuente poco fiable|unreliable source
+w_title|Кто на фото?|Kto jest na zdjęciu?|¿Quién está en la foto?|Who is in the photo?
+w_card|Снимки, где узнаны не все. Помогите назвать людей.|Zdjęcia, na których nie wszyscy są rozpoznani. Pomóż nazwać osoby.|Fotos donde falta reconocer a alguien. Ayude a poner nombres.|Photos where not everyone is recognised. Help us name the people.
+w_intro|У людей на снимках стоят номера. Откройте снимок и скажите, кто под каким номером. Знаете не всех — ответьте про тех, кого знаете.|Osoby na zdjęciach mają numery. Otwórz zdjęcie i powiedz, kto jest pod którym numerem. Nie znasz wszystkich — odpowiedz o tych, których znasz.|Las personas de las fotos llevan números. Abra una foto y diga quién es cada número. Si no conoce a todos, responda por los que conozca.|People in the photos have numbers. Open a photo and tell us who is who. If you do not know everyone, answer for those you do.
+w_all|Все|Wszystkie|Todas|All
+w_todo|Ещё не узнаны|Jeszcze nierozpoznane|Sin reconocer|Not recognised yet
+w_guess|Есть догадка|Jest przypuszczenie|Hay una suposición|There is a guess
+w_place|Когда и где?|Kiedy i gdzie?|¿Cuándo y dónde?|When and where?
+w_search|Найти: имя, место, год…|Szukaj: imię, miejsce, rok…|Buscar: nombre, lugar, año…|Search: name, place, year…
+w_none|Сейчас все снимки разобраны.|Wszystkie zdjęcia są już opisane.|Ahora mismo no queda ninguna foto por reconocer.|All the photos are sorted for now.
+w_untitled|Снимок без подписи|Zdjęcie bez podpisu|Foto sin título|Untitled photo
+w_answered|Ваших ответов: {0}|Twoich odpowiedzi: {0}|Sus respuestas: {0}|Your answers: {0}
+w_people_n|Людей: {0}|Osób: {0}|Personas: {0}|People: {0}
+w_back|Все снимки|Wszystkie zdjęcia|Todas las fotos|All photos
+w_prev|Предыдущий|Poprzednie|Anterior|Previous
+w_next|Следующий снимок|Następne zdjęcie|Foto siguiente|Next photo
+w_bigger|Крупнее|Powiększ|Ampliar|Larger
+w_smaller|Мельче|Pomniejsz|Reducir|Smaller
+w_mark|Отметить ещё одного человека|Zaznacz jeszcze jedną osobę|Marcar a otra persona|Mark one more person
+w_mark_on|Нажмите на лицо на снимке|Dotknij twarzy na zdjęciu|Toque la cara en la foto|Tap the face in the photo
+w_cancel|Отмена|Anuluj|Cancelar|Cancel
+w_known_text|По описанию снимка|Według opisu zdjęcia|Según la descripción de la foto|From the photo description
+w_question|Вопрос|Pytanie|Pregunta|Question
+w_who|Кто это?|Kto to?|¿Quién es?|Who is this?
+w_is_it|Это {0}?|Czy to {0}?|¿Es {0}?|Is this {0}?
+w_basis|Почему так думаем|Dlaczego tak sądzimy|Por qué lo creemos|Why we think so
+w_yes|Да|Tak|Sí|Yes
+w_no|Нет|Nie|No|No
+w_other|Это…|To…|Es…|It is…
+w_dunno|Не знаю|Nie wiem|No lo sé|I do not know
+w_maybe|Может быть, это|Może to|Tal vez sea|Maybe it is
+w_wrong|Это не он(а)|To ktoś inny|No es esta persona|This is someone else
+w_find|Найти в дереве: имя или фамилия|Znajdź w drzewie: imię lub nazwisko|Buscar en el árbol: nombre o apellido|Find in the tree: first or last name
+w_words|Нет в дереве? Напишите, кто это|Nie ma w drzewie? Napisz, kto to|¿No está en el árbol? Escriba quién es|Not in the tree? Write who it is
+w_words_ph|Например: Анна, соседка|Na przykład: Anna, sąsiadka|Por ejemplo: Ana, una vecina|For example: Anna, a neighbour
+w_ok|Готово|Gotowe|Listo|Done
+w_change|Изменить|Zmień|Cambiar|Change
+w_remove|Убрать отметку|Usuń znacznik|Quitar la marca|Remove the mark
+w_new|новый|nowy|nuevo|new
+w_out_yes|да, это {0}|tak, to {0}|sí, es {0}|yes, this is {0}
+w_out_no|нет, это не {0}|nie, to nie {0}|no, no es {0}|no, this is not {0}
+w_out_is|это {0}|to {0}|es {0}|this is {0}
+w_out_unknown|не знаю|nie wiem|no lo sé|I do not know
+w_when|Когда|Kiedy|Cuándo|When
+w_where|Где|Gdzie|Dónde|Where
+w_note|Что ещё помните|Co jeszcze pamiętasz|Qué más recuerda|What else do you remember
+w_now|Сейчас записано: {0}|Teraz zapisane: {0}|Ahora consta: {0}|Recorded now: {0}
+w_when_ph|Например: летом 1965 года|Na przykład: latem 1965 roku|Por ejemplo: verano de 1965|For example: summer 1965
+w_where_ph|Например: у бабушки во дворе|Na przykład: na podwórku u babci|Por ejemplo: en el patio de la abuela|For example: in grandma's yard
+w_saved|Ответы сохраняются на этом устройстве. Ответьте на несколько снимков и отправьте всё сразу: отправлять можно раз в 15 минут.|Odpowiedzi zapisują się na tym urządzeniu. Odpowiedz przy kilku zdjęciach i wyślij wszystko naraz: wysyłać można raz na 15 minut.|Las respuestas se guardan en este dispositivo. Responda sobre varias fotos y envíe todo junto: se puede enviar una vez cada 15 minutos.|Your answers are saved on this device. Answer for several photos and send them together: you can send once every 15 minutes.
+w_off|Отправка сейчас не работает. Ответы сохранены на этом устройстве.|Wysyłanie teraz nie działa. Odpowiedzi są zapisane na tym urządzeniu.|Ahora no se puede enviar. Las respuestas están guardadas en este dispositivo.|Sending does not work right now. Your answers are saved on this device.
+w_ready|Готово к отправке. Снимков: {0}|Gotowe do wysłania. Zdjęć: {0}|Listo para enviar. Fotos: {0}|Ready to send. Photos: {0}
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward
@@ -1835,6 +1889,22 @@ class SiteExtras(export.Extras):
                         "photos": [self.photo(r) for r in a["photos"]]})
         return out
 
+    def who(self):
+        import photo_who
+        owners = {}
+        for stem, d in people.items():
+            for m in as_list(d["f"].get("media")):
+                owners.setdefault(N(link_target(m)), set()).add(stem)
+        out, closed = [], closed_scans()
+        for x in photo_who.collect(media_index, owners, {stem: d["id"] for stem, d in people.items()}, detect=not DATA_ONLY):
+            if x["file"] in closed:  # скан документа живого — только по паролю: ни снимка, ни подписи
+                continue
+            url = thumb(x["path"])
+            with Image.open(OUT / url) as im:
+                w, h = im.size
+            out.append({**x, "url": "/" + url, "thumb": "/" + thumb(x["path"], small=True), "w": w, "h": h})
+        return out
+
     def life_photos(self, pid):
         d = by_id[pid]
         groups, other, mine = life_photos(d, person_stays(d))
@@ -2146,15 +2216,13 @@ def old_doc_pages():
     return out
 
 
+def closed_scans():
+    """Имена снимков, закрытых паролем: сканы документов живых."""
+    return {N(link_target(m)) for d in people.values() if living(d) for m in as_list(d["f"].get("media")) if DOC_SCAN.search(link_target(m))}
+
+
 def doc_scans_of_living():
-    out = set()
-    for d in people.values():
-        if not living(d):
-            continue
-        for m in as_list(d["f"].get("media")):
-            if DOC_SCAN.search(link_target(m)) and (p := photo(m)):
-                out.add("/" + N(p))
-    return sorted(out)
+    return sorted({"/" + N(p) for m in closed_scans() if (p := photo(m))})
 
 
 @functools.cache
@@ -2313,4 +2381,4 @@ def run(data_only=False):
 
 
 if __name__ == "__main__":
-    run(data_only="--data" in sys.argv[1:])
+    run(data_only=DATA_ONLY)

@@ -777,6 +777,19 @@ def fix_links(ctx: Ctx, rows: dict, old: str, new: str | None) -> list[str]:
     return touched
 
 
+def renumber(ctx: Ctx, old: str, new: str) -> list[str]:
+    """Номера людей на снимке (photo_who.py) остаются за ним и под новым именем: прежнее имя запоминаем."""
+    f = ctx.root / "3_research" / "tree_data" / "photo_people.json"
+    a, b = nfc(Path(old).name), nfc(Path(new).name)
+    reg = json.loads(f.read_text(encoding="utf-8")) if f.exists() and a != b else {}
+    for e in reg.values():
+        if e["file"] == a:
+            e.update(file=b, was=[*e.get("was", []), a])
+            f.write_text(json.dumps(reg, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            return [str(f.relative_to(ctx.root))]
+    return []
+
+
 def cmd_mv(ctx: Ctx, args) -> int:
     rows = load(ctx)
     old, new = args.old, args.new
@@ -800,6 +813,7 @@ def cmd_mv(ctx: Ctx, args) -> int:
     rows[new] = row
     ctx._hashes.pop(old, None)
     touched = fix_links(ctx, rows, old, new)
+    touched += renumber(ctx, old, new)
     save(ctx, rows)
     print(f"переименовано; ссылки поправлены в {len(touched)} файлах" + "".join(f"\n  {t}" for t in touched))
     return 0

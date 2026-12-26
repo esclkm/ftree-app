@@ -9,13 +9,13 @@ import {translate} from '../i18n'
 
 /** К кому заметка: заметки группируются по нему. path — адрес страницы без языка (/people/<slug>) */
 export interface Subject {
-  type: 'person' | 'place' | 'source' | 'album'
+  type: 'person' | 'place' | 'source' | 'album' | 'photo'
   id: string
   name: string
   path: string
   file?: string  // биография (у человека) — путь в проекте
 }
-export type Kind = 'whole' | 'about' | 'lifeline' | 'fact' | 'stay' | 'state' | 'para' | 'quote' | 'photo'
+export type Kind = 'whole' | 'about' | 'lifeline' | 'fact' | 'stay' | 'state' | 'para' | 'quote' | 'photo' | 'who'
 /** Приговор фото (меню у «＋» на снимке и клавиши 1–6 в разборе) */
 export type PhotoVerdict = 'remove' | 'better' | 'wrong_place' | 'wrong_person' | 'caption' | 'ok'
 export const VERDICTS: PhotoVerdict[] = ['ok', 'remove', 'better', 'wrong_place', 'wrong_person', 'caption']
@@ -39,6 +39,10 @@ export interface NotePhoto {
   family?: boolean  // из media карточки (снимок семьи), а не найденный в сети
 }
 
+/** Ответ «Кто на фото?» о снимке (who/answers.ts): n — номер на снимке, null — человека отметил сам посетитель; box — лицо в долях */
+export type WhoSaid = 'yes' | 'no' | 'is' | 'unknown'
+export interface WhoOut { people: {n: number | null; box: number[]; answer: WhoSaid; person?: string; label?: string}[]; when: string; where: string }
+
 export interface Note {
   key: string
   subject: Subject
@@ -48,6 +52,7 @@ export interface Note {
   lang?: Lang     // на каком языке была страница — у переводов свой текст
   photo?: NotePhoto
   verdict?: Verdict
+  who?: WhoOut  // только у снимка из «Кто на фото?»
   comment: string
   at: number
 }

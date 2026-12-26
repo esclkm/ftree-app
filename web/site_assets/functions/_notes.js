@@ -6,10 +6,12 @@
 // выполняет запросы по одному, и «проверить и занять место» здесь — одна команда. В базе — отпечаток аккаунта с ключом
 // SESSION_SECRET и время; почт, текстов и адресов нет, строки старше суток стираются.
 export const WAIT = 15 * 60_000, DAY = 86400_000
-const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300 }
+const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300, label: 120, when: 200, where: 200 }
 const MAX_NOTES = 50, MAX_BYTES = 200_000, MAX_BODY = 60_000  // GitHub берёт до 65 536 знаков
 const GITHUB_TIMEOUT = 12_000
-const TYPES = { person: 'Человек', place: 'Место', source: 'Источник', album: 'Альбом' }
+const TYPES = { person: 'Человек', place: 'Место', source: 'Источник', album: 'Альбом', photo: 'Снимок' }
+const MAX_FACES = 150, CR_ID = /^[a-z]{3}-\d{3}-[a-z]{3}-\d{3}$/, PHOTO = /^[0-9a-f]{8}$/
+const SAID = { yes: 'да, это', no: 'нет, это не', is: 'это', unknown: 'не знаю' }
 const ID = /^[\w:-]{1,80}$/, PAGE = /^\/(ru|pl|es|en)(\/[\w-][\w.-]{0,150}){1,3}$/
 
 export class Refusal extends Error { constructor(status, code) { super(code); this.status = status; this.code = code } }
@@ -27,6 +29,28 @@ function text(x, field) {
   return s
 }
 
+/** Ответ «Кто на фото?» о снимке: люди по номерам (n — номер на снимке, null — отметил сам посетитель), рамка лица в долях снимка,
+ *  кто это — номер человека дерева (person) или имя словами (label). → проверенная копия: лишних полей в ней нет. */
+function readWho(x) {
+  const bad = () => new Refusal(400, 'bad')
+  if (!x || typeof x !== 'object' || !Array.isArray(x.people)) throw bad()
+  if (x.people.length > MAX_FACES) throw new Refusal(413, 'long')
+  const seen = new Set()
+  const people = x.people.map(p => {
+    if (!p || typeof p !== 'object' || !Object.hasOwn(SAID, p.answer)) throw bad()
+    if (p.n !== null && (!Number.isInteger(p.n) || p.n < 1 || p.n > 999 || seen.has(p.n))) throw bad()
+    if (p.n !== null) seen.add(p.n)
+    const b = p.box
+    if (!Array.isArray(b) || b.length !== 4 || !b.every(v => typeof v === 'number' && v >= 0 && v <= 1) || b[0] >= b[2] || b[1] >= b[3]) throw bad()
+    if (p.person !== undefined && p.person !== null && (typeof p.person !== 'string' || !CR_ID.test(p.person))) throw bad()
+    const person = p.person ?? null, label = text(p.label, 'label').replace(/\s+/g, ' ')
+    if ((p.answer === 'yes' || p.answer === 'is') && !person && !label) throw bad()
+    return { n: p.n, box: b.map(v => Math.round(v * 1e4) / 1e4), answer: p.answer, person, label }
+  })
+  const out = { people, when: text(x.when, 'when'), where: text(x.where, 'where') }
+  return people.length || out.when || out.where ? out : null
+}
+
 /** Тело запроса → проверенные заметки. Лишнего не обрезаем молча: длинно — отказ, человек сократит сам. */
 export function readNotes(raw) {
   let x
@@ -38,6 +62,12 @@ export function readNotes(raw) {
     if (!n || typeof n.id !== 'string' || typeof n.page !== 'string' || !Object.hasOwn(TYPES, n.type) || !ID.test(n.id) || !PAGE.test(n.page)) throw new Refusal(400, 'bad')
     const out = { type: n.type, id: n.id, page: n.page, title: text(n.title, 'title'), what: text(n.what, 'what'), quote: text(n.quote, 'quote'),
       photo: text(n.photo, 'photo'), comment: text(n.comment, 'comment') }
+    if ((n.type === 'photo') !== (n.who !== undefined) || (n.type === 'photo' && !PHOTO.test(n.id))) throw new Refusal(400, 'bad')
+    if (n.type === 'photo') {
+      out.who = readWho(n.who)
+      if (!out.who && !out.comment) throw new Refusal(400, 'bad')
+      return out
+    }
     if (!out.comment && !out.quote && !out.what && !out.photo) throw new Refusal(400, 'bad')
     return out
   })
@@ -55,6 +85,13 @@ export function frame(s) {
 }
 export const inTitle = s => s.replace(/\s+/g, ' ').replace(/@/g, '＠').replace(/#/g, '＃').replace(/</g, '‹').replace(/>/g, '›').replace(/`/g, 'ʼ')
 
+// Ответ о снимке — дважды: словами для человека и блоком данных для `rodo photo-answers`. Оба — из одних и тех же проверенных полей,
+// поэтому разойтись не могут. Метку «json ftree-photo» у рамки ставит только сервер: рамки посетителя — «text», и закрыть их
+// текстом нельзя (frame). Обратных кавычек в данных нет (\u0060): блок не закрыть и ими.
+const whoText = w => [...w.people.map(p => `${p.n === null ? 'новый' : p.n} — ${SAID[p.answer]}${p.answer === 'unknown' ? '' : ` ${p.label || p.person || 'он(а)'}`}`),
+  w.when && `Когда: ${w.when}`, w.where && `Где: ${w.where}`].filter(Boolean).join('\n')
+const whoData = n => '```json ftree-photo\n' + JSON.stringify({ v: 1, photo: n.id, ...(n.who ?? { people: [], when: '', where: '' }), comment: n.comment }).replace(/`/g, '\\u0060') + '\n```'
+
 /** Issue: сверху — что знает сервер (почта, привязка), ниже — слова посетителя, каждое в своей рамке. */
 export function issue({ name, general, notes }, { mail, person, site }) {
   const about = [...new Map(notes.map(n => [`${n.type}:${n.id}`, inTitle(n.title) || n.id])).values()]
@@ -66,8 +103,9 @@ export function issue({ name, general, notes }, { mail, person, site }) {
   if (general) out.push('## Общее', frame(general))
   notes.forEach((n, i) => {
     out.push(`## ${i + 1}. ${TYPES[n.type]} \`${n.id}\``, `**Страница:** [${n.page.replace(/_/g, '\\_')}](${site}${n.page})`)
-    for (const [label, s] of [['О ком или о чём', n.title], ['Что отмечено', n.what], ['Фото', n.photo], ['Текст на странице', n.quote], ['Комментарий', n.comment]])
+    for (const [label, s] of [['О ком или о чём', n.title], ['Что отмечено', n.what], ['Фото', n.photo], ['Текст на странице', n.quote], ['Кто на фото', n.who && whoText(n.who)], ['Комментарий', n.comment]])
       if (s) out.push(`**${label}:**`, frame(s))
+    if (n.type === 'photo') out.push('**Для программы:**', whoData(n))
   })
   const body = out.join('\n\n')
   if (body.length > MAX_BODY) throw new Refusal(413, 'long')

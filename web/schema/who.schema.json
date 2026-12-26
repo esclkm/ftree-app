@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ftree-app.invalid/schema/who.schema.json",
+  "title": "«Кто на фото?» — data/who.json",
+  "description": "Снимки, где не все люди узнаны, и номера людей на них. Собирает tools/scripts/photo_who.py; ответы приходят заметкой (functions/_notes.js), их читает tools/scripts/photo_answers.py. Закрытых паролем снимков и имён файлов здесь нет.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "who/1"
+    },
+    "photos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Photo"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "photos"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Photo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Постоянный номер снимка: он в адресе /<язык>/who/<id> и в ответе посетителя.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/media/"
+        },
+        "thumb": {
+          "type": "string",
+          "pattern": "^/media/"
+        },
+        "w": {
+          "description": "Размер картинки url в точках — чтобы вырезать лицо.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "description": "Что на снимке — из описи.",
+          "type": "string"
+        },
+        "who": {
+          "description": "Столбец описи «Кто» — как записан.",
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "where": {
+          "type": "string"
+        },
+        "question": {
+          "description": "Что хотят спросить у родни.",
+          "type": "string"
+        },
+        "state": {
+          "description": "todo — кто-то не узнан и догадки нет, guess — есть догадка, place — люди известны, неясно когда и где.",
+          "enum": [
+            "todo",
+            "guess",
+            "place"
+          ]
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Face"
+          }
+        },
+        "others": {
+          "description": "Кто ещё на снимке по описи или карточкам, но под каким номером — неизвестно.",
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "url",
+        "thumb",
+        "w",
+        "h",
+        "state",
+        "people"
+      ],
+      "additionalProperties": false
+    },
+    "Face": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "description": "Номер на снимке: выдан один раз и не меняется.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "box": {
+          "description": "Лицо в долях ширины и высоты: [x0, y0, x1, y1].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "status": {
+          "enum": [
+            "known",
+            "guess",
+            "unknown"
+          ]
+        },
+        "person": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "name": {
+          "description": "Имя словами, если карточки нет.",
+          "type": "string"
+        },
+        "basis": {
+          "description": "На чём держится догадка.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "box",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

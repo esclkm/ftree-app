@@ -1,0 +1,95 @@
+// Ответы «Кто на фото?»: что посетитель сказал о людях на снимках. Лежат в этом браузере (localStorage), пока не отправлены: закрыл
+// страницу, ушёл входить через Google — всё на месте. Отправка — та же, что у заметок (notes/Send.tsx): снимок с ответами
+// превращается в заметку (toNote).
+import {createSlice, type PayloadAction} from '@reduxjs/toolkit'
+import type {Lang, WhoFile} from '../../data/schema.gen'
+import type {Note, WhoOut, WhoSaid} from '../notes/model'
+
+export type WhoPhoto = WhoFile['photos'][number]
+export type WhoFace = WhoPhoto['people'][number]
+
+/** person — номер человека дерева, label — имя словами, если карточки нет */
+export interface Said { answer: WhoSaid; person?: string; label?: string }
+/** Лицо, которое отметил сам посетитель: номера у него ещё нет */
+export interface Added { box: number[]; said?: Said }
+export interface PhotoAnswer { people: Record<string, Said>; added: Added[]; when: string; where: string; comment: string; at: number }
+export type WhoState = Record<string, PhotoAnswer>
+export type Field = 'when' | 'where' | 'comment'
+
+const STORE = 'who-answers'
+const EMPTY: PhotoAnswer = {people: {}, added: [], when: '', where: '', comment: '', at: 0}
+const blank = (a: PhotoAnswer) => !Object.keys(a.people).length && !a.added.length && !a.when.trim() && !a.where.trim() && !a.comment.trim()
+
+function saved(): WhoState {
+  try {
+    const x = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Record<string, Partial<PhotoAnswer>>
+    return Object.fromEntries(Object.entries(x).flatMap(([id, a]) =>
+      a && typeof a.people === 'object' && Array.isArray(a.added) ? [[id, {...EMPTY, ...a}]] : []))
+  } catch { return {} }
+}
+export function persistWho(s: WhoState): void { try { localStorage.setItem(STORE, JSON.stringify(s)) } catch { /* памяти нет — ответы живут до закрытия */ } }
+
+export const who = createSlice({
+  name: 'who',
+  initialState: (): WhoState => typeof localStorage === 'undefined' ? {} : saved(),
+  reducers: {
+    /** Ответ про номер n; null — снять ответ */
+    say(s, {payload: {id, n, said}}: PayloadAction<{id: string; n: number; said: Said | null}>) {
+      const a = (s[id] ??= {...EMPTY, people: {}, added: [], at: Date.now()})
+      if (said) a.people[n] = said
+      else delete a.people[n]
+      if (blank(a)) delete s[id]
+    },
+    mark(s, {payload: {id, box}}: PayloadAction<{id: string; box: number[]}>) {
+      const a = (s[id] ??= {...EMPTY, people: {}, added: [], at: Date.now()})
+      a.added.push({box})
+    },
+    sayAdded(s, {payload: {id, i, said}}: PayloadAction<{id: string; i: number; said: Said | null}>) {
+      const x = s[id]?.added[i]
+      if (x) x.said = said ?? undefined
+    },
+    unmark(s, {payload: {id, i}}: PayloadAction<{id: string; i: number}>) {
+      s[id]?.added.splice(i, 1)
+      if (s[id] && blank(s[id])) delete s[id]
+    },
+    write(s, {payload: {id, field, text}}: PayloadAction<{id: string; field: Field; text: string}>) {
+      const a = (s[id] ??= {...EMPTY, people: {}, added: [], at: Date.now()})
+      a[field] = text
+      if (blank(a)) delete s[id]
+    },
+    /** Отправлено: убрать; снимок, где за время отправки что-то поменяли, остаётся целиком */
+    sent(s, {payload}: PayloadAction<WhoState>) {
+      for (const [id, was] of Object.entries(payload)) if (JSON.stringify(s[id]) === JSON.stringify(was)) delete s[id]
+    },
+  },
+})
+export const whoActions = who.actions
+
+const one = (n: number | null, box: number[], said: Said) => ({n, box, answer: said.answer, person: said.person, label: said.label})
+/** Ответы о снимке → то, что уходит владельцу; отвечать нечего — null. Отметка без имени не уходит. */
+export function whoOut(p: WhoPhoto, a: PhotoAnswer): WhoOut | null {
+  const people = [...p.people.flatMap(f => a.people[f.n] ? [one(f.n, f.box, a.people[f.n])] : []),
+    ...a.added.flatMap(x => x.said ? [one(null, x.box, x.said)] : [])]
+  return people.length || a.when.trim() || a.where.trim() || a.comment.trim() ? {people, when: a.when, where: a.where} : null
+}
+
+/** Снимок с ответами → заметка для отправки (Send.tsx, outbox.ts). Подпись — по-русски, как в данных: читает владелец. */
+export function toNote(p: WhoPhoto, a: PhotoAnswer, lang: Lang): Note | null {
+  const out = whoOut(p, a)
+  return out && {key: `photo:${p.id}`, subject: {type: 'photo', id: p.id, name: plainText(p.title) || p.id, path: `/who/${p.id}`},
+    kind: 'who', lang, comment: a.comment, who: out, at: a.at}
+}
+
+/** Текст описи без разметки: [подпись](person:…) → подпись */
+export const plainText = (s = ''): string => s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*`]/g, '')
+
+/** На сколько номеров уже ответили — вместе со своими отметками */
+export const answered = (p: WhoPhoto, a?: PhotoAnswer): number => a ? p.people.filter(f => a.people[f.n]).length + a.added.filter(x => x.said).length : 0
+
+/** Рамка вокруг точки, куда нажали: размером со среднее лицо на снимке, а нет лиц — двенадцатая часть ширины; за край не выходит */
+export function boxAt(p: Pick<WhoPhoto, 'people' | 'w' | 'h'>, x: number, y: number): number[] {
+  const sizes = p.people.map(f => f.box[2] - f.box[0]).sort((a, b) => a - b)
+  const w = Math.min(0.5, sizes.length ? sizes[sizes.length >> 1] : 1 / 12), h = Math.min(0.5, w * 1.2 * p.w / p.h)
+  const x0 = Math.min(Math.max(x - w / 2, 0), 1 - w), y0 = Math.min(Math.max(y - h / 2, 0), 1 - h)
+  return [x0, y0, x0 + w, y0 + h].map(v => Math.round(v * 1e4) / 1e4)
+}
