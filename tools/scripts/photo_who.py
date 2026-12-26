@@ -9,14 +9,17 @@
 Снимок остаётся в списке, пока не ясно всё — кто, что, когда и где:
   - в описи о людях, времени или месте сказано не наверняка: значок 🟡 ❓ ⚪, «вероятно», «возможно», «не узнан»; у подписи — значок;
   - или «когда» и «где» в строке описи пусты (у снимка без строки описи о них не спрашиваем: ждём только имён);
-  - или на снимке есть лицо, о котором ничего не известно.
+  - или на снимке есть лицо, о котором ничего не известно;
+  - или в столбце «Спросить…» есть вопрос («Чья свадьба?»): он держит снимок, даже если лица узнаны, пока его не уберут или не зачеркнут.
+Все люди узнаны и вопроса нет, а «когда» или «где» пусты, — state = place: такие «Кто на фото?» показывает отдельным отбором, а галерея —
+вместе с разобранными.
 Ясно всё — следующая сборка переносит снимок в «Хронику → Семейные снимки» (state = done). «Случайный человек» (skip) и «уже не узнать»
 (LOST) — тоже ответы: из-за прохожего или забытого года снимок не ждёт вечно.
 Один кадр — один снимок. Оригинал и копия из одной строки описи, пара, о которой решили «один кадр» (rodo photo-same decide), одинаковые
 файлы, реставрация и раскраска рядом с оригиналом — на странице стоит один: сведённый из двух, иначе копия из
 карточек, иначе тот, что выбрали (twins). Вырезка одного лица общий снимок не заменяет. Номер
 спрятанного остаётся в списке с пометкой same — его адрес ведёт на оставшийся.
-Документы, могилы, повторы («как на № 13») и снимки не из семьи (1_sources/found, others_trees) — нет.
+Документы, могилы, повторы («как на № 13»), строки с пометкой «ФАЙЛ БИТЫЙ» и снимки не из семьи (1_sources/found, others_trees) — нет.
 
 Кто под номером — по порядку: имя на лице в самом jpg (узнан) → запись описи с номером «3 — [[Имя]]» → записи описи
 по порядку слева направо, если их столько же, сколько лиц без имени (догадка; «[[А]], [[Б]]» — две записи). Не сошлось — номер без догадки, а люди из
@@ -60,6 +63,8 @@ BEFORE = "; прежде: "              # дальше в ячейке — чт
 ALSO = "; ещё в описи: "           # ответ был только «когда» или только «где» — дальше прежняя запись общего столбца
 LOST = "уже не узнать"             # ответ «когда» или «где», после которого больше не спрашиваем
 ASKS = ("what", "when", "where")
+BROKEN = re.compile(r"файл\s+битый", re.I)
+SOLVED = re.compile(r"~~.*?~~|.*✅.*")   # вопрос, на который уже ответили
 REPEAT = re.compile(r"^\W*как на (?:№|снимк|\d)", re.I)
 WHEN = ("когда", "год", "дата", "датировка")
 LINK = re.compile(r"\[\[([^\]|\\]+)(?:\\?\|([^\]]*))?\]\]")
@@ -249,7 +254,7 @@ def candidates(where: dict[str, Path], owners: dict[str, set[str]]) -> list[tupl
         if row and column(row, "кто") is not None or name in owners and not (avatar.DOC.search(name) and not avatar.DOC_PHOTO.search(name)):
             out.append((name, row))
     return [(n, r) for n, r in out
-            if not is_paper(n, cell(r, "что", "подпись")) and not REPEAT.search(cell(r, "кто"))]
+            if not is_paper(n, cell(r, "что", "подпись")) and not REPEAT.search(cell(r, "кто")) and not (r and BROKEN.search(" ".join(r["cells"])))]
 
 
 def twins(todo: list[tuple[str, dict | None]], where: dict[str, Path], owners: dict[str, set[str]]) -> dict[str, str]:
@@ -441,15 +446,17 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
         # «слева — [[А]]; справа — [[Б]]», обе записи твёрдые: номера розданы по порядку, но спрашивать тут нечего; одни имена через запятую — есть что
         guess = any(p["status"] == "guess" for p in people) and (doubt or not segs or any(s.get("listed") for s in segs))
         text, ask = about(row, entry)
-        done = not (doubt or faceless or guess or ask)
+        question = cell(row, "спросить", "вопрос")
+        question = question if SOLVED.sub("", question).strip(" ;,.") else ""
+        done = not (doubt or faceless or guess or ask or question)
         if done and not known:
             reg.pop(pid, None)  # не спрашивали — номера не храним
             if not whose:
                 continue
         out.append({"id": pid, "file": name, "path": f, "twins": others_of, "title": text["what"], "collection": row["collection"] if row else "",
-                    "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": "" if done else cell(row, "спросить", "вопрос"), "ask": ask, "both": joined(row, entry), "people": people, "others": others,
+                    "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": question, "ask": ask, "both": joined(row, entry), "people": people, "others": others,
                     "year": photo_info.year(name),
-                    "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
+                    "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "todo" if question else "place"})
     if detect:
         save(reg)
     old: dict[str, list[str]] = {}

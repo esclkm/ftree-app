@@ -1061,7 +1061,7 @@ w_intro|У людей на снимках стоят номера. Открой�
 w_all|Все|Wszystkie|Todas|All
 w_todo|Ещё не узнаны|Jeszcze nierozpoznane|Sin reconocer|Not recognised yet
 w_guess|Есть догадка|Jest przypuszczenie|Hay una suposición|There is a guess
-w_place|Когда и где?|Kiedy i gdzie?|¿Cuándo y dónde?|When and where?
+w_place|Люди известны, нужны место или дата|Osoby są znane, brakuje miejsca lub daty|Personas reconocidas, falta el lugar o la fecha|People known, place or date needed
 w_search|Найти: имя, место, год…|Szukaj: imię, miejsce, rok…|Buscar: nombre, lugar, año…|Search: name, place, year…
 w_none|Сейчас все снимки разобраны.|Wszystkie zdjęcia są już opisane.|Ahora mismo no queda ninguna foto por reconocer.|All the photos are sorted for now.
 w_untitled|Снимок без подписи|Zdjęcie bez podpisu|Foto sin título|Untitled photo
@@ -1126,9 +1126,11 @@ w_next|Готово, следующий снимок|Gotowe, następne zdjęcie|
 w_send_all|Отправить всё ({0})|Wyślij wszystko ({0})|Enviar todo ({0})|Send all ({0})
 w_login_all|Войти и отправить всё ({0})|Zaloguj się i wyślij wszystko ({0})|Entrar y enviar todo ({0})|Log in and send all ({0})
 w_sent_n|Отправлено снимков: {0}. Спасибо!|Wysłane zdjęcia: {0}. Dziękujemy!|Fotos enviadas: {0}. ¡Gracias!|Photos sent: {0}. Thank you!
-w_sent_mark|отправлено|wysłano|enviado|sent
-w_sent_was|Отправлено: {0}|Wysłano: {0}|Enviado: {0}|Sent: {0}
-w_sent_here|Ответ отправлен|Odpowiedź wysłana|Respuesta enviada|Answer sent
+w_sent|Отправлено|Wysłano|Enviado|Sent
+w_sent_on|Ответ отправлен {0}, ждёт разбора|Odpowiedź wysłana {0}, czeka na sprawdzenie|Respuesta enviada el {0}, pendiente de revisión|Answer sent on {0}, waiting to be checked
+w_knowns|Уже известны|Już wiadomo|Ya se sabe|Already known
+w_fix_known|Исправить|Popraw|Corregir|Correct
+w_suggest|Подсказать место или дату|Podpowiedz miejsce lub datę|Sugerir el lugar o la fecha|Suggest a place or date
 w_wait|Следующая отправка через {0} мин, ответы сохранены.|Następna wysyłka za {0} min, odpowiedzi są zapisane.|Próximo envío en {0} min; las respuestas están guardadas.|You can send again in {0} min, your answers are saved.
 w_name_box|Скажите, кто в новой рамке: без этого она не уйдёт.|Powiedz, kto jest w nowej ramce: bez tego nie zostanie wysłana.|Diga quién está en el marco nuevo: sin eso no se enviará.|Say who is in the new frame: it will not be sent without that.
 lb_close|Закрыть|Zamknij|Cerrar|Close

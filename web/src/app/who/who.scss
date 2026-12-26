@@ -60,7 +60,7 @@
   &.cur { outline: 4px solid #ff5a36; outline-offset: 1px; z-index: 1; }
 }
 .who-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; .who-btn { flex: 1 1 auto; } }
-.who-hint { margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); font-weight: 500; }
+.who-hint { margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); font-weight: 500; &.who-ok { margin: 0 0 12px; } }
 
 .who-rows { display: flex; flex-direction: column; gap: 10px; }
 .who-question, .who-text { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--secondary-container); color: var(--on-secondary-container); }
@@ -73,14 +73,15 @@
 .who-face { position: relative; width: 72px; height: 72px; padding: 0; border: 0; background: none; cursor: pointer;
   b { position: absolute; right: -6px; bottom: -4px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 14px; background: #ffc53d; color: #1f2620; font: 700 16px/28px var(--f-body); } }
 .who-crop { display: block; border-radius: 12px; background-color: var(--surface-2); background-repeat: no-repeat; }
+// уже известные — одной строкой; в галерее под снимком без места или даты — маленькая ссылка
+.who-knowns { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); p { flex: 1 1 200px; margin: 0; } }
+.who-cell { display: flex; flex-direction: column; .who-tile { flex: 1; } }
+.who-suggest { display: flex; align-items: center; min-height: 48px; padding: 0 8px; font-size: 15px; }
 .who-name { font-weight: 500; font-size: 18px; }
 .who-basis { font-size: 15px; color: var(--muted); }
 .who-taken { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; p { margin: 0; font-size: 18px; } }
 // принятый ответ: белая галочка в зелёном круге видна на светлом и тёмном
 .who-ok { display: flex; align-items: center; gap: 8px; font-weight: 500; min-width: 0; svg { flex: none; width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: #2c7d40; color: #fff; fill: currentColor; } }
-
-.who-ok small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
-.who-about .who-told { display: flex; gap: 6px; margin: 6px 0 0; font-size: 15px; color: var(--muted); white-space: pre-line; svg { flex: none; width: 18px; height: 18px; fill: currentColor; } }
 
 // полоса внизу экрана: стоит в конце страницы и прилипает к низу, пока страницу листают, — последнее поле она не закрывает
 .who-dock { position: sticky; bottom: 0; z-index: 30; margin-top: 16px; }

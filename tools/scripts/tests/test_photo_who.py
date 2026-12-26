@@ -221,6 +221,23 @@ class List(Tree):
         got = self.collect()["трое.jpg"]  # «❓ не узнаны» в описи уже не держит, ждём только место и время
         self.assertEqual((got["state"], got["ask"], {p["status"] for p in got["people"]}), ("place", ["when", "where"], {"skip"}))
 
+    def test_question_of_the_inventory_holds_the_photo(self):
+        """Лица узнаны, место и время есть, а «Чья свадьба?» осталась — снимок ждёт; ответили и зачеркнули — разобран."""
+        def state(ask, when="1985, Лесогорск"):
+            self.inventory(f"| 1 | Двор | [[Сергей Ясенев]] | {when} | — | {ask} | `известные.jpg` |")
+            got = {**self.collect(), **self.collect(done=True)}.get("известные.jpg")
+            return got and (got["state"], got["question"])
+        self.assertEqual(state("Чья свадьба?"), ("todo", "Чья свадьба?"))
+        self.assertEqual(state("Как звали щенка?", "—"), ("todo", "Как звали щенка?"))
+        self.assertEqual(state("—", "—"), ("place", ""))
+        for closed in ("—", "~~Чья свадьба?~~", "Чья свадьба? ✅ Акима"):
+            self.assertEqual(state(closed), ("done", ""), closed)
+
+    def test_broken_file_is_not_asked(self):
+        self.assertIn("трое.jpg", self.collect())
+        self.inventory("| 2 | ⚠️ **ФАЙЛ БИТЫЙ — ПЕРЕИЗВЛЕЧЬ.** Застолье | ❓ не узнаны | — | — | — | `трое.jpg` |")
+        self.assertNotIn("трое.jpg", {**self.collect(), **self.collect(done=True)})
+
     def test_collection_from_the_head_of_the_inventory(self):
         f = self.folder / "00_ОПИСЬ.md"
         f.write_text(f.read_text(encoding="utf-8").replace("# Снимки\n", "# Снимки\n\n**Коллекция:** Альбом Дубовых — передала Анна\n"), encoding="utf-8")
@@ -451,6 +468,31 @@ class Answers(Tree):
         self.run_(issue(7, OWNER_MAIL, block(self.three, when="1984")), issue(8, OWNER_MAIL, block(self.three, where="Лесогорск")))
         self.assertEqual(self.snapshot(), done)
 
+    def test_last_answer_of_the_same_person_wins(self):
+        """Поправил и отправил снова: берётся последнее, прежнее не спорит и не вносится второй раз."""
+        new = [0.41, 0.6, 0.5, 0.8]
+        old = issue(7, OWNER_MAIL, block(self.three, (1, LEFT, "is", NATALIA, ""), (3, RIGHT, "is", SERGEY, ""), (None, new, "is", None, "Соседка"), when="1984", comment="Помню стол"))
+        again = issue(8, OWNER_MAIL, block(self.three, (1, LEFT, "is", AKIM, ""), (None, new, "is", None, "Соседка"), when="1985", comment="Помню стол"))
+        self.assertIn("берётся issue 8", self.run_(old, again))
+        self.assertEqual(sorted(r["name"] for r in self.regions["трое.jpg"]), ["Аким Ясенев", "Сергей Ясенев", "Соседка"])  # № 3 в новом не назван — взят из прежнего
+        self.assertEqual(self.row(2)[3].split(" (")[0], "1985")
+        self.assertEqual([self.row(2)[2].count(x) for x in ("Соседка", "Наталья", "[[Аким Ясенев]]")], [1, 0, 1])
+        self.assertEqual(self.closed, [7])  # заметка словами — в новой, она и ждёт человека
+        done = self.snapshot()
+        self.run_(old, again)
+        self.assertEqual(self.snapshot(), done)
+
+    def test_taken_back_answer_is_not_entered(self):
+        before = self.snapshot()
+        self.run_(issue(7, OWNER_MAIL, block(self.three, (1, LEFT, "is", NATALIA, ""))), issue(8, OWNER_MAIL, block(self.three, (1, LEFT, "unknown", None, ""))))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_only_the_same_person_replaces_the_answer(self):
+        mine = issue(7, OWNER_MAIL, block(self.three, (1, LEFT, "is", NATALIA, "")))
+        fake, fake2 = (issue(n, OWNER_MAIL, block(self.three, (1, LEFT, "unknown", None, "")), author="stranger") for n in (9, 10))
+        self.assertNotIn("берётся issue", self.run_(mine, issue(8, MAIL, block(self.three, (1, LEFT, "unknown", None, ""))), fake, fake2))
+        self.assertEqual([r["name"] for r in self.regions["трое.jpg"]], ["Наталья Ясенева"])
+
     def test_joined_field_is_edited_whole(self):
         self.photo("двор.jpg", [LEFT])
         self.inventory("| 1 | Двор. Подтвердил Вавила | 🟢 [[Сергей Ясенев]] | ❓ где (*А29, 05:00*); 1970-е | — | — | `двор.jpg` |")
@@ -516,7 +558,7 @@ class Answers(Tree):
         self.assertEqual(self.closed, [])
 
     def test_dispute_stops_strangers_not_the_owner(self):
-        a, b = (issue(n, MAIL, block(self.three, (2, MID, "is", who, ""))) for n, who in ((3, SERGEY), (4, NATALIA)))
+        a, b = (issue(n, mail, block(self.three, (2, MID, "is", who, ""))) for n, mail, who in ((3, MAIL, SERGEY), (4, "zz.other@example.com", NATALIA)))
         self.assertIn("ответы спорят", self.run_(a, b, do=False))
         self.run_(a, issue(5, OWNER_MAIL, block(self.three, (2, MID, "is", NATALIA, ""))))
         self.assertEqual(self.regions["трое.jpg"], [{"name": "Наталья Ясенева", "box": MID}])

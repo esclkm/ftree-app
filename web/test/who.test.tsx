@@ -10,7 +10,7 @@ import type {WhoFile} from '../src/data/schema.gen'
 import type {Payload} from '../src/app/notes/outbox'
 import {FamilyPhotos, WhoList, WhoPage} from '../src/app/pages/Who'
 import {type AppStore, makeStore} from '../src/app/store'
-import {toNote} from '../src/app/who/answers'
+import {isSent, toNote} from '../src/app/who/answers'
 import {boxAt, HANDLES, pull, span} from '../src/app/who/box'
 import {provide} from '../src/data'
 import {treeFromIndex} from '../src/app/fromIndex'
@@ -86,6 +86,8 @@ async function drag(from: number[], to: number[], on?: Element, more?: PointerEv
 }
 const drawn = () => { const s = document.querySelector<HTMLElement>('.who-box')?.style; return s && [s.left, s.top, s.width, s.height].map(v => Math.round(parseFloat(v) * 100) / 100) }
 const grip = (g: string) => document.querySelector(`.who-grip.${g}`)!
+/** Снимки с ответами, которые ещё не ушли */
+const unsent = () => Object.entries(store.getState().who).filter(([, a]) => !isSent(a)).map(([id]) => id)
 const added = () => store.getState().who[pair.id]?.added.map(x => x.box)
 
 describe('страница снимка', () => {
@@ -317,10 +319,8 @@ describe('полоса под снимком', () => {
     await act(async () => ok(json({sent: true}, 201)))
     expect(title()).toContain('Двое')
     expect(bar().textContent).toContain('Отправлено снимков: 2. Спасибо!')
-    expect(store.getState().who).toEqual({})
-    expect(buttons()).toEqual(['Готово, следующий снимок'])
-    await press(bar(), 'Готово, следующий снимок')
-    expect(bar().textContent).not.toContain('Спасибо')
+    expect(unsent()).toEqual([])
+    expect(buttons()).toEqual(['Ко всем снимкам'])  // следующий тоже отправлен
   })
   it('ответили ещё, пока отправка шла: новый ответ остаётся', async () => {
     localStorage.setItem('who-answers', JSON.stringify(other))
@@ -331,11 +331,12 @@ describe('полоса под снимком', () => {
     await act(async () => sendAll(2).click())
     await press(row('2'), 'Не знаю')
     await act(async () => ok(json({sent: true}, 201)))
-    expect(Object.keys(store.getState().who)).toEqual([pair.id])
+    expect(unsent()).toEqual([pair.id])
+    expect(document.querySelector('.who')!.textContent).not.toContain('ждёт разбора')
     expect(Object.keys(store.getState().who[pair.id].people)).toEqual(['1', '2'])
     expect(sendAll(1).disabled).toBe(true)
   })
-  it('пока отправлялось, перешёл дальше и ответил там — тот ответ цел; ушёл на список — отправленное убрано', async () => {
+  it('пока отправлялось, перешёл дальше и ответил там — тот ответ цел; ушёл на список — отправленное помечено', async () => {
     await mount(PAGE)
     await press(row('1'), 'Да')
     let ok = (_: Response) => {}
@@ -345,14 +346,15 @@ describe('полоса под снимком', () => {
     await press(row('1'), 'Не знаю')
     await press(document, 'Все снимки')
     await act(async () => ok(json({sent: true}, 201)))
-    expect(Object.keys(store.getState().who)).toEqual([crowd.id])
+    expect(unsent()).toEqual([crowd.id])
+    expect([...document.querySelectorAll('.who-tile .who-done')].map(x => x.textContent)).toEqual(['Отправлено', 'Ваших ответов: 1'])
   })
   it('лимит идёт: отправка погашена, сказано сколько ждать, переход работает; помнит и после закрытия; с другой почтой не ждём', async () => {
     await mount(PAGE)
     await press(row('1'), 'Да')
     await act(async () => sendAll(1).click())
     await press(row('1'), 'Изменить')
-    await press(row('1'), 'Да')
+    await press(row('1'), 'Нет')
     const waits = () => {
       expect(bar().textContent).toContain('Следующая отправка через 15 мин, ответы сохранены')
       expect(sendAll(1).disabled).toBe(true)
@@ -378,7 +380,7 @@ describe('полоса под снимком', () => {
     await press(row('1'), 'Да')
     await act(async () => sendAll(1).click())
     await press(row('1'), 'Изменить')
-    await press(row('1'), 'Да')
+    await press(row('1'), 'Нет')
     await reopen('/ru/who')
     await press(document, 'Посмотреть и отправить')
     await act(async () => document.querySelector<HTMLElement>('dialog footer button')!.click())
@@ -398,8 +400,8 @@ describe('полоса под снимком', () => {
     await press(document, 'Посмотреть и отправить')
     await act(async () => document.querySelector<HTMLElement>('dialog footer button')!.click())
     expect(document.querySelector('.send-status')!.textContent).toContain('Не поместилось в одну отправку: 20')
-    expect(Object.keys(store.getState().who)).toHaveLength(20)
-    expect(new Set([...posted.flatMap(x => x.notes.map(n => n.id)), ...Object.keys(store.getState().who)]).size).toBe(120)
+    expect(unsent()).toHaveLength(20)
+    expect(new Set([...posted.flatMap(x => x.notes.map(n => n.id)), ...unsent()]).size).toBe(120)
   })
   it('«дальше» — по отбору со списка', async () => {
     await mount(`${PAGE}?c=aaaaaaaa`)  // в этой коллекции снимок один
@@ -444,43 +446,6 @@ describe('полоса под снимком', () => {
     expect(title()).toContain('Снимок без подписи')
     expect(store.getState().who[pair.id]).toBeTruthy()
   })
-  it('отправленное видно на снимке и после закрытия: имя, «отправлено», свои слова; «Изменить» — снова вопрос, новый ответ уходит', async () => {
-    await mount(PAGE)
-    await press(row('1'), 'Да')
-    await type(document.querySelectorAll('.who-about textarea')[1], 'лето 1967')
-    await act(async () => { store.dispatch({type: 'who/mark', payload: {id: pair.id, box: [0.4, 0.5, 0.5, 0.7]}}) })
-    await act(async () => { store.dispatch({type: 'who/sayAdded', payload: {id: pair.id, i: 0, said: {answer: 'is', label: 'Соседка'}}}) })
-    await act(async () => sendAll(1).click())
-    await reopen(PAGE)
-    expect(store.getState().who).toEqual({})
-    expect(row('1').querySelector('.who-say')!.textContent).toBe(`${anna.names.ru}отправленоИзменить`)
-    expect(row('s0').querySelector('.who-say')!.textContent).toBe('Соседкаотправлено')
-    expect(row('2').textContent).toContain('Кто это?')
-    expect(document.querySelector('.who-about')!.textContent).toContain('Отправлено: лето 1967')
-    expect(bar().textContent).toContain('Ответ отправлен')
-    expect(buttons()).toEqual(['Готово, следующий снимок'])
-    await press(row('2'), 'Не знаю')
-    expect(bar().textContent).toContain('Отмечено 3 из 3')  // вместе с отправленным
-    await press(row('1'), 'Изменить')
-    await press(row('1'), 'Нет')
-    localStorage.removeItem('send-wait')
-    await reopen(PAGE)
-    await act(async () => sendAll(1).click())
-    expect(posted[1].notes[0].who!.people.map(x => [x.n, x.answer])).toEqual([[1, 'no'], [2, 'unknown']])  // прежнее второй раз не уходит
-    expect(row('1').textContent).toContain('отправлено')
-    expect(row('1').textContent).toContain('нет, это не')
-    await reopen('/ru/who')
-    expect(document.querySelectorAll('.who-tile')[0].textContent).toContain('Ответ отправлен')
-    expect(document.querySelectorAll('.who-tile')[1].textContent).not.toContain('отправлен')
-  })
-  it('владелец внёс отправленное: видна сама запись, а не «отправлено»; своей отметке дал номер — второй строки нет', async () => {
-    localStorage.setItem('who-sent', JSON.stringify({[pair.id]: {people: {1: {answer: 'yes', person: anna.id}}, added: [{box: [0.4, 0.5, 0.5, 0.7], said: {answer: 'is', label: 'Соседка'}}]}}))
-    photos = [{...pair, people: [{...pair.people[0], status: 'known'}, pair.people[1], {n: 3, box: [0.41, 0.5, 0.5, 0.7], status: 'unknown'}]}, crowd]
-    await mount(PAGE)
-    expect(row('1').textContent).not.toContain('отправлено')
-    expect(row('1').textContent).toContain(anna.names.ru)
-    expect(row('s0')).toBeNull()
-  })
   it('принятый ответ: галочка и имя, без «Это …?» и «вероятно»; пока обводят — главная кнопка «Готово», полосы нет', async () => {
     await mount(PAGE)
     await press(row('1'), 'Да')
@@ -491,6 +456,157 @@ describe('полоса под снимком', () => {
     expect(document.querySelector<HTMLElement>('.who-dock')!.hidden).toBe(true)
     await press(document, 'Отмена')
     expect(document.querySelector<HTMLElement>('.who-dock')!.hidden).toBe(false)
+  })
+})
+
+describe('отправленный ответ', () => {
+  const sendAll = () => act(async () => [...bar().querySelectorAll<HTMLButtonElement>('button')].find(x => x.textContent!.startsWith('Отправить всё'))!.click())
+  const text = () => document.querySelector('.who')!.textContent
+  const again = async () => { localStorage.removeItem('send-wait'); await reopen(PAGE) }
+  /** «Да» про первого, «когда» и своя рамка — и отправили */
+  async function answerAndSend() {
+    await mount(PAGE)
+    await press(row('1'), 'Да')
+    await type(document.querySelectorAll('.who-about textarea')[1], 'лето 1967')
+    await act(async () => { store.dispatch({type: 'who/mark', payload: {id: pair.id, box: [0.4, 0.5, 0.5, 0.7]}}) })
+    await act(async () => { store.dispatch({type: 'who/sayAdded', payload: {id: pair.id, i: 0, said: {answer: 'is', label: 'Соседка'}}}) })
+    await sendAll()
+  }
+  it('остаётся целиком и после закрытия: дата, галочки, рамка, поля; к отправке ничего нет; на плитке — «Отправлено»', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 26, 12).getTime())
+    await answerAndSend()
+    await reopen(PAGE)
+    expect(text()).toContain('Ответ отправлен 26.12, ждёт разбора')
+    expect(row('1').querySelector('.who-ok')!.textContent).toBe(anna.names.ru)
+    expect(row('+0').querySelector('.who-ok')!.textContent).toBe('Соседка')
+    expect(document.querySelectorAll('.who-mark.done')).toHaveLength(2)
+    expect(document.querySelectorAll<HTMLTextAreaElement>('.who-about textarea')[1].value).toBe('лето 1967')
+    expect(buttons()).toEqual(['Готово, следующий снимок'])
+    expect(bar().textContent).not.toContain('Отмечено')
+    await reopen('/ru/who')
+    expect([...document.querySelectorAll('.who-tile')].map(x => x.querySelector('.who-done')?.textContent)).toEqual(['Отправлено', undefined])
+    expect(document.querySelector('.who-send b')).toBeNull()
+  })
+  it('изменили — снова неотправленный и уходит целиком; вернули как было — снова отправленный', async () => {
+    await answerAndSend()
+    await again()
+    await press(row('2'), 'Не знаю')
+    expect(text()).not.toContain('ждёт разбора')
+    expect(buttons()).toContain('Отправить всё (1)')
+    await press(row('2'), 'Изменить')
+    expect(text()).toContain('ждёт разбора')
+    await press(row('2'), 'Не знаю')
+    await sendAll()
+    expect(posted[1].notes[0].who).toMatchObject({when: 'лето 1967', people: [{n: 1, answer: 'yes'}, {n: 2, answer: 'unknown'}, {n: null, label: 'Соседка'}]})
+  })
+  it('стёрли отправленное — уходит «не знаю», чтобы прежнее не внесли', async () => {
+    await answerAndSend()
+    await again()
+    await press(row('1'), 'Изменить')
+    await press(row('+0'), 'Убрать отметку')
+    await sendAll()
+    expect(posted[1].notes[0].who!.people.map(x => [x.n, x.answer])).toEqual([[1, 'unknown'], [null, 'unknown']])
+    expect(unsent()).toEqual([])
+  })
+  it('«дальше» пропускает отправленные, «Предыдущий» и список — нет', async () => {
+    const third = {...crowd, id: '33333333', title: 'Третий'}
+    photos = [pair, crowd, third]
+    await mount(`/ru/who/${crowd.id}`)
+    await press(row('1'), 'Не знаю')
+    await sendAll()
+    await reopen(PAGE)
+    await press(bar(), 'Пропустить снимок')
+    expect(title()).toContain('Третий')
+    await act(async () => bar().querySelector<HTMLElement>('.who-prev')!.click())
+    expect(title()).toContain('Снимок без подписи')
+    expect(text()).toContain('ждёт разбора')
+    await press(document, 'Все снимки')
+    expect(document.querySelectorAll('.who-tile')).toHaveLength(3)
+  })
+  it('пометка исчезает сама: снимок ушёл со страницы или всё сказанное записано; записано не всё — остаётся', async () => {
+    await answerAndSend()
+    const face: WhoFile['photos'][number]['people'][number] = {n: 3, box: [0.41, 0.5, 0.5, 0.7], status: 'known', name: 'Соседка'}, yes = {...pair.people[0], status: 'known' as const}
+    photos = [{...pair, when: 'лето 1967', people: [yes, pair.people[1]]}, crowd]
+    await reopen(PAGE)
+    expect(Object.keys(store.getState().who)).toEqual([pair.id])  // своей рамке имя ещё не дали
+    photos = [{...pair, when: 'лето 1967', people: [yes, pair.people[1], face]}, crowd]
+    await reopen(PAGE)
+    expect(store.getState().who).toEqual({})
+    await press(row('2'), 'Не знаю')
+    localStorage.removeItem('send-wait')
+    await reopen(PAGE)
+    await sendAll()
+    await reopen(PAGE)
+    expect(Object.keys(store.getState().who)).toEqual([pair.id])  // «не знаю» записать нельзя — ждёт, пока снимок на странице
+    photos = [crowd]
+    await reopen('/ru/who')
+    expect(store.getState().who).toEqual({})
+    expect(JSON.parse(localStorage.getItem('who-answers')!)).toEqual({})
+  })
+  it('старые ответы без пометки — неотправленные, даже если снимок уже разобран', async () => {
+    localStorage.setItem('who-answers', JSON.stringify({[pair.id]: {people: {1: {answer: 'yes', person: anna.id}}, added: []}, [solved.id]: {people: {1: {answer: 'yes'}}, added: []}}))
+    await mount(PAGE)
+    expect(unsent()).toHaveLength(2)
+    expect(buttons()).toContain('Отправить всё (2)')
+  })
+})
+
+describe('люди известны, нужны место или дата', () => {
+  const known = {...pair.people[0], status: 'known' as const}
+  const at = (id: string, title: string): WhoFile['photos'][number] => ({...pair, id, title, old: undefined, state: 'place', people: [known], others: []})
+  const titles = () => [...document.querySelectorAll('.who-tile b')].map(x => x.textContent)
+  beforeEach(() => { photos = [pair, crowd, at('44444444', 'Двор'), at('55555555', 'Сад')] })
+  it('в «Все» и в счёт не входят; отдельный отбор — последним', async () => {
+    await mount('/ru/who')
+    expect(titles()).toEqual(['Двое на скамье', 'Снимок без подписи'])
+    expect([...document.querySelectorAll('.who-filter')].map(x => x.textContent)).toEqual(['Все 2', 'Ещё не узнаны 1', 'Есть догадка 1', 'Люди известны, нужны место или дата 2'])
+    expect(document.querySelector('.who-coll')!.textContent).toContain('Альбом Дубовых (1)')
+    await act(async () => [...document.querySelectorAll<HTMLElement>('.who-filter')].at(-1)!.click())
+    expect(titles()).toEqual(['Двор', 'Сад'])
+    expect(document.querySelector('.who-coll')!.textContent).toContain('Альбом Дубовых (2)')
+  })
+  it('«дальше» и «N / M»: вопросы о людях отдельно, место и дата отдельно — и по прямой ссылке', async () => {
+    const count = () => document.querySelector('.who-nav .life')!.textContent
+    await mount(`/ru/who/${crowd.id}`)
+    expect(count()).toBe('2 / 2')
+    expect(buttons()).toEqual(['Предыдущий', 'Ко всем снимкам'])
+    for (const url of ['/ru/who/44444444?f=place', '/ru/who/44444444']) {
+      await reopen(url)
+      expect(count()).toBe('1 / 2')
+      await press(bar(), 'Пропустить снимок')
+      expect(title()).toContain('Сад')
+      expect(buttons()).toEqual(['Предыдущий', 'Ко всем снимкам'])
+    }
+  })
+  it('в галерее — вместе с разобранными, со ссылкой «Подсказать место или дату»', async () => {
+    await mount('/ru/gallery/family')
+    expect(titles()).toEqual(['Двор', 'Сад', 'Свадьба'])
+    const links = [...document.querySelectorAll('.who-suggest')]
+    expect(links.map(x => [x.textContent, x.getAttribute('href')])).toEqual([['Подсказать место или дату', '/ru/who/44444444'], ['Подсказать место или дату', '/ru/who/55555555']])
+  })
+  it('сначала — кого спрашиваем; известные — одной строкой, «Исправить» и нажатие на рамку разворачивают; номера прежние', async () => {
+    photos = [{...pair, people: [known, pair.people[1], {n: 3, box: [0.8, 0.2, 0.9, 0.4], status: 'skip'}]}, crowd]
+    const rows = () => [...document.querySelectorAll<HTMLElement>('.who-row')].map(x => x.dataset.n)
+    await mount(PAGE)
+    expect(rows()).toEqual(['2'])
+    expect(document.querySelector('.who-knowns p')!.textContent).toBe(`Уже известны: 1 — ${anna.names.ru}, 3 — случайный человек, его не узнать`)
+    expect([...document.querySelectorAll('.who-mark')].map(x => x.textContent)).toEqual(['1', '2', '3'])
+    await press(document, 'Исправить')
+    expect(rows()).toEqual(['2', '1', '3'])
+    expect(document.querySelector('.who-knowns')).toBeNull()
+    await press(row('1'), 'Это не он(а)')
+    await reopen(PAGE)
+    expect(rows()).toEqual(['2', '1', '3'])  // ответ об известном не прячется
+    await press(row('1'), 'Изменить')
+    await reopen(PAGE)
+    expect(rows()).toEqual(['2'])
+    await act(async () => document.querySelector<HTMLElement>('[data-mark="3"]')!.click())
+    expect(row('3').className).toContain('cur')
+  })
+  it('люди узнаны, а вопрос описи остался — снимок в общем списке с пометкой «Вопрос»', async () => {
+    photos = [{...at('44444444', 'Свадьба во дворе'), state: 'todo', question: 'Чья свадьба?'}]
+    await mount('/ru/who')
+    expect(document.querySelector('.who-tile')!.textContent).toContain('Вопрос · Людей: 1')
   })
 })
 
@@ -515,7 +631,7 @@ describe('список и отправка', () => {
     expect(titles()).toEqual(['Свадьба'])
     expect(document.querySelector('.who-group')!.textContent).toBe('Альбом Ясеневых')
   })
-  it('со списка уходят все отвеченные снимки разом — ровно то, что в предпросмотре; потом память чистая', async () => {
+  it('со списка уходят все отвеченные снимки разом — ровно то, что в предпросмотре; потом слать нечего', async () => {
     await mount(PAGE)
     await press(row('1'), 'Да')
     await type(document.querySelectorAll('.who-about textarea')[1], 'лето 1967')
@@ -532,8 +648,8 @@ describe('список и отправка', () => {
     expect(posted[0].notes).toMatchObject([
       {type: 'photo', id: pair.id, page: PAGE, who: {people: [{n: 1, box: pair.people[0].box, answer: 'yes', person: anna.id, label: anna.names.ru}], when: 'лето 1967'}},
       {type: 'photo', id: crowd.id, who: {people: [{n: 1, answer: 'unknown'}]}}])
-    expect(store.getState().who).toEqual({})
-    expect(JSON.parse(localStorage.getItem('who-answers')!)).toEqual({})
+    expect(unsent()).toEqual([])
+    expect(document.querySelector('.who-send b')).toBeNull()  // к отправке ничего нет
   })
   it('испорченная память не ломает страницу', async () => {
     localStorage.setItem('who-answers', '{"0a1b2c3d": {"people": 5}, "x": null}')

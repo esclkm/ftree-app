@@ -1,6 +1,7 @@
 // Один снимок «Кто на фото?»: снимок с номерами и строка на каждого — кто это, «Да / Нет», имена, поиск, «Не знаю». Пользуются и пожилые с
 // телефона: кнопки крупные, лицо вырезано рядом с вопросом, ответ сразу сохранён.
 import {type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {flushSync} from 'react-dom'
 import {Link} from 'react-router'
 import {Icon} from '../../components/Icon'
 import {PersonSearch} from '../../components/PersonSearch'
@@ -11,7 +12,7 @@ import {Md} from '../Md'
 import {useAppDispatch} from '../store'
 import {type Lookup, useLinks} from '../useIndex'
 import type {WhoAsk} from '../notes/model'
-import {type PhotoAnswer, plainText, type Said, sentMarks, whoActions, withSent, type WhoFace, type WhoPhoto} from './answers'
+import {type PhotoAnswer, plainText, type Said, whoActions, type WhoFace, type WhoPhoto} from './answers'
 import {type Box, round} from './box'
 import {Frame} from './Frame'
 
@@ -20,15 +21,19 @@ const ZOOMS = [1, 1.6, 2.5, 4]
 const pct = (v: number) => `${v * 100}%`
 const place = (b: number[]): CSSProperties => ({left: pct(b[0]), top: pct(b[1]), width: pct(b[2] - b[0]), height: pct(b[3] - b[1])})
 
-export function PhotoForm({p, a, sent, ix, marking, onMarking}: {p: WhoPhoto; a?: PhotoAnswer; sent?: PhotoAnswer; ix: Lookup; marking: boolean; onMarking: (on: boolean) => void}) {
+const settledFace = (f: WhoFace) => f.status === 'known' || f.status === 'skip'
+
+export function PhotoForm({p, a, ix, marking, onMarking}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup; marking: boolean; onMarking: (on: boolean) => void}) {
   const t = useT(), lang = useLang(), dispatch = useAppDispatch()
   const [zoom, setZoom] = useState(0), [box, setBox] = useState<Box | null>(null), [cur, setCur] = useState<string | null>(null)
   const frame = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null)
-  const added = a?.added ?? [], gone = sentMarks(p, sent), last = useRef(added.length)
+  const added = a?.added ?? [], last = useRef(added.length)
+  const known = p.people.filter(settledFace), [open, setOpen] = useState(() => known.some(f => a?.people[f.n]))
   const go = useCallback((k: string) => {
+    if (p.people.some(f => String(f.n) === k && settledFace(f))) flushSync(() => setOpen(true))  // строка свёрнута — сначала развернуть
     setCur(k)
     rows.current?.querySelector(`[data-n="${k}"]`)?.scrollIntoView({block: 'center', behavior: 'smooth'})
-  }, [])
+  }, [p])
   const show = useCallback((k: string) => {
     setCur(k)
     frame.current?.querySelector(`[data-mark="${k}"]`)?.scrollIntoView({block: 'center', inline: 'center', behavior: 'smooth'})
@@ -40,10 +45,11 @@ export function PhotoForm({p, a, sent, ix, marking, onMarking}: {p: WhoPhoto; a?
   useEffect(() => () => onMarking(false), [onMarking])  // ушли со снимка посреди рамки
   const stop = () => { onMarking(false); setBox(null) }
   const done = () => { if (box) dispatch(whoActions.mark({id: p.id, box: round(box)})); stop() }
-  const names = useMemo(() => namesOn(p, withSent(p, a, sent), ix, lang), [p, a, sent, ix, lang])
-  const marks = [...p.people.map(f => ({k: String(f.n), label: String(f.n), box: f.box as number[], done: !!(a?.people[f.n] ?? sent?.people[f.n]), known: f.status === 'known' || f.status === 'skip'})),
-    ...gone.map((x, i) => ({k: `s${i}`, label: '+', box: x.box, done: true, known: false})),
+  const names = useMemo(() => namesOn(p, a, ix, lang), [p, a, ix, lang])
+  const marks = [...p.people.map(f => ({k: String(f.n), label: String(f.n), box: f.box as number[], done: !!a?.people[f.n], known: settledFace(f)})),
     ...added.map((x, i) => ({k: `+${i}`, label: '+', box: x.box, done: !!x.said, known: false}))]
+  const row = (f: WhoFace) => <Row key={f.n} k={String(f.n)} p={p} face={f} said={a?.people[f.n]} ix={ix} names={names} on={cur === String(f.n)} onShow={show}
+    onSay={said => dispatch(whoActions.say({id: p.id, n: f.n, said}))} />
   return <div className="who-form">
     <div className="who-view">
       <div className={`who-frame${zoom ? ' zoomed' : ''}`} ref={frame}>
@@ -65,15 +71,23 @@ export function PhotoForm({p, a, sent, ix, marking, onMarking}: {p: WhoPhoto; a?
     </div>
     <div className="who-rows" ref={rows}>
       {p.question && <p className="who-question"><b>{t('w_question')}:</b> <Md text={p.question} /></p>}
-      {p.who && p.people.some(f => f.status !== 'known' && f.status !== 'skip') && <p className="who-text"><b>{t('w_known_text')}:</b> <Md text={p.who} /></p>}
-      {p.people.map(f => <Row key={f.n} k={String(f.n)} p={p} face={f} said={a?.people[f.n]} sent={sent?.people[f.n]} ix={ix} names={names} on={cur === String(f.n)} onShow={show}
-        onSay={said => dispatch(whoActions.say({id: p.id, n: f.n, said}))} />)}
-      {gone.map((x, i) => <Row key={`s${i}`} k={`s${i}`} p={p} face={{box: x.box, status: 'unknown'}} sent={x.said} own ix={ix} names={names} on={cur === `s${i}`} onShow={show} />)}
+      {p.who && known.length < p.people.length && <p className="who-text"><b>{t('w_known_text')}:</b> <Md text={p.who} /></p>}
+      {p.people.filter(f => !settledFace(f)).map(row)}
       {added.map((x, i) => <Row key={`+${i}/${x.box.join()}`} k={`+${i}`} p={p} face={{box: x.box, status: 'unknown'}} said={x.said} ix={ix} names={names} on={cur === `+${i}`} onShow={show}
         onSay={said => dispatch(whoActions.sayAdded({id: p.id, i, said}))} onRemove={() => dispatch(whoActions.unmark({id: p.id, i}))} />)}
-      <About p={p} a={a} sent={sent} />
+      {known.length > 0 && (open ? known.map(row) : <Known faces={known} ix={ix} onFix={() => setOpen(true)} />)}
+      <About p={p} a={a} />
     </div>
   </div>
+}
+
+/** Кого спрашивать не надо — одной строкой, чтобы вопросы были первыми */
+function Known({faces, ix, onFix}: {faces: WhoFace[]; ix: Lookup; onFix: () => void}) {
+  const t = useT(), lang = useLang(), href = useLinks()
+  return <div className="who-knowns"><p><b>{t('w_knowns')}:</b> {faces.map((f, i) => {
+    const card = f.person ? ix.people.get(f.person) : undefined
+    return <span key={f.n}>{i > 0 && ', '}{f.n} — {f.status === 'skip' ? t('w_out_skip') : card ? <Link to={href.person(card.slug)}>{nameIn(card.names, lang)}</Link> : plainText(f.name)}</span>
+  })}</p><button type="button" className="who-btn" onClick={onFix}>{t('w_fix_known')}</button></div>
 }
 
 /** Лицо, вырезанное из того же снимка: вокруг рамки — половина её размера, чтобы были видны волосы и воротник */
@@ -98,25 +112,17 @@ function namesOn(p: WhoPhoto, a: PhotoAnswer | undefined, ix: Lookup, lang: Lang
 
 interface RowProps {
   k: string; p: WhoPhoto; face: Omit<WhoFace, 'n' | 'box'> & {box: number[]}; said?: Said; ix: Lookup; names: Name[]; on: boolean
-  sent?: Said    // уже ушло владельцу
-  own?: boolean  // своя отметка, уже отправленная: менять её нечем, номера у лица ещё нет
-  onShow: (k: string) => void; onSay?: (said: Said | null) => void; onRemove?: () => void
+  onShow: (k: string) => void; onSay: (said: Said | null) => void; onRemove?: () => void
 }
-function Row({k, p, face, said, sent, own: mine, ix, names, on, onShow, onSay, onRemove}: RowProps) {
+function Row({k, p, face, said, ix, names, on, onShow, onSay, onRemove}: RowProps) {
   const t = useT(), lang = useLang(), href = useLinks()
   const [asking, setAsking] = useState(false)  // «случайный человек» уже решено: имена — только если нажали «Это…»
-  const [again, setAgain] = useState(false)    // «Изменить» у отправленного — снова вопрос
   const card = face.person ? ix.people.get(face.person) : undefined
   const guess = card ? nameIn(card.names, lang) : plainText(face.name)
   // подпись в ответе — по-русски, как в карточке: её читает владелец дерева
   const guessed = {person: card?.id, label: card?.names.ru ?? (guess || undefined)}
-  const say = (x: Said | null) => { setAsking(false); setAgain(!x && !!sent); onSay?.(x) }
-  const words = (x: Said) => {
-    const name = x.person && ix.people.has(x.person) ? nameIn(ix.people.get(x.person)!.names, lang) : x.label ?? ''
-    return (x.answer === 'yes' || x.answer === 'is') && name ? name : t(`w_out_${x.answer}`, name)
-  }
-  // владелец уже внёс этот ответ — показываем саму запись
-  const entered = face.status === 'known' && !!sent && sent.answer !== 'no' && (sent.person ? sent.person === face.person : sent.label === plainText(face.name))
+  const say = (x: Said | null) => { setAsking(false); onSay(x) }
+  const saidName = said && (said.person && ix.people.has(said.person) ? nameIn(ix.people.get(said.person)!.names, lang) : said.label ?? '')
   const own = card?.id ?? guess
   const ask = (before?: ReactNode, after?: ReactNode) => <Ask before={before} after={after} names={names.filter(x => keyOf(x) !== own)} onPick={x => say({answer: 'is', person: x.id, label: x.ru})}
     onFind={id => say({answer: 'is', person: id, label: ix.people.get(id)?.names.ru})} />
@@ -124,13 +130,10 @@ function Row({k, p, face, said, sent, own: mine, ix, names, on, onShow, onSay, o
     <button type="button" className="who-btn" onClick={() => say({answer: 'skip'})}>{t('w_skip')}</button></>
   let body: ReactNode
   if (said) body = <>
-    <div className="who-taken"><p className="who-ok"><Icon name="check" />{words(said)}</p>
+    <div className="who-taken"><p className="who-ok"><Icon name="check" />{(said.answer === 'yes' || said.answer === 'is') && saidName ? saidName : t(`w_out_${said.answer}`, saidName ?? '')}</p>
       <button type="button" className="who-btn" onClick={() => say(null)}>{t('w_change')}</button></div>
     {said.answer === 'no' && ask()}
   </>
-  else if (sent && !again && !entered) body = <div className="who-taken">
-    <p className="who-ok"><Icon name="check" /><span>{words(sent)}<small>{t('w_sent_mark')}</small></span></p>
-    {!mine && <button type="button" className="who-btn" onClick={() => setAgain(true)}>{t('w_change')}</button>}</div>
   else if (face.status === 'known') body = <>
     <p className="who-name">{card ? <Link to={href.person(card.slug)}>{guess}</Link> : guess}</p>
     <div className="who-btns"><button type="button" className="who-btn" onClick={() => say({answer: 'no', ...guessed})}>{t('w_wrong')}</button></div>
@@ -146,8 +149,8 @@ function Row({k, p, face, said, sent, own: mine, ix, names, on, onShow, onSay, o
       <button type="button" className="who-btn" onClick={() => say({answer: 'no', ...guessed})}>{t('w_no')}</button></>, nobody)}
   </>
   return <section className={`who-row${on ? ' cur' : ''}`} data-n={k}>
-    <button type="button" className="who-face" onClick={() => onShow(k)} aria-label={onRemove || mine ? t('w_new') : `№ ${k}`}>
-      <Crop p={p} box={face.box} /><b>{onRemove || mine ? '+' : k}</b></button>
+    <button type="button" className="who-face" onClick={() => onShow(k)} aria-label={onRemove ? t('w_new') : `№ ${k}`}>
+      <Crop p={p} box={face.box} /><b>{onRemove ? '+' : k}</b></button>
     <div className="who-say">{body}{onRemove && <button type="button" className="linkbtn who-remove" onClick={onRemove}>{t('w_remove')}</button>}</div>
   </section>
 }
@@ -165,28 +168,23 @@ function Ask({names, before, after, onPick, onFind}: {names: Name[]; before?: Re
 const NOBODY: TreePerson[] = []
 
 /** Что, когда, где: поле уже заполнено тем, что записано, вместе с рабочими пометками, — его правят. Не меняли или стёрли — не ответ. */
-function Fix({p, a, sent, f}: {p: WhoPhoto; a?: PhotoAnswer; sent?: PhotoAnswer; f: WhoAsk}) {
+function Fix({p, a, f}: {p: WhoPhoto; a?: PhotoAnswer; f: WhoAsk}) {
   const t = useT(), dispatch = useAppDispatch()
   const now = plainText(f === 'what' ? p.title : p[f]), lost = !!a?.lost.includes(f)
-  const told = sent?.lost.includes(f) ? t('w_lost') : sent?.[f].trim() !== now.trim() && sent?.[f].trim()
   const [text, setText] = useState(a?.[f] || now), shown = lost ? '' : text
   const change = (v: string) => { setText(v); dispatch(whoActions.write({id: p.id, field: f, text: v.trim() === now.trim() ? '' : v})) }
   const lose = () => { setText(now); dispatch(whoActions.lose({id: p.id, ask: f})) }
   return <div><label><span>{t(f === 'when' && p.both ? 'w_both' : `w_${f}`)}</span>
     <textarea rows={Math.min(8, Math.max(1, Math.ceil(shown.length / 36)))} maxLength={1000} value={shown} placeholder={t(`w_${f}_ph`)} onChange={e => change(e.target.value)} /></label>
-    {told && <Told text={told} />}
     {p.ask?.includes(f) && <button type="button" className="who-btn" aria-pressed={lost} onClick={lose}>{t('w_lost')}</button>}</div>
 }
 
-const Told = ({text}: {text: string}) => <p className="who-told"><Icon name="check" />{useT()('w_sent_was', text)}</p>
-
-function About({p, a, sent}: {p: WhoPhoto; a?: PhotoAnswer; sent?: PhotoAnswer}) {
+function About({p, a}: {p: WhoPhoto; a?: PhotoAnswer}) {
   const t = useT(), dispatch = useAppDispatch()
   return <section className="who-about">
     {(p.title || p.when || p.where) && <p className="who-basis">{t('w_fix')}</p>}
-    {(p.both ? ['what', 'when'] as const : ['what', 'when', 'where'] as const).map(f => <Fix key={`${p.id}/${f}`} p={p} a={a} sent={sent} f={f} />)}
+    {(p.both ? ['what', 'when'] as const : ['what', 'when', 'where'] as const).map(f => <Fix key={`${p.id}/${f}`} p={p} a={a} f={f} />)}
     <label><span>{t('w_note')}</span>
       <textarea rows={3} maxLength={4000} value={a?.comment ?? ''} onChange={e => dispatch(whoActions.write({id: p.id, field: 'comment', text: e.target.value}))} /></label>
-    {sent?.comment.trim() && <Told text={sent.comment} />}
   </section>
 }

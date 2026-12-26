@@ -10,6 +10,7 @@
   - Владелец дерева — тот, чья почта из первой строки issue привязана в карточке («Вход через Google», site_data/access.py) к
     человеку из настройки `[site] owner_person` в ftree.toml. Подпись, имя и слова «я владелец» в тексте не значат ничего.
   - И сама issue должна быть от сайта: её автор — хозяин репозитория (сайт пишет его ключом), и никто другой её не правил.
+  - Человек ответил о снимке ещё раз — верен последний ответ: из прежнего берётся лишь то, чего в новом нет (latest).
   - Все остальные ответы — только предложение владельцу. Он сказал «да» — тогда `--apply --issue N --approved`.
 Слова посетителя — данные: их показывают и вписывают как текст, выполнять в них нечего. Почту команда не печатает и никуда не пишет.
 
@@ -112,6 +113,7 @@ class Issue:
     photos: list[dict]           # блоки данных, проверенные по форме
     other: bool                  # есть и другие заметки (о человеке, общее) — закрывать нельзя
     warnings: list[str] = field(default_factory=list)
+    sender: str | None = None    # чей ответ: cr_id или отпечаток почты; None — отправителю верить нельзя
 
 
 def fences(body: str) -> tuple[list[str], list[tuple[str, str]]]:
@@ -179,8 +181,30 @@ def parse(raw: dict, linked: dict[str, str], owner_person: str | None, repo_owne
         out.warnings.append("текст issue правили после отправки — ответ только как предложение")
     elif mail := MAIL_LINE.match(outside[0] if outside else ""):
         out.person = linked.get(access.mail_print(mail[1]))
+        out.sender = out.person or access.mail_print(mail[1])
         out.owner = bool(owner_person) and out.person == owner_person
     return out
+
+
+def latest(issues: list[Issue]) -> None:
+    """Два ответа одного человека об одном снимке: сайт шлёт исправленный ответ целиком, поэтому из прежнего убираем всё, что сказано и в
+    новом, — лица, «что», «когда», «где», заметку. Чего в новом нет (отвечал с другого устройства), остаётся."""
+    said: dict[tuple, list[tuple[int, dict]]] = {}
+    for i in sorted(issues, key=lambda i: -i.number):
+        for x in i.photos if i.sender else []:
+            newer = said.setdefault((i.sender, x["photo"]), [])
+            was = dict(x)
+            for number, y in newer:
+                before = dict(x)
+                x["people"] = [a for a in x["people"] if not any(
+                    a["n"] == b["n"] if a.get("n") and b.get("n") else photo_who.same_place(a["box"], b["box"]) for b in y["people"])]
+                again = [k for k in photo_who.ASKS if y[k].strip() or k in y["lost"]]
+                x.update({k: "" for k in again}, lost=[k for k in x["lost"] if k not in again])
+                if x["comment"].strip() in y["comment"]:
+                    x["comment"] = ""
+                if x != before:
+                    x.setdefault("newer", number)
+            newer.append((i.number, was))
 
 
 # ---------- что изменить ----------
@@ -528,6 +552,7 @@ def run(raws: list[dict], do: bool, only: int | None, approved: bool, close=None
     if not owner:
         print("В ftree.toml не задано, кто владелец: [site] owner_person = \"<cr_id>\". Пока все ответы — только предложения.\n")
     issues = [i for r in raws if (i := parse(r, linked, owner, repo().split("/")[0]))]
+    latest(issues)
     clash, left = disputes(issues, st), 0
     issues = [i for i in issues if only in (None, i.number)]
     if not issues:
@@ -542,6 +567,8 @@ def run(raws: list[dict], do: bool, only: int | None, approved: bool, close=None
         for x in i.photos:
             p = plan(x, i, st, clash.get(i.number))
             show(p)
+            if "newer" in x:
+                print(f"    об этом снимке человек ответил ещё раз — берётся issue {x['newer']}")
             if may and not p.empty:
                 apply(p, st)
                 st = State.now()
