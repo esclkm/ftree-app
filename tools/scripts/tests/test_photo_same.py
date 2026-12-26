@@ -184,9 +184,9 @@ else:
         def test_seam_must_be_quiet(self):
             """Вокруг куска снимки одинаковы — берём; расходятся рисунком — был бы виден шов, не берём."""
             mask = np.hypot(*(np.mgrid[0:H, 0:W] - 350)) < 40
-            a, b = np.float32(self.stain), np.float32(self.wall)
+            a, b = [cv2.merge([np.float32(x)] * 3) for x in (self.stain, self.wall)]
             self.assertTrue(pm.good_seams(a, b, mask, 15)[350, 350])
-            self.assertFalse(pm.good_seams(a, b + np.float32(30 * noise(12, 6)), mask, 15).any())
+            self.assertFalse(pm.good_seams(a, b + np.float32(30 * noise(12, 6))[..., None], mask, 15).any())
 
         def test_stained_photo_scores_lower(self):
             pics = [cv2.merge([np.clip(x, 0, 255).astype("u1")] * 3) for x in (self.stain, self.wall)]
@@ -213,6 +213,33 @@ else:
             a, b = np.float32(dirty), np.float32(self.wall)
             self.assertTrue(pm.specks(a, b, con, con, 15)[500, 200])
             self.assertFalse(pm.specks(b, a, con, con, 15).any())
+
+        def test_hair_goes_whole_or_stays(self):
+            """Волосок с бледными концами закрывается весь; слишком большой не трогаем совсем — половинок не бывает."""
+            one = np.ones((H, W), "f4")
+            for half, whole in ((22, True), (70, False)):
+                hair = self.wall.copy()
+                for i in range(-half, half + 1):   # середина яркая, концы бледнее
+                    cv2.circle(hair, (350 + i, 350 + i // 3), 1, 174. if abs(i) > half * .5 else 240., -1)
+                got = pm.specks(np.float32(hair), np.float32(self.wall), one, one, 15)
+                line = [got[350 + i // 3, 350 + i] for i in range(-half, half + 1)]
+                self.assertEqual((all(line), any(line)), (whole, whole), half)
+
+        def test_hair_with_a_faint_tail_stays(self):
+            """Хвост волоска почти не виден: закрыть удалось бы только середину, поэтому волосок остаётся целым."""
+            one, wall = np.ones((H, W), "f4"), np.full((H, W), 150, "f4")
+            hair = wall.copy()
+            hair[349:352, 330:371] += 90
+            self.assertTrue(pm.specks(hair, wall, one, one, 15)[350, 350])
+            hair[349:352, 371:430] += 11
+            self.assertFalse(pm.specks(hair, wall, one, one, 15).any())
+
+        def test_only_dots_are_replaced_on_a_face(self):
+            """Точка на лице — соринка; пятно крупнее восьмой доли лица и точка в стороне сюда не относятся."""
+            mask = np.zeros((H, W), bool)
+            mask[300:310, 300:310] = mask[340:380, 300:340] = mask[600:610, 600:610] = True
+            got = pm.small_on_faces(mask, [(240, 240, 160, 200)])
+            self.assertEqual((got[305, 305], got[360, 320], got[605, 605]), (True, False, False))
 
     class OnDisk(unittest.TestCase):
         def setUp(self):
@@ -262,6 +289,41 @@ else:
             _, who, _, _, _ = pm.merge([a, b])
             self.assertEqual(len(np.unique(who[230:380, 250:350])), 1)
             self.assertGreater(len(np.unique(who)), 1)
+
+        def test_dot_on_a_face_goes(self):
+            """Точка на лице закрыта с другого снимка, остальное лицо — своё."""
+            dirty = shoot(scene(), 0, 1)
+            cv2.circle(dirty, (330, 330), 4, (30, 50, 90), -1)
+            a, b = self.put("a.jpg", glare(dirty, 150, 780, 110)), self.put("b.jpg", shoot(scene(), 0, 2))
+            al.faces = lambda img: [(225, 205, 150, 190)]
+            _, who, _, _, _ = pm.merge([a, b], chosen=0)
+            self.assertEqual(who[330, 330], 1)
+            self.assertLess((who[210:390, 230:370] == 1).mean(), .05)
+
+        def test_colour_blot_leaves_the_drawing(self):
+            """Цветная клякса поверх рисунка: цвет уходит, а рисунок и зерно остаются от основы."""
+            clean, other = [cv2.merge([shoot(scene(), 0, n)] * 3) for n in (1, 2)]
+            blot = clean.astype("f4")
+            spot = cv2.GaussianBlur(np.float32(np.hypot(*(np.mgrid[0:clean.shape[0], 0:clean.shape[1]] - 500)) < 28), (0, 0), 3)
+            blot += spot[..., None] * np.float32([45, -30, -15])
+            a = self.put("a.png", np.clip(blot, 0, 255).astype("u1"))
+            b = self.put("b.png", other)
+            res, _, _, _, report = pm.merge([a, b], chosen=0)
+            here = np.s_[480:520, 480:520]
+            tint = lambda x: (x[here].astype("f4") - x[here].mean(2, keepdims=True)).mean((0, 1))
+            self.assertLess(np.abs(tint(res) - tint(clean)).max(), 6)
+            grey = [x[here].mean(2) - x[here].mean() for x in (res.astype("f4"), np.clip(blot, 0, 255))]
+            if report["taken"][1]["places"] == 0:   # взят только оттенок — рисунок обязан быть свой
+                self.assertLess(np.abs(grey[0] - grey[1]).mean(), 2)
+
+        def test_tint_of_a_large_thing_stays(self):
+            """Большая вещь другого оттенка — другой свет при съёмке, а не клякса: цвет не трогаем."""
+            clean, other = [cv2.merge([shoot(scene(), 0, n)] * 3) for n in (1, 2)]
+            tinted = clean.astype("f4")
+            tinted[480:560, 200:560] += np.float32([25, -15, -10])
+            a, b = self.put("a.png", np.clip(tinted, 0, 255).astype("u1")), self.put("b.png", other)
+            with self.assertRaises(pm.Refuse):
+                pm.merge([a, b], chosen=0)
 
         def test_every_point_has_one_source(self):
             """Итог в заменённом месте — рисунок другого снимка с плавной поправкой света, а не среднее двух."""

@@ -2,8 +2,9 @@
 
 Правило: каждая точка итога взята с одного настоящего снимка, поправлены только яркость и цвет. Снимки не усредняем (теряется
 резкость) и ничего не дорисовываем. Основа — лучший снимок; с других берём только те места, где у основы явный дефект —
-блик, пятно, соринка, — а у другого там чисто. Мягкую тень основы осветляем по другому снимку, рисунок остаётся её. Лицо —
-целиком с одного снимка. Сомнение — не берём: итог не должен выйти хуже лучшего исходника.
+блик, пятно, соринка, — а у другого там чисто. Мягкую тень основы осветляем по другому снимку, рисунок остаётся её. С цветной
+кляксы берём с другого только оттенок. Лицо — целиком с одного снимка, кроме маленьких точек. Сомнение —
+не берём: итог не должен выйти хуже лучшего исходника.
 """
 from pathlib import Path
 
@@ -269,7 +270,8 @@ def good_seams(a, b, mask, detail):
     куском снимки расходятся — это край листа, чужая грязь или ошибка наложения, и кусок не берём."""
     n, lab = cv2.connectedComponents(mask.astype("u1"))
     keep = np.zeros(n, bool)
-    fa, fb = [cv2.GaussianBlur(x, (0, 0), 1.2) for x in (a, b)]
+    ink = cv2.GaussianBlur(a, (0, 0), 1.2) - cv2.GaussianBlur(b, (0, 0), 1.2)   # по цветам: клякса заметна цветом, а не яркостью
+    fa, fb = [cv2.GaussianBlur(x.mean(2), (0, 0), 1.2) for x in (a, b)]
     pad = int(detail) + 2
     for i in range(1, n):
         ys, xs = np.nonzero(lab == i)
@@ -282,7 +284,7 @@ def good_seams(a, b, mask, detail):
         tone = smooth(gap, detail / 2, ring)
         gap = np.abs(gap - tone)[ring]
         drawing = fa[spot][ring].std()
-        depth = np.median(np.abs((fa - fb)[spot][own > 0] - np.median(tone[ring])))   # насколько заметен сам дефект
+        depth = np.median(np.abs(ink[spot][own > 0] - np.median(ink[spot][ring], 0)), 0).max()   # насколько заметен сам дефект
         # свет вокруг тоже должен расходиться одинаково: иначе с одной стороны кусок ляжет ровно, с другой — ступенью
         keep[i] = np.quantile(gap, .8) < max(5, .3 * drawing, .4 * depth) and np.ptp(np.quantile(tone[ring], (.1, .9))) < 25
     return keep[lab]
@@ -303,17 +305,31 @@ def specks(a, b, ca, cb, detail):
     noise = max(3., 1.48 * float(np.median(np.abs(da))))
     other = cv2.dilate(np.abs(db), _disk(max(2, r / 2)))   # с запасом на сдвиг в пару точек
     m = (np.abs(da) > np.maximum(14, 5 * noise)) & (other < np.maximum(6, 2 * noise)) & (other < np.abs(da) / 3) & (cb > .7 * ca)
-    m = cv2.dilate(m.astype("u1"), _disk(1.5))
+    # сильное место — лишь часть соринки: берём её всю, до слабых концов. Закрытая наполовину волосинка хуже целой
+    weak = (np.abs(da) > np.maximum(10, 3.5 * noise)) & (np.abs(da) > 2 * np.abs(db))
+    weak = cv2.morphologyEx(np.pad((weak | m).astype("u1"), 9), cv2.MORPH_CLOSE, _disk(3))[9:-9, 9:-9]   # разрывы волоска
+    weak = cv2.dilate(weak, _disk(1.5))
+    _, whole = cv2.connectedComponents(weak)
+    strong = cv2.dilate(m.astype("u1"), _disk(1.5))
+    m = np.isin(whole, np.unique(whole[m])).astype("u1") * weak
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     if n > 30000:   # это не соринки, а зерно или сетка печати
         return np.zeros(m.shape, bool)
     near = cv2.dilate(lab.astype("f4"), _disk(r)).astype("i4")
     ring = (near > 0) & (cv2.dilate(m, _disk(2)) == 0)
     apart = np.bincount(near[ring], np.abs(fa - fb)[ring], n) / np.maximum(1, np.bincount(near[ring], minlength=n))
-    peak = np.bincount(lab[m > 0], np.abs(da)[m > 0], n) / np.maximum(1, np.bincount(lab[m > 0], minlength=n))
-    busy = np.bincount(near[ring], np.abs(da)[ring], n) / np.maximum(1, np.bincount(near[ring], minlength=n))
-    keep = np.zeros(n, "u1")   # busy: вокруг пятна свой рисунок (ветки, трава) — тогда и само пятно может быть рисунком
-    keep[1:] = ((st[1:, 4] >= 6) & (np.maximum(st[1:, 2], st[1:, 3]) < detail * 3) & (apart < .3 * peak)[1:] & (busy < .2 * peak)[1:])
+    peak = np.bincount(lab[strong > 0], np.abs(da)[strong > 0], n) / np.maximum(1, np.bincount(lab[strong > 0], minlength=n))
+    big = np.maximum(st[:, 2], st[:, 3]) > detail   # точку берём и у края рисунка, крупное — только на ровном: это может быть узор
+    busy = np.bincount(near[ring], np.where(big[near], np.abs(da), np.minimum(np.abs(da), np.abs(da - db)))[ring], n) / np.maximum(1, np.bincount(near[ring], minlength=n))
+    keep = np.zeros(n, "u1")   # busy: вокруг пятна у основы свой рисунок, которого на другом нет, — тогда и пятно может быть рисунком
+    keep[1:] = ((st[1:, 4] >= 6) & (st[1:, 4] < 2 * detail**2) & (np.maximum(st[1:, 2], st[1:, 3]) < detail * 6) & (apart < .3 * peak)[1:] & (busy < .2 * peak)[1:])
+    # у волоска за краем найденного виден ещё более бледный хвост: закрыть только середину — порвать волосок. Такой не трогаем
+    faint = cv2.morphologyEx(np.pad(((np.abs(da) > 2.5 * noise) & (np.abs(da) > 2 * np.abs(db)) | (m > 0)).astype("u1"), 9), cv2.MORPH_CLOSE, _disk(5))[9:-9, 9:-9]
+    _, long, box, _ = cv2.connectedComponentsWithStats(faint)
+    for i in np.flatnonzero(keep):
+        x, y, w, h = st[i][:4]
+        tail = box[np.unique(long[y:y + h, x:x + w][lab[y:y + h, x:x + w] == i])]
+        keep[i] = tail[:, 2:4].max() < max(1.8 * max(w, h), 1.2 * detail)
     return cv2.dilate(keep[lab], _disk(max(2, detail / 9))) > 0
 
 
@@ -355,6 +371,19 @@ def fit_edge(out, b, mask, detail):
     ring = (cv2.dilate(mask.astype("u1"), _disk(detail)) > 0) & ~mask
     diff = cv2.GaussianBlur(out - b, (0, 0), max(1, detail / 4))
     return b + smooth(diff, detail, ring)
+
+
+def small_on_faces(mask, boxes):
+    """Точки на лице: не больше восьмой доли его ширины. Черта лица крупнее, а рядом с точкой оба снимка одинаковы (это
+    проверит good_seams) — значит, лицо остаётся тем же, и менять его целиком незачем."""
+    out = np.zeros_like(mask)
+    _, lab, st, mid = cv2.connectedComponentsWithStats(mask.astype("u1"))
+    for x, y, fw, fh in boxes:
+        for i in range(1, len(st)):
+            near = x - .2 * fw < mid[i][0] < x + 1.2 * fw and y - .35 * fh < mid[i][1] < y + 1.2 * fh
+            if near and max(st[i][2:4]) < max(8, fw / 8):
+                out |= lab == i
+    return out
 
 
 def whole_faces(mask, boxes, lk_a, lk_b, seen_b):
@@ -429,7 +458,7 @@ def merge(paths_in: list[Path], checked=False, chosen: int | None = None):
     out = A.astype("f4")
     who = np.full((h, w), base, "u1")
     boxes = al.faces(A)
-    report["faces"] = len(boxes)
+    report["faces"], report["dyed"] = len(boxes), np.zeros((h, w), bool)
     warped, full = {}, {}
     for j in sorted((j for j in range(n) if j != base), key=lambda j: -marks[j]["score"]):
         B, m, sim, off = lay_exact(A, imgs[j], *onto(base, j))
@@ -448,8 +477,11 @@ def merge(paths_in: list[Path], checked=False, chosen: int | None = None):
         lb = look(np.clip(T, 0, 255).astype("u1"), detail)
         rough = fault(np.log(la["mean"] + 8), np.log(lb["mean"] + 8), detail)
         inks = np.clip(out, 0, 255), np.clip(T, 0, 255)
-        bad = blemishes(*inks, inside, detail) if marks[j]["sharp"] > .8 * marks[base]["sharp"] else np.zeros((h, w), bool)
-        bad = whole_faces(bad, boxes, la, lb, inside)
+        bad = np.zeros((h, w), bool)
+        if marks[j]["sharp"] > .8 * marks[base]["sharp"]:
+            bad = blemishes(*inks, inside, detail)
+        dots = small_on_faces(bad, boxes)
+        bad = whole_faces(bad & ~dots, boxes, la, lb, inside) | dots
         good = ok & ~(cv2.dilate(bad.astype("u1"), _disk(detail)) > 0)
         if good.mean() > .1:
             shift, gain = level(out, T, la, lb, good, detail * 5, rough, inside)
@@ -461,20 +493,32 @@ def merge(paths_in: list[Path], checked=False, chosen: int | None = None):
                 new = np.where((new > 200) & (new > out), np.maximum(out, np.minimum(200 + (new - 200) * .4, 235)), new)   # светлое не выжигать
                 out = np.clip(new, 0, 255)
             T = same_tone(out, B, good)
-        bad = good_seams(lum(np.clip(out, 0, 255).astype("u1")).astype("f4"), lum(np.clip(T, 0, 255).astype("u1")).astype("f4"), bad, detail)
+        bad = good_seams(out, np.clip(T, 0, 255), bad, detail)
+        # цветная клякса поверх рисунка: рисунок остаётся свой, с другого снимка — только оттенок. Черты лица это не меняет
+        tints = [x - x.mean(2, keepdims=True) for x in (out, np.clip(T, 0, 255))]   # один оттенок, без рисунка
+        dye = good_seams(out, np.clip(T, 0, 255), blemishes(*tints, inside, detail), detail)
+        # рядом с заменённым куском оттенок не трогаем: вышла бы каёмка; большое — это уже не клякса, а другой свет на вещи
+        _, blots, box, _ = cv2.connectedComponentsWithStats(dye.astype("u1"))
+        dye &= box[blots, 2:4].max(2) < detail * 6
+        dye &= ~np.isin(blots, np.unique(blots[cv2.dilate(bad.astype("u1"), _disk(detail / 2)) > 0]))
+        if dye.any():
+            out[dye] += (fit_edge(*tints, dye, detail) - tints[0])[dye]
+            out = np.clip(out, 0, 255)
+            report["dyed"] |= dye
         dirt = specks(lum(np.clip(out, 0, 255).astype("u1")).astype("f4"), lum(np.clip(T, 0, 255).astype("u1")).astype("f4"),
                       la["con"], lb["con"], detail) & inside & ~bad
         if marks[j]["sharp"] < .92 * marks[base]["sharp"]:   # на мягком снимке тонкая деталь тоже «пропадает» — соринкой её не считать
             dirt[:] = False
-        for x, y, fw, fh in boxes:   # соринка на лице может оказаться бликом в глазу — лица не трогаем
-            dirt[max(0, int(y - .1 * fh)):int(y + 1.1 * fh), max(0, int(x - .1 * fw)):int(x + 1.1 * fw)] = False
+        for x, y, fw, fh in boxes:   # на лице — только точки: длинная «соринка» там может быть бровью или морщиной
+            face = np.s_[max(0, int(y - .1 * fh)):int(y + 1.1 * fh), max(0, int(x - .1 * fw)):int(x + 1.1 * fw)]
+            dirt[face] &= small_on_faces(dirt, [(x, y, fw, fh)])[face]
         dirt &= who == base
         for mask, size_ in ((bad, detail), (dirt, max(3, detail / 4))):
             if mask.any():
                 out[mask] = fit_edge(out, T, mask, size_)[mask]
                 who[mask] = j
-        report["taken"][j] = {"places": float(bad.mean()), "dirt": float(dirt.mean())}
-    moved = float((who != base).mean())
+        report["taken"][j] = {"places": float(bad.mean()), "dirt": float(dirt.mean()), "dye": float(dye.mean())}
+    moved = float((who != base).mean()) + sum(t["dye"] for t in report["taken"].values())
     report["changed"] = moved
     if moved < .0008 and not report["light"]:
         raise Refuse(f"сводить незачем: на других снимках нет ничего, что улучшило бы лучший — «{paths_in[base].name}»", report)
@@ -551,7 +595,7 @@ def command(photos: list[Path], out: Path, checked: bool, prints: bool = False, 
     print(f"Основа — {names[main]}: " + ("выбрана глазами (--base)." if base else "лучшая сумма резкости, контраста и полноты за вычетом бликов, пятен и тени."))
     for j, t in rep["taken"].items():
         f = rep["fit"][j]
-        print(f"С {names[j]} взято: испорченные места — {t['places']:.1%} площади, соринки — {t['dirt']:.2%} "
+        print(f"С {names[j]} взято: испорченные места — {t['places']:.1%} площади, соринки — {t['dirt']:.2%}, только оттенок — {t['dye']:.2%} "
               f"(наложение: сходство {f['match']:.2f}, расхождение {f['shift']:.1f} точки)")
     if prints:
         print("Это разные бумажные отпечатки одного негатива: взятое с другого могло закрыть и грязь самой бумаги.")
@@ -562,6 +606,7 @@ def command(photos: list[Path], out: Path, checked: bool, prints: bool = False, 
     order = [main] + [j for j in range(len(photos)) if j != main]
     tint = np.array([COLORS[order.index(i) % len(COLORS)] for i in range(len(photos))], "f4")[who]   # серая — всегда основа
     share = np.where(who == main, .15, .6)[..., None]
+    tint, share = np.where(rep["dyed"][..., None] & (who == main)[..., None], np.float32(COLORS[1]), tint), np.where(rep["dyed"][..., None], .35, share)
     colored = (back * (1 - share) + tint * share).astype("u1")
     ps.save_image(out, result)
     ps.save_image(chart, colored)
