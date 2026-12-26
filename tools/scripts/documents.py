@@ -10,6 +10,8 @@
 Свойства описания (.md):
   cr_type: document · cr_id · title · kind (см. KINDS) · variant (у метрик: crops — вырезки записей,
   spreads — развороты целиком) · person + person_id (чей документ) · people (кто ещё назван) ·
+  places — необязательно: карточки мест, о которых документ (домовая книга — о доме), список '[[Имя карточки места]]';
+    документ встанет плиткой и на страницу места ·
   order: book — страницы в порядке самой книжки, а не по датам (трудовая: записи о работе и о поощрениях идут отдельно) ·
   access: closed — не для сайта (здоровье и т. п.) ·
   origin (семья / найдено) · obtained (откуда взято: архив и шифр или «дом на Садовой») ·
@@ -25,7 +27,7 @@ import sys
 from pathlib import Path
 
 import dates
-from cards.notes import LOADER
+from cards.notes import LOADER, as_list, link_target
 from paths import ROOT, SOURCES, TRANSCRIPTS, TREE, rel
 import yaml
 
@@ -82,6 +84,9 @@ def problems(md: Path) -> list[str]:
         out.append(f"нет карточки человека «{person}»")
     if md.parent.name != person:
         out.append(f"лежит в папке «{md.parent.name}», а документ — «{person}»")
+    for link in as_list(fm.get("places")):
+        if not (TREE / "places" / f"{link_target(link)}.md").exists():
+            out.append(f"places: нет карточки места «{link_target(link)}»")
     if not fm.get("obtained"):
         out.append("нет obtained — откуда взято")
     pages = fm.get("pages") or []

@@ -99,7 +99,7 @@
       }
     },
     "states_from": {
-      "description": "Эпохи не свои, а места выше (деревня → район → страна): номер этого места.",
+      "description": "Эпохи не свои, а места выше (деревня → район → страна): номер этого места. У дома — только за годы, когда он стоял (cards/houses.py, states_in).",
       "$ref": "common.schema.json#/$defs/Id"
     },
     "media": {
@@ -279,6 +279,13 @@
         "$ref": "common.schema.json#/$defs/Media"
       }
     },
+    "documents": {
+      "description": "Документы об этом месте (places в описании документа, 2_transcripts/documents): домовая книга дома… Закрытые (access: closed) сюда не попадают.",
+      "type": "array",
+      "items": {
+        "$ref": "person.schema.json#/$defs/Document"
+      }
+    },
     "house": {
       "description": "Только у дома (type: house): что за жильё, когда построен и когда его не стало, первый и последний год, когда в нём жили наши.",
       "type": "object",
@@ -300,9 +307,15 @@
           "$ref": "common.schema.json#/$defs/Date"
         },
         "from": {
+          "description": "Первый год, когда в доме жили наши.",
           "type": "integer"
         },
+        "from_after": {
+          "description": "Точное начало неизвестно: жили после года from.",
+          "const": true
+        },
         "to": {
+          "description": "Последний год; нет — живут или неизвестно, до какого года.",
           "type": "integer"
         }
       },

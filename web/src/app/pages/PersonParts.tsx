@@ -147,11 +147,10 @@ function PhotoAbout({m}: {m: Media}) {
   </>
 }
 
-/** «Документы» — паспорт, трудовая, метрики (2_transcripts/documents): плитка с первой страницей, нажатие — PDF,
+/** «Документы» человека или места — паспорт, трудовая, метрики (2_transcripts/documents): плитка с первой страницей, нажатие — PDF,
  *  «Текст» — страница с описанием и расшифровкой. Закрытых здесь нет (их не выгружает сборка); документ живого — по паролю. */
-export function Documents({p}: {p: PersonFile}) {
+export function Documents({docs = []}: {docs?: PersonFile['documents']}) {
   const t = useT(), lang = useLang(), href = useLinks()
-  const docs = p.documents ?? []
   if (!docs.length) return null
   return <section className="card" data-note-where={t('nw_docs')}>
     <h2><Icon name="texts" />{t('documents')} <span className="count">{docs.length}</span></h2>

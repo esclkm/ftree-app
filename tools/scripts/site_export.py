@@ -635,12 +635,14 @@ map_tab_houses|Дома|Domy|Casas|Homes
 houses_intro|Дома, где жила семья: кто в них жил и когда, как был устроен дом и что с ним стало.|Domy, w których mieszkała rodzina: kto i kiedy w nich mieszkał, jak były zbudowane i co się z nimi stało.|Las casas donde vivió la familia: quién vivió en ellas y cuándo, cómo eran y qué fue de ellas.|The homes where the family lived: who lived there and when, what the house was like and what became of it.
 houses_none|Пока ни одного дома.|Na razie żadnego domu.|Todavía no hay casas.|No homes yet.
 house_people|Кто жил в доме|Kto mieszkał w domu|Quién vivió en la casa|Who lived here
+house_lived|наши жили|rodzina mieszkała|la familia vivió|the family lived here
 house_residents|жили|mieszkało|vivieron|lived here
 house_built|построен|zbudowany|construida|built
 house_gone|дома не стало|domu już nie ma|la casa ya no existe|gone
 house_no_date|годы неизвестны|lata nieznane|años desconocidos|years unknown
 yr_until|до|do|hasta|until
 yr_since|с|od|desde|since
+yr_after|после|po|después de|after
 house_kind_private|свой дом|dom własny|casa propia|private house
 house_kind_apartment|квартира|mieszkanie|piso|flat
 house_kind_barrack|барак|barak|barracón|barrack
@@ -1986,12 +1988,12 @@ class SiteExtras(export.Extras):
     def progress(self, tree):
         return site_progress.build(tree)
 
-    def documents(self, pid):
-        """Документы человека; у названия — переводы (translations/<язык>/documents/<имя файла документа>.md)."""
+    def documents(self, cr_id):
+        """Документы человека или места (по cr_id); у названия — переводы (translations/<язык>/documents/<имя файла документа>.md)."""
         if not hasattr(self, "_doc_tr"):
             self._doc_tr = tr_store.load("documents")
         out = []
-        for x in person_documents()[0].get(pid, []):
+        for x in person_documents()[0].get(cr_id, []):
             x = dict(x)
             stem = x.pop("file", None)
             tr = {lang: t for lang, (tf, tb) in self._doc_tr.get(stem, {}).items()
@@ -2084,8 +2086,8 @@ def living(d):
 
 @functools.cache
 def person_documents():
-    """Документы людей для раздела «Документы» в профиле (2_transcripts/documents, правила — навык card-rules):
-    {cr_id человека: [{title, kind, years, cover, pdf, doc, pages, private}]}, по годам. Закрытые (`access: closed`) —
+    """Документы для раздела «Документы» в профиле и на странице места (2_transcripts/documents, правила — навык card-rules):
+    {cr_id человека или места: [{title, kind, years, cover, pdf, doc, pages, private}]}, по годам. Закрытые (`access: closed`) —
     не на сайт вовсе. У живого обложка и PDF — по паролю (как doc_scans_of_living); у умершего PDF открыт, если в тексте
     документа нет почты, телефона и номера дома (сам PDF — сканы без текста, lock_files_with_contacts его не прочтёт)."""
     import documents
@@ -2106,12 +2108,14 @@ def person_documents():
         if pdf and not private:
             open_pdfs.add("/" + N(pdf))
         named = [people[n] for x in as_list(f.get("people")) if (n := N(str(x)).strip("[]\"")) in people]
-        for w in {x["id"]: x for x in [d, *named]}.values():  # и у всех, кто назван в документе (people), — у каждого в профиле
-            out.setdefault(w["id"], []).append({
+        shown = {w["id"]: private or living(w) for w in [d, *named]}  # и у всех, кто назван в документе (people), — у каждого в профиле
+        shown |= {places[n]["id"]: private for x in as_list(f.get("places")) if (n := link_target(x)) in places}
+        for cr_id, locked in shown.items():
+            out.setdefault(cr_id, []).append({
                 "title": str(f.get("title") or N(md.stem)), "kind": f.get("kind"), "years": N(md.stem).split(" — ")[0],
                 "file": N(md.stem),
                 "cover": cover, "pdf": "/" + pdf if pdf else None, "doc": doc_id(md), "pages": len(pages),
-                "origin": f.get("origin"), "private": private or living(w)})
+                "origin": f.get("origin"), "private": locked})
     for ds in out.values():
         ds.sort(key=lambda x: x["years"])
     return out, open_pdfs

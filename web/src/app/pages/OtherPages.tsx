@@ -15,7 +15,7 @@ import {PlaceAbout, PlaceLinks, PlaceText} from '../PlaceParts'
 import {HouseChips, HouseResidents} from '../Houses'
 import {PersonLink} from './PersonPage'
 import {photosOf, Videos} from '../Videos'
-import {MediaGallery} from './PersonParts'
+import {Documents, MediaGallery} from './PersonParts'
 import {Pin} from '../notes/Pin'
 import {NoteScope} from '../notes/scope'
 import {FixForm} from '../notes/Send'
@@ -53,6 +53,7 @@ export function PlacePage() {
     </section>}
     {pl.media && <MediaGallery media={pl.media} ix={ix} title={t('place_family_photos')} />}
     <Videos media={pl.media} />
+    <Documents docs={pl.documents} />
     <PlacePhotos placeId={pl.id} />
     <PlaceText pl={pl} />
     <PlaceLinks pl={pl} ix={ix} />

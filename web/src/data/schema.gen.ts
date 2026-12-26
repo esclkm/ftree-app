@@ -143,7 +143,17 @@ export interface SiteIndex {
        * Что за жильё: private — свой дом, apartment — квартира, barrack — барак, dorm — общежитие, hut — хата, изба (надписи — house_<вид>).
        */
       kind?: "private" | "apartment" | "barrack" | "dorm" | "hut";
+      /**
+       * Первый год, когда в доме жили наши.
+       */
       from?: number;
+      /**
+       * Точное начало неизвестно: жили после года from.
+       */
+      from_after?: true;
+      /**
+       * Последний год; нет — живут или неизвестно, до какого года.
+       */
       to?: number;
       /**
        * Сколько людей в нём жило (по событиям).
@@ -893,6 +903,10 @@ export interface PlaceFile {
     };
   };
   /**
+   * Документы об этом месте (places в описании документа, 2_transcripts/documents): домовая книга дома… Закрытые (access: closed) сюда не попадают.
+   */
+  documents?: Document[];
+  /**
    * Только у дома (type: house): что за жильё, когда построен и когда его не стало, первый и последний год, когда в нём жили наши.
    */
   house?: {
@@ -902,7 +916,17 @@ export interface PlaceFile {
     kind?: "private" | "apartment" | "barrack" | "dorm" | "hut";
     built?: GDate;
     gone?: GDate;
+    /**
+     * Первый год, когда в доме жили наши.
+     */
     from?: number;
+    /**
+     * Точное начало неизвестно: жили после года from.
+     */
+    from_after?: true;
+    /**
+     * Последний год; нет — живут или неизвестно, до какого года.
+     */
     to?: number;
   };
   /**
