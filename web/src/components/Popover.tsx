@@ -14,7 +14,7 @@ export function Popover({icon, title, label, className, children}: {icon: string
   }, [open])
   return (
     <div className="popover" ref={box}>
-      <button ref={button} className={(label ? 'account-btn' : 'icon-btn') + (open ? ' on' : '')} title={title} aria-label={label ? `${title}: ${label}` : title} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={button} className={(label ? 'account-btn' : 'icon-btn') + (open ? ' on' : '')} title={title} aria-label={label && label !== title ? `${title}: ${label}` : title} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={icon} />{label && <span>{label}</span>}
       </button>
       {open && <div className={'card popover-body ' + (className || '')}>{children}</div>}

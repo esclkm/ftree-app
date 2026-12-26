@@ -888,7 +888,7 @@ s_google|Войти через Google|Zaloguj się przez Google|Entrar con Googl
 s_why|Чтобы отправить, нужно войти. Написанное останется здесь.|Aby wysłać, trzeba się zalogować. Tekst tu zostanie.|Para enviar hay que entrar. Lo escrito se quedará aquí.|You need to log in to send. What you wrote will stay here.
 s_seen|Если почта ещё не привязана к дереву, владелец сайта увидит её и ваше имя из Google, чтобы понять, кто вы.|Jeśli adres nie jest jeszcze powiązany z drzewem, właściciel strony zobaczy go razem z Twoim imieniem z Google, żeby wiedzieć, kim jesteś.|Si el correo aún no está vinculado al árbol, el dueño del sitio lo verá junto con su nombre de Google, para saber quién es usted.|If your email is not linked to the tree yet, the site owner will see it and your Google name, to work out who you are.
 a_login|Войти|Zaloguj|Entrar|Log in
-a_menu|Вы вошли|Zalogowano|Ha entrado|You are logged in
+a_menu|Вы вошли|Zalogowano|Ha entrado|Logged in
 a_out|Выйти|Wyloguj się|Salir|Log out
 a_wait|Доступ ещё не подтверждён|Dostęp nie jest jeszcze potwierdzony|El acceso aún no está confirmado|Access is not confirmed yet
 a_granted|Доступ открыт. Войдите через Google ещё раз.|Dostęp jest otwarty. Zaloguj się przez Google jeszcze raz.|El acceso está abierto. Entre con Google otra vez.|Access is open. Log in with Google once more.

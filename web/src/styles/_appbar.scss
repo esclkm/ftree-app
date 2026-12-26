@@ -35,6 +35,16 @@
   .ic { width: 22px; height: 22px; }
 }
 
+// узкий экран компьютера: шапка в одну строку на всех языках — сначала теснее, потом разделы без значков (подписи остаются)
+@media (min-width: 701px) and (max-width: 1400px) {
+  .appbar { gap: 8px 12px; nav { gap: 2px; } nav a { padding: 8px; } }
+  .brand { margin-right: 0; }
+}
+@media (min-width: 701px) and (max-width: 1240px) {
+  .appbar { padding: 8px 12px; nav a .ic { display: none; } }
+  .notes-btn .ic { display: none; }
+}
+
 // телефон: первая строка — название и язык; вторая — шесть разделов на всю ширину, значок и подпись под ним
 @include phone {
   .appbar {

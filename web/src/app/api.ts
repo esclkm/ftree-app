@@ -22,7 +22,7 @@ export const dataQuery: BaseQueryFn<string, unknown, LoadError> = async path => 
 export interface Me {
   on: boolean      // отправка заметок настроена
   google: boolean  // вход через Google настроен
-  who: 'guest' | 'linked' | 'unlinked' | 'password'
+  who: 'guest' | 'linked' | 'unlinked' | 'password' | 'none'  // none — сервера входа нет: копия сайта в папке, сервер разработки
   mail: string | null
   person?: string    // привязанному — его номер в дереве
   granted?: boolean  // почту уже привязали, осталось войти ещё раз
@@ -48,12 +48,14 @@ export const api = createApi({
     research: b.query<ResearchFile, string>({query: v => `research.json?v=${encodeURIComponent(v)}`}),  // «Что ещё искать»
     review: b.query<ReviewFile, string>({query: v => `review.json?v=${encodeURIComponent(v)}`}),  // «Сверка»
     progress: b.query<ProgressFile, string>({query: v => `progress.json?v=${encodeURIComponent(v)}`}),  // «Состояние дерева», «Что нового»
-    // Кто вошёл и можно ли отправить заметку владельцу. Один ответ и для шапки, и для отправки. Отказ или сервер разработки
-    // (вместо ответа — главная) — null: в шапке «Войти», кнопок отправки нет.
+    // Кто вошёл и можно ли отправить заметку владельцу. Один ответ и для шапки, и для отправки. Проверка входа всегда отвечает JSON;
+    // вместо него страница или 404 — её здесь нет (none), «Войти» вело бы в никуда. Отказ — null, сбой связи или хостинга — ошибка: «Войти» остаётся.
     sender: b.query<Me | null, void>({
       queryFn: async () => {
         try {
           const r = await fetch('/api/notes'), json = (r.headers.get('content-type') ?? '').includes('json')
+          if (!json && (r.ok || r.status === 404)) return {data: {on: false, google: false, who: 'none', mail: null}}
+          if (!json && r.status >= 500) return {error: {status: 'network', path: 'api/notes'}}
           const x = r.ok && json ? await r.json() as Me : null
           return {data: x?.who ? x : null}
         } catch { return {error: {status: 'network', path: 'api/notes'}} }
