@@ -12,6 +12,7 @@ import paths
 
 HEAD = ("снимок_1", "снимок_2", "решение", "файл", "дата", "имена")
 ONE, DIFFERENT, MERGED = "один кадр, берём", "разные кадры", "свели в"
+SAME = "один кадр"   # какой из снимков брать, ещё не сказано: пара остаётся в «ждут решения»
 
 
 def key(path: Path) -> str:
@@ -42,6 +43,11 @@ def load() -> dict[tuple[str, str], list[str]]:
         return {}
     rows = [ln.split("\t") for ln in f.read_text(encoding="utf-8").splitlines()[1:] if ln.strip()]
     return {pair(r[0], r[1]): r[2:] for r in rows if len(r) == len(HEAD)}
+
+
+def closed() -> dict[tuple[str, str], list[str]]:
+    """Пары, о которых решено всё: их больше не показываем."""
+    return {k: v for k, v in load().items() if v[0] != SAME}
 
 
 def decide(files: list[Path], answer: str, result: Path | None = None) -> int:

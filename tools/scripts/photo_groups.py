@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Какие снимки должны стоять рядом: одна съёмка, одно событие, один период. Снимки разные — здесь ничего не удаляют.
 
-  rodo photo-groups suggest [--new <снимки>] [--same <новый>=<прежний> …] [--write] [--no-scene]
+  rodo photo-groups suggest [--new <снимки>] [--same <новый>=<прежний> …] [--write] [--no-scene] [--json ФАЙЛ]
       найти такие снимки и показать; --new — только группы, куда входит хотя бы один из этих снимков;
       --same — новый снимок повторяет прежний (так сказал photo-same): встаёт в его группы, ничего не ищем;
       --write — записать в файл групп: уверенное сразу (decision = "сама"), остальное — вопросом (decision = "?");
+      --json — предложенное ещё и сюда, для программ (так зовёт photo_watch.py);
       --no-scene — не сличать обстановку на кадрах (быстрее, и не нужен OpenCV)
   rodo photo-groups check          файл групп: все снимки нашлись, никто не попал в две группы одного уровня
   rodo photo-groups list           что в файле
@@ -549,6 +550,7 @@ def main(argv=None) -> int:
     s.add_argument("--same", nargs="+", default=[], metavar="НОВЫЙ=ПРЕЖНИЙ")
     s.add_argument("--write", action="store_true")
     s.add_argument("--no-scene", action="store_true")
+    s.add_argument("--json", type=Path)
     sub.add_parser("check")
     sub.add_parser("list")
     s = sub.add_parser("sheet")
@@ -576,6 +578,9 @@ def main(argv=None) -> int:
             print(f"\n{'В ГРУППУ' if g['decision'] in USED else 'ВОПРОС'} · {g['level']} · {g.get('when') or 'год неизвестен'} · {g['title']}"
                   + (f"  (пополнение группы {g['extends'] + 1})" if g["extends"] is not None else ""))
             print("\n".join([*(f"    {x}" for x in g["photos"]), *(f"  почему: {w}" for w in g["why"])]))
+        if a.json:
+            a.json.write_text(json.dumps([{k: g.get(k) for k in ("level", "decision", "title", "when", "photos", "why")} for g in found],
+                                         ensure_ascii=False, indent=1), encoding="utf-8")
         sure = sum(g["decision"] in USED for g in found)
         print(f"\nСнимков: {len(new | same.keys() or photos)}, сравнений обстановки: {len(look) - len(late)}, секунд: {time.time() - start:.0f}; "
               f"в группы: {sure}, вопросов: {len(found) - sure}")

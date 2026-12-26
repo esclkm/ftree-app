@@ -5,7 +5,9 @@
 со всеми прежними (photo_same.py find) и по каждому отвечает: новое / такое уже есть и прежнее лучше / такое уже есть и
 новое лучше / можно свести / посмотреть глазами. Для повторов сразу готовит лист сравнения, а где можно свести — черновик.
 Черновики лежат в кэше (photo_watch/), не в дереве и не в облаке. Нашлись повторы — уведомление и строка в сводке при старте
-разговора; нет — без шума. Сомнительные пары — на одном листе на пачку. Время пачки ограничено (LIMIT): не уложились —
+разговора; нет — без шума. Потом
+те же снимки получает photo_groups.py: что из них — та же съёмка или событие; итог один, в файл групп ничего не пишется.
+Сомнительные пары — на одном листе на пачку. Время пачки ограничено (LIMIT): не уложились —
 черновика не будет, только ответ, который снимок лучше. Карточки, описи и 1_sources не меняет, ничего не удаляет: решает человек.
 
 Когда запускается. macOS зовёт при изменении папок, которые были при установке, и ещё раз в 15 минут: вложенные папки,
@@ -208,14 +210,41 @@ def judge_asked(st: dict) -> list[dict]:
 
 def waiting(st: dict) -> list[dict]:
     """Что ждёт решения: пара не решена, и оба снимка ещё лежат в папках. Имена — нынешние."""
-    known, where = decided.load(), {row[2]: f for f, row in st["index"].items()}
-    out = []
+    known, where = decided.closed(), {row[2]: f for f, row in st["index"].items()}
+    said, out = decided.load(), []
     for r in st["pending"]:
         first, *rest = r["keys"]
         left = [k for k in rest if decided.pair(first, k) not in known and k in where]
         if first in where and left:
-            out.append(r | {"files": [where[first], *(where[k] for k in left)]})
+            sure = {v[0] for k in left if (v := said.get(decided.pair(first, k)))}
+            out.append(r | {"files": [where[first], *(where[k] for k in left)], "one": decided.SAME in sure})
     return out
+
+
+def suggest_groups(batch: dict) -> list[dict]:
+    """Какие из новых снимков — та же съёмка или то же событие, что другие (photo_groups.py suggest). Повторы передаём
+    как «новый=прежний»; сомнительные пары — нет: сначала решить, повтор ли это. В файл групп ничего не пишем."""
+    out = DRAFTS / "группы.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.unlink(missing_ok=True)
+    same = [f"{new}={old}" for new, old in batch["same"].items()]
+    if not batch["new"] and not same:
+        return []
+    r = subprocess.run([str(paths.PY), str(Path(__file__).with_name("photo_groups.py")), "suggest", "--json", str(out),
+                        *(["--new", *batch["new"]] if batch["new"] else []), *(["--same", *same] if same else [])],
+                       cwd=paths.ROOT, capture_output=True, text=True)
+    if not out.exists():
+        raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or [f"код {r.returncode}"])[-1])
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def open_groups(st: dict) -> list[dict]:
+    """Предложенные группы, которых ещё нет в файле групп (с любым ответом), и снимки которых не пропали."""
+    if not st.get("groups"):
+        return []
+    import photo_groups as pg
+    there, known = {Path(f).name for f in st["index"]}, [{pg.key(x) for x in g["photos"]} for g in pg.load()]
+    return [g for g in st["groups"] if any(x in there for x in g["photos"]) and not any({pg.key(x) for x in g["photos"]} <= k for k in known)]
 
 
 def say(rows: list[dict]) -> str:
@@ -266,9 +295,21 @@ def cmd_run() -> int:
             if rows:
                 st["batch"] = {"at": f"{t0:%Y-%m-%d %H:%M}", "rows": rows}
                 WATCH.log(f"{batch_line(rows)}; {(datetime.datetime.now() - t0).seconds} с")
-            WATCH.save(st)
-            if found := say([r for r in rows if "keys" in r]):
-                _watch.notify(f"Фото: {len(rows)}. {found[0].upper() + found[1:]} — ждёт решения")
+            WATCH.save(st)   # повторы записаны; события — отдельно: не нашлись или сломались — повторы уже на месте
+            groups = []
+            if rows:
+                try:
+                    groups = suggest_groups(last_batch(st))
+                except (RuntimeError, ValueError) as e:
+                    WATCH.log(f"события не подобрались: {e}")
+                    st["batch"]["groups_error"] = str(e)
+                st["groups"] = open_groups(st) + groups
+                st["batch"]["seconds"] = (datetime.datetime.now() - t0).seconds
+                WATCH.log(f"предложено групп: {len(groups)}; вся пачка — {st['batch']['seconds']} с")
+                WATCH.save(st)
+            found = [say([r for r in rows if "keys" in r]), f"рядом с другими: {len(groups)}" if groups else ""]
+            if text := ", ".join(filter(None, found)):
+                _watch.notify(f"Фото: {len(rows)}. {text[0].upper() + text[1:]} — ждёт решения")
             if new and not ready:
                 break
     return 0
@@ -280,7 +321,8 @@ def cmd_install() -> int:
             print("Сейчас идёт сверка — повторить через пару минут.")
             return 1
         if not load():
-            st = {"root": str(paths.ROOT), "index": {}, "seen": [], "pending": [], "ask": [], "batch": None, "error": "", "ready": False}
+            st = {"root": str(paths.ROOT), "index": {}, "seen": [], "pending": [], "ask": [], "batch": None, "error": "", "ready": False,
+                  "groups": []}
             take(st, list(on_disk()))
             WATCH.save(st)
             print(f"Уже лежащее считается сверенным: {len(st['index'])}.")
@@ -359,6 +401,8 @@ def cmd_status(*how) -> int:
                 print(f"  повтор: {r['file']}\n    прежний — людей, год и событие взять у него: {r['old']}")
             elif r["answer"] == "broken":
                 print(f"  {ANSWERS['broken']}: {r['file']} — {r['why']}")
+        if e := st["batch"].get("groups_error"):
+            print(f"  события не подобрались: {e}")
     if new := unseen(st):
         print(f"Ещё не сверены: {len(new)}")
     if st["ask"]:
@@ -368,6 +412,8 @@ def cmd_status(*how) -> int:
     for r in rows:
         best = next((f for f, row in st["index"].items() if row[2] == r.get("best")), "")
         print(f"\n— {ANSWERS[r['answer']]}: {r['why']}")
+        if r["one"]:
+            print("    решено: один кадр; осталось выбрать, какой снимок брать")
         if r.get("number"):
             print(f"    на листе — пара {r['number']}{'; уже смотрели: ' + r['looked'] if r.get('looked') else ''}")
         for f in r["files"]:
@@ -377,6 +423,11 @@ def cmd_status(*how) -> int:
                 print(f"    {name}: {f}")
     if rows:
         print("\nРешили — rodo photo-same decide <снимок> <снимок> --best <снимок> | --different | --merged <файл>")
+    if groups := open_groups(st):
+        print(f"\nПредлагается поставить рядом: {len(groups)} (навык photo-groups; в файл групп не записано)")
+        for g in groups:
+            print(f"\n— {g['level']}, {g['when'] or 'год неизвестен'}: {g['title']}{'' if g['decision'] != '?' else ' — под вопросом'}")
+            print("\n".join([*(f"    {x}" for x in g["photos"]), *(f"    почему: {w}" for w in g["why"][:2])]))
     return 0
 
 
@@ -398,6 +449,8 @@ def note() -> str | None:
         out.append(f"фото: ещё не сверены {len(new)} — сверяются в фоне")
     if rows := waiting(st):
         out.append(f"фото ждут решения — {say(rows)} (навык photo-same; rodo photo-watch status)")
+    if groups := open_groups(st):
+        out.append(f"фото — поставить рядом: предложений {len(groups)} (навык photo-groups; rodo photo-watch status)")
     if st["error"]:
         out.append(f"сверка фото не вышла: {st['error']}")
     return "; ".join(out) or None

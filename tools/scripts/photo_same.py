@@ -16,8 +16,9 @@
       для программы: который лучше, черновик сведения, если он есть, и лист сравнения; ответ — JSON (так зовёт photo_watch.py)
   rodo photo-same looks <снимок> <снимок> [ещё пара…] --out <лист.jpg>
       один лист на все пары, которые надо посмотреть глазами
-  rodo photo-same decide <снимок> <снимок> [ещё…] --best <снимок> | --different | --merged <файл>
-      запомнить решение; хранится в дереве (3_research/tree_data/photo_same.tsv), карточек не меняет. Передумали — позвать ещё раз
+  rodo photo-same decide <снимок> <снимок> [ещё…] --best <снимок> | --different | --merged <файл> | --same
+      запомнить решение; хранится в дереве (3_research/tree_data/photo_same.tsv), карточек не меняет. Передумали — позвать ещё раз;
+      --same — один кадр, а какой снимок брать, ещё не решено: пара остаётся в «ждут решения»
 
 find делит найденное на пять групп: копия файла; один кадр (можно сводить); вырезка из большого снимка; посмотреть
 глазами; другой кадр той же сцены (не сводить). Одна это карточка или два отпечатка
@@ -342,7 +343,7 @@ def show(res: dict) -> None:
 
 def hide_decided(res: dict) -> int:
     """Убрать из найденного то, о чём уже решили; возвращает, сколько групп убрано."""
-    known = decided.load()
+    known = decided.closed()
     gone = 0
     for what in ("copy", "same", "look", "other") if known else ():
         rows = res["groups"][what]
@@ -351,7 +352,7 @@ def hide_decided(res: dict) -> int:
     return gone
 
 
-def decide(photos: list[Path], best: Path | None, different: bool, merged: Path | None) -> int:
+def decide(photos: list[Path], best: Path | None, different: bool, merged: Path | None, same: bool = False) -> int:
     photos = list(dict.fromkeys(p.resolve() for p in photos))
     if missing := [p for p in (*photos, *filter(None, (best, merged))) if not p.is_file()]:
         print("Нет файла: " + ", ".join(map(str, missing)))
@@ -359,7 +360,7 @@ def decide(photos: list[Path], best: Path | None, different: bool, merged: Path 
     if len(photos) < 2 or best and best.resolve() not in photos:
         print("Нужно хотя бы два разных снимка." if len(photos) < 2 else "--best — один из этих снимков.")
         return 2
-    answer = decided.DIFFERENT if different else decided.ONE if best else decided.MERGED
+    answer = decided.SAME if same else decided.DIFFERENT if different else decided.ONE if best else decided.MERGED
     n = decided.decide(photos, answer, best or merged)
     print(f"Запомнил: {answer}{' ' + (best or merged).name if best or merged else ''} (пар: {n}). Карточки не менял. "
           f"Файл решений — {paths.rel(paths.PHOTO_DECIDED)}, в git.")
@@ -394,6 +395,7 @@ def main(argv=None) -> int:
     how = d.add_mutually_exclusive_group(required=True)
     how.add_argument("--best", type=Path, help="один кадр, берём этот снимок")
     how.add_argument("--different", action="store_true", help="это разные кадры")
+    how.add_argument("--same", action="store_true", help="один кадр; какой брать — решим потом")
     how.add_argument("--merged", type=Path, help="один кадр, свели в этот файл")
     a = ap.parse_args(argv)
     if a.cmd == "find":
@@ -406,7 +408,7 @@ def main(argv=None) -> int:
             a.json.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
         return 0
     if a.cmd == "decide":
-        return decide(a.photos, a.best, a.different, a.merged)
+        return decide(a.photos, a.best, a.different, a.merged, a.same)
     sys.modules.setdefault("photo_same", sys.modules[__name__])   # _photo_merge берёт приговор отсюда, а не из второй копии
     import _photo_merge
     if a.cmd == "pair":

@@ -19,6 +19,7 @@ import paths  # noqa: E402
 import photo_watch as pw  # noqa: E402
 import sync  # noqa: E402
 
+SUGGEST = pw.suggest_groups
 PHOTO_PY = paths.PHOTO_VENV / "bin" / "python"
 DRAW = """
 import sys; sys.path.insert(0, sys.argv[1])
@@ -81,15 +82,19 @@ class Watching(unittest.TestCase):
         for f in (pw.WATCH.state, paths.PHOTO_DECIDED):
             f.unlink(missing_ok=True)
         shutil.rmtree(pw.DRAFTS, ignore_errors=True)
-        self.told, self.asked = [], []
+        self.told, self.asked, self.batches, self.groups = [], [], [], []
         for target, name, new in ((_watch, "notify", self.told.append), (pw, "WAIT", 0), (pw.os, "nice", lambda n: 0),
-                                  (pw, "start", lambda: None), (pw.WATCH, "install", lambda *a: self.asked.append(a) or "")):
+                                  (pw, "start", lambda: None), (pw, "suggest_groups", self.suggest), (pw.WATCH, "install", lambda *a: self.asked.append(a) or "")):
             patch = mock.patch.object(target, name, new)
             patch.start()
             self.addCleanup(patch.stop)
         self.old = self.put("old", "old.jpg")
         self.quiet(pw.cmd_install)
         pw.WATCH.save(pw.load() | {"ready": True})   # прежние снимки в кэш заранее — отдельный тест
+
+    def suggest(self, batch):
+        self.batches.append(batch)
+        return self.groups
 
     def put(self, pic, name):
         out = self.box / name
@@ -187,6 +192,46 @@ class Watching(unittest.TestCase):
             pw.cmd_run()
             pw.cmd_run()
         find.assert_called_once()
+
+    def test_events_go_into_the_same_summary(self):
+        """Повтор уходит в подбор событий как «новый: прежний», новый — как новый; итог один; записали группу — не напоминаем."""
+        again, other = self.put("again", "again.jpg"), self.put("other", "other.jpg")
+        self.groups = [{"level": "событие", "decision": "?", "title": "Праздник", "when": "1980", "photos": ["other.jpg", "old.jpg"], "why": ["стол"]}]
+        pw.cmd_run()
+        self.assertEqual(self.batches, [{"new": [paths.rel(other)], "same": {paths.rel(again): paths.rel(self.old)}, "look": {}}])
+        self.assertEqual(self.told, ["Фото: 2. Повторов: 1, рядом с другими: 1 — ждёт решения"])
+        self.assertIn("поставить рядом: предложений 1", pw.note())
+        self.assertIn("Праздник", self.quiet(pw.cmd_status))
+        import photo_groups
+        self.assertFalse(photo_groups.FILE.exists())
+        with mock.patch.object(photo_groups, "load", return_value=[{"photos": ["old.jpg", "other.jpg"], "decision": "нет"}]):
+            self.assertEqual(pw.open_groups(pw.load()), [])
+
+    def test_repeats_survive_broken_events(self):
+        self.put("again", "again.jpg")
+        with mock.patch.object(pw, "suggest_groups", side_effect=RuntimeError("опись не читается")):
+            self.assertEqual(pw.cmd_run(), 0)
+        self.assertEqual(self.answers(), {"again.jpg": "old"})
+        self.assertIn("опись не читается", self.quiet(pw.cmd_status))
+
+    def test_real_suggest_command_answers(self):
+        """Настоящий photo_groups.py понимает, что ему передают, и файла групп не создаёт."""
+        import photo_groups
+        manifest = paths.ROOT / "media" / "manifest.jsonl"   # опись медиа есть в любом настоящем дереве
+        manifest.parent.mkdir(exist_ok=True)
+        manifest.touch()
+        again = self.put("again", "again.jpg")
+        got = SUGGEST({"new": [paths.rel(self.put("other", "other.jpg"))], "same": {paths.rel(again): paths.rel(self.old)}, "look": {}})
+        self.assertIsInstance(got, list)
+        self.assertFalse(photo_groups.FILE.exists())
+
+    def test_same_without_a_choice_still_waits(self):
+        again = self.put("again", "again.jpg")
+        pw.cmd_run()
+        decided.decide([self.old, again], decided.SAME)
+        [row] = pw.waiting(pw.load())
+        self.assertTrue(row["one"])
+        self.assertIn("решено: один кадр", self.quiet(pw.cmd_status))
 
     def test_late_batch_names_the_best_without_a_draft(self):
         """Вышло время на пачку — черновика нет, но лучший назван; прежний снимок отдан для людей и года."""
