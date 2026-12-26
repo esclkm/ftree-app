@@ -12,6 +12,8 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {fit, type OutNote} from '../src/app/notes/outbox'
+import {issue, readNotes} from '../site_assets/functions/_notes.js'
 import {netlifyToml, writeFunctions} from '../scripts/site.mjs'
 
 const MAIN = 'https://main.example', MIRROR = 'https://mirror.example', WORKER = 'https://worker.example'
@@ -652,5 +654,38 @@ describe('зеркала', () => {
     expect(r.status).toBe(201)
     expect(got).toEqual({url: `${MAIN}/api/notes`, method: 'POST', body: '{"a":1}', origin: WORKER, cookie: 'c=1', said: WORKER})
     expect(netlifyToml(SITE, 'k', MIRROR).match(/from = "\/\*"/g)).toHaveLength(2)
+  })
+})
+
+describe('сколько влезает в одну отправку: страница считает заранее, сервер принимает', () => {
+  const sender = {mail: `${'a'.repeat(60)}@example.com`, person: 'aaa-001-aaa-001', site: 'https://a-rather-long-name.example.pages.dev'}
+  const shot = (i: number, faces: number, words = 'Иван Дубовой'): OutNote => ({type: 'photo', id: String(10000000 + i), page: `/ru/who/${10000000 + i}`, title: 'Двое на скамье у дома', what: 'Кто на фото', comment: i % 3 ? '' : words,
+    who: {people: Array.from({length: faces}, (_, n) => ({n: n + 1, box: [0.1234, 0.2, 0.3, 0.4567], answer: 'yes', person: 'aaa-001-aaa-001', label: words})), what: words, when: 'лето 1967', where: '', lost: ['where'], collection: 'Альбом Дубовых'}})
+  const accept = (what: object) => issue(readNotes(JSON.stringify({name: '', leave_empty: '', ...what})), sender).body.length
+  it.each<[string, OutNote[]]>([['по три человека', Array.from({length: 130}, (_, i) => shot(i, 3))], ['по одному', Array.from({length: 130}, (_, i) => shot(i, 1))],
+    ['большие группы', Array.from({length: 40}, (_, i) => shot(i, 5 + i))], ['обратные кавычки', Array.from({length: 60}, (_, i) => shot(i, 4, '`'.repeat(100)))],
+    ['длинные куски страниц', Array.from({length: 60}, (_, i) => ({type: 'person', id: `x${i}`, page: `/ru/people/a_${i}`, title: 'Анна', what: 'опечатка', quote: 'я '.repeat(1500), comment: 'нет\n'.repeat(900)}))]])(
+    '%s: каждая часть проходит, все заметки уходят по разу', (_, all) => {
+      let left = all
+      const gone: string[] = []
+      while (left.length) {
+        const {notes} = fit({general: '', notes: left})
+        const size = accept({general: '', notes})
+        expect(notes.length === 50 || notes.length === left.length || size > 45_000).toBe(true)  // не дробим зря
+        gone.push(...notes.map(n => n.id))
+        left = left.filter(n => !notes.includes(n))
+      }
+      expect(gone.toSorted()).toEqual(all.map(n => n.id).toSorted())
+    })
+  it('одна заметка больше предела: остальные уходят, её пробуем одну — отказ скажет сервер', () => {
+    const huge = {...shot(0, 150, 'я'.repeat(120)), comment: 'я'.repeat(4000)}, small = shot(1, 1)
+    expect(fit({general: '', notes: [huge, small]}).notes).toEqual([small])
+    expect(fit({general: '', notes: [huge]}).notes).toEqual([huge])
+    expect(() => accept({general: '', notes: [huge]})).toThrow('long')
+  })
+  it('общее уходит вместе с заметками и место занимает', () => {
+    const what = fit({general: 'я'.repeat(4000), notes: Array.from({length: 80}, (_, i) => shot(i, 5))}, 'Анна')
+    expect(what.general).toHaveLength(4000)
+    expect(accept({...what, name: 'Анна'})).toBeLessThanOrEqual(60_000)
   })
 })

@@ -10,44 +10,56 @@ import {useLogin} from '../Account'
 import {useSenderQuery} from '../api'
 import {useLang, useT} from '../i18n'
 import {useSubject} from './scope'
-import {type Collected, draftKey, keep, keepStash, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED, type What} from './outbox'
+import {type Collected, draftKey, fit, keep, keepStash, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED, type What} from './outbox'
 import {Preview} from './Preview'
 
-const NAME = 'sender-name', WAIT = 'send-wait', PAUSE = 15 * 60  // сервер берёт одну отправку в 15 минут (_notes.js)
+const NAME = 'sender-name', WAIT = 'send-wait', PAUSE = 15 * 60  // сервер берёт одну отправку в 15 минут с одной учётной записи (_notes.js)
 
-/** Сколько минут ждать (в конце — 0) и «ждать столько-то секунд»: пересчитывается само */
-function useWait(): [number, (seconds: number) => void] {
-  const [{until, now}, set] = useState(() => ({until: Number(recall(WAIT)) || 0, now: Date.now()}))
+// Чьё ожидание — отпечаток почты: вошли с другой, и ждать не надо. Самой почты в памяти браузера нет.
+const mark = (mail: string) => String([...mail].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 7))
+/** Сколько минут этому человеку ждать (в конце — 0) и «ждать столько-то секунд»: пересчитывается само. Помнит и другая страница. */
+function useWait(mail: string): [number, (seconds: number) => void] {
+  const [{until, whose, now}, set] = useState(() => { const [end, by = ''] = recall(WAIT).split(':'); return {until: Number(end) || 0, whose: by, now: Date.now()} })
+  // дольше четверти часа сервер не держит: больше — значит, на устройстве перевели часы, и ждать нечего
+  const left = whose === mark(mail) && until - now <= PAUSE * 1000 ? Math.max(0, until - now) : 0, on = left > 0
   useEffect(() => {
-    if (!until) return
+    if (!on) return
     const timer = setInterval(() => set(x => ({...x, now: Date.now()})), 5000)
     return () => clearInterval(timer)
-  }, [until])
-  const wait = useCallback((seconds: number) => { const at = Date.now(), end = at + seconds * 1000; keep(WAIT, String(end)); set({until: end, now: at}) }, [])
-  return [Math.max(0, Math.ceil((until - now) / 60_000)), wait]
+  }, [on])
+  const wait = useCallback((seconds: number) => {
+    const at = Date.now(), end = at + seconds * 1000, by = mark(mail)
+    keep(WAIT, `${end}:${by}`)
+    set({until: end, whose: by, now: at})
+  }, [mail])
+  return [Math.ceil(left / 60_000), wait]
 }
 
-/** Отправить и узнать итог: send → true, только если сервер подтвердил. minutes — сколько ждать до следующей отправки. */
+/** Отправить и узнать итог: send → что ушло, только если сервер подтвердил, иначе null. Не влезло всё (fit) — уходит, сколько берёт сервер;
+ *  sum — сколько заметок ушло и сколько осталось. minutes — сколько ждать до следующей отправки. */
 export function useSend() {
   const {data: me, isError, refetch} = useSenderQuery(), login = useLogin().google
-  const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null), [minutes, wait] = useWait()
+  const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null), [minutes, wait] = useWait(me?.mail ?? '')
+  const [sum, setSum] = useState({sent: 0, left: 0})
   const going = useRef(false)  // второе нажатие, пока идёт первое: кнопка ещё не успела погаснуть
-  const send = useCallback(async (what: What, name = recall(NAME), trap = '') => {
-    if (going.current) return false
+  const send = useCallback(async (all: What, name = recall(NAME), trap = ''): Promise<What | null> => {
+    if (going.current) return null
+    const what = fit(all, name)
     going.current = true
     setSending(true)
     setDone(null)
     const r = await post({...what, name, leave_empty: trap})
     going.current = false
     setSending(false)
-    if (!r) return false
+    if (!r) return null
+    setSum({sent: what.notes.length, left: all.notes.length - what.notes.length})
     setDone(r.kind)
     if (r.kind === 'limit') wait(r.seconds)
     if (r.kind === 'sent') wait(PAUSE)
     if (r.kind === 'login') void refetch()
-    return r.kind === 'sent'
+    return r.kind === 'sent' ? what : null
   }, [refetch, wait])
-  return {me, isError, login, sending, done, setDone, minutes, send}
+  return {me, isError, login, sending, done, setDone, sum, minutes, send}
 }
 
 interface SendBoxProps {
@@ -62,7 +74,7 @@ interface SendBoxProps {
 /** Кнопка «Посмотреть и отправить», окно предпросмотра и итог. Отправляет только последняя кнопка в окне. */
 export function SendBox({from, store, all = false, single = false, onComment, onSent}: SendBoxProps) {
   const t = useT(), lang = useLang(), loc = useLocation(), page = all ? '' : pageOf(loc.pathname)
-  const {me, login, sending, done, setDone, minutes, send: ship} = useSend()
+  const {me, login, sending, done, setDone, sum, minutes, send: ship} = useSend()
   const [{open, picks}, setStash] = useState<Stash>(() => recallStash(store) ?? {open: false, picks: UNPICKED})
   const [name, setName] = useState(() => recall(NAME)), [trap, setTrap] = useState('')
   const opener = useRef<HTMLButtonElement>(null), status = useRef<HTMLParagraphElement>(null)
@@ -77,9 +89,9 @@ export function SendBox({from, store, all = false, single = false, onComment, on
   const total = from.items.length + (from.general.trim() ? 1 : 0)
   const send = useCallback(async () => {
     const out = selected(from, picks, lang)
-    const sent: Collected = {general: out.general, items: from.items.filter(n => picks.on.includes(n.key))}
-    if (!await ship(out, name, trap)) return
-    onSent(sent)
+    const on = from.items.filter(n => picks.on.includes(n.key)), gone = await ship(out, name, trap)
+    if (!gone) return
+    onSent({general: gone.general, items: on.filter((_, i) => gone.notes.includes(out.notes[i]))})
     setStash({open: false, picks: UNPICKED})
     keepStash(store, null)
   }, [from, picks, lang, name, trap, onSent, ship, store])
@@ -90,7 +102,7 @@ export function SendBox({from, store, all = false, single = false, onComment, on
     was.current = open
   }, [open, done])
   if (!me?.on) return null
-  const message = done === 'limit' ? minutes > 0 && t('s_limit', minutes) : done && t(`s_${done}`)
+  const message = done === 'limit' ? minutes > 0 && t('s_limit', minutes) : done && t(`s_${done}`) + (done === 'sent' && sum.left ? ` ${t('s_left', sum.left)}` : '')
   const result = message && <p ref={status} tabIndex={-1} className={`send-status ${done}`} role={done === 'sent' ? 'status' : 'alert'}>{message}</p>
   return <div className="send-box">
     <button type="button" ref={opener} className="btn send-btn" onClick={look} disabled={!total || (single && !from.items[0].comment.trim())}>

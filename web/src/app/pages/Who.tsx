@@ -135,6 +135,7 @@ function Tile({p, a, coll, to}: {p: WhoPhoto; a?: PhotoAnswer; coll: string; to:
 export function WhoPage() {
   const t = useT(), href = useLinks(), {id} = useParams(), {photos, done, colls, ix, isError} = useWho(), answers = useAppSelector(s => s.who)
   const {shown, query} = useFilter(photos, ix), [marking, setMarking] = useState(false)
+  const {from, sent} = useOutgoing({photos, done, colls, answers})
   const solved = done?.find(x => x.id === id), p = photos?.find(x => x.id === id) ?? solved, title = p && (plainText(p.title) || t('w_untitled'))
   useEffect(() => { if (title) document.title = `${title} — ${t('w_title')} — ${t('site')}` }, [title, t])
   if (isError) return <Status state="error" />
@@ -156,22 +157,28 @@ export function WhoPage() {
     {coll && <p className="who-from"><b>{t('w_coll')}:</b> <Link to={`${href.at('/who')}?c=${p.collection}`}>{coll}</Link></p>}
     <PhotoForm key={p.id} p={p} a={answers[p.id]} ix={ix} marking={marking} onMarking={setMarking} />
     {/* обводят человека — главная кнопка тогда «Готово» у снимка, и полоса уступает ей место */}
-    <div hidden={marking} className="who-dock"><Bar p={p} a={answers[p.id]} coll={coll} prev={prev && at(prev)} next={next && {id: next.id, to: at(next)}} all={href.at('/who') + query}
-      waiting={[...photos, ...(done ?? [])].filter(x => { const a = answers[x.id]; return x.id !== p.id && a && toNote(x, a, 'ru') }).length} /></div>
+    <div hidden={marking} className="who-dock"><Bar p={p} a={answers[p.id]} prev={prev && at(prev)} next={next && at(next)} all={href.at('/who') + query} from={from} onSent={sent} /></div>
   </div>
 }
 
-/** На списке — отправка всех отвеченных снимков разом (один снимок отправляет полоса под ним, who/Bar.tsx). Ничего не отвечено — блока нет; отправка на сайте не настроена — так и сказано. */
-function SendAnswers({photos, done, colls, answers}: {photos: WhoPhoto[]; done?: WhoPhoto[]; colls: Colls; answers: WhoState}) {
-  const t = useT(), lang = useLang(), dispatch = useAppDispatch(), {data: me, isError} = useSenderQuery()
+interface Asked { photos?: WhoPhoto[]; done?: WhoPhoto[]; colls: Colls; answers: WhoState }
+/** Все отвеченные снимки одной отправкой — и списку, и полосе под снимком. sent — убрать ушедшее; что поменяли, пока шло, остаётся */
+function useOutgoing({photos, done, colls, answers}: Asked) {
+  const lang = useLang(), dispatch = useAppDispatch()
   const {from, was} = useMemo(() => {
     // разобрали, пока человек отвечал, — его слова всё равно уходят
-    const made = [...photos, ...(done ?? [])].flatMap(p => { const a = answers[p.id], n = a && toNote(p, a, lang, collName(colls, p.collection)); return n ? [[n, a] as [Note, PhotoAnswer]] : [] })
+    const made = [...(photos ?? []), ...(done ?? [])].flatMap(p => { const a = answers[p.id], n = a && toNote(p, a, lang, collName(colls, p.collection)); return n ? [[n, a] as [Note, PhotoAnswer]] : [] })
     return {from: {general: '', items: made.map(x => x[0])} as Collected, was: new Map(made)}
   }, [photos, done, colls, answers, lang])
-  const comment = useCallback((key: string, text: string) => dispatch(whoActions.write({id: key.replace('photo:', ''), field: 'comment', text})), [dispatch])
   const sent = useCallback((x: Collected) => dispatch(whoActions.sent(Object.fromEntries(
     x.items.flatMap(n => { const a = was.get(n); return a ? [[n.subject.id, a]] : [] })))), [dispatch, was])
+  return {from, sent}
+}
+
+/** На списке — отправка всех отвеченных снимков разом, с предпросмотром (без него то же делает полоса под снимком, who/Bar.tsx). Ничего не отвечено — блока нет; отправка на сайте не настроена — так и сказано. */
+function SendAnswers({photos, done, colls, answers}: Asked) {
+  const t = useT(), dispatch = useAppDispatch(), {data: me, isError} = useSenderQuery(), {from, sent} = useOutgoing({photos, done, colls, answers})
+  const comment = useCallback((key: string, text: string) => dispatch(whoActions.write({id: key.replace('photo:', ''), field: 'comment', text})), [dispatch])
   // блок остаётся и после отправки: в нём — «Отправлено»
   return <section className={from.items.length ? 'card who-send' : 'who-send empty'}>
     {from.items.length > 0 && <><b>{t('w_ready', from.items.length)}</b><p>{t(me?.on === false || isError ? 'w_off' : 'w_saved')}</p></>}

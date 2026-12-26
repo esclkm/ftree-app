@@ -63,6 +63,33 @@ export function keepStash(key: string, x: Stash | null): void {
 
 // ---------- отправка ----------
 
+// Пределы сервера (_notes.js): заметок, байт в запросе, знаков в issue. Не влезло — он откажет всему, поэтому лишнее оставляем сами.
+const MAX_NOTES = 50, MAX_BYTES = 200_000, MAX_BODY = 60_000
+const framed = (s = '') => s && s.length + 30 + 2 * Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1))  // подпись и рамка
+/** Сколько знаков займёт заметка в issue — с небольшим запасом вверх (с настоящим сервером сверяет notesServer.test.ts) */
+function room({type, id, page, title, what, photo, quote, comment, who}: OutNote): number {
+  let sum = 105 + 2 * page.length + (page.match(/_/g)?.length ?? 0) + id.length  // заголовок и ссылка на страницу
+  for (const s of [title, what, photo, quote, comment]) sum += framed(s) || 0
+  if (type !== 'photo') return sum
+  // ответ о снимке: словами (до 28 знаков на человека, кроме имени) и данными для программы, где ` — шесть знаков
+  const data = JSON.stringify({...who, comment}), people = who?.people ?? []
+  const said = [...people.map(p => p.label || p.person || ''), who?.what, who?.when, who?.where, who?.collection].join('\n')
+  return sum + 195 + (framed(said) || 0) + data.length + 5 * (data.match(/`/g)?.length ?? 0)
+    + people.reduce((n, p) => n + 28 + (p.person ? 0 : 14) + (p.label ? 0 : 11), 0)
+}
+const bytes = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length + 1
+/** Что войдёт в одну отправку: общее и заметки по порядку, сколько берёт сервер. Не вошла и первая — пробуем её одну: сервер скажет почему. */
+export function fit(what: What, name = ''): What {
+  let body = 900 + (framed(name) || 0) + (framed(what.general) || 0), size = bytes({name, general: what.general}) + 100
+  const notes = what.notes.filter(n => {
+    const b = room(n), s = bytes(n)
+    if (body + b > MAX_BODY || size + s > MAX_BYTES) return false
+    body += b; size += s
+    return true
+  }).slice(0, MAX_NOTES)
+  return {general: what.general, notes: notes.length || what.general.trim() ? notes : what.notes.slice(0, 1)}
+}
+
 const KNOWN = new Set(['login', 'long', 'daily', 'unsure'])
 let busy = false
 /** Отправить. null — предыдущая отправка ещё идёт (второе нажатие подряд). «Отправлено» — только ответ 201 от самого сервера. */

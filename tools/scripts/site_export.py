@@ -924,6 +924,7 @@ s_frag_back|Вернуть текст|Przywróć tekst|Recuperar el texto|Put th
 s_frag_gone|Текст со страницы не уйдёт.|Tekst ze strony nie zostanie wysłany.|El texto de la página no se enviará.|The text from the page will not be sent.
 s_sending|Отправляем…|Wysyłamy…|Enviando…|Sending…
 s_sent|Отправлено владельцу сайта. Спасибо!|Wysłano do właściciela strony. Dziękujemy!|Enviado al dueño del sitio. ¡Gracias!|Sent to the site owner. Thank you!
+s_left|Не поместилось в одну отправку: {0}. Всё осталось здесь, отправьте позже.|Nie zmieściło się w jednej wysyłce: {0}. Wszystko tu zostało, wyślij później.|No cupo en un solo envío: {0}. Todo sigue aquí; envíelo más tarde.|Did not fit in one go: {0}. It is all still here, send it later.
 s_limit|Не отправлено: можно раз в 15 минут. Следующая отправка — через {0} мин. Текст остался здесь.|Nie wysłano: można raz na 15 minut. Następna wysyłka za {0} min. Tekst tu został.|No se ha enviado: se puede una vez cada 15 minutos. Próximo envío en {0} min. El texto sigue aquí.|Not sent: you can send once every 15 minutes. Next one in {0} min. Your text is still here.
 s_daily|Не отправлено: сегодня заметок уже слишком много. Попробуйте завтра, текст остался здесь.|Nie wysłano: dziś jest już za dużo notatek. Spróbuj jutro, tekst tu został.|No se ha enviado: hoy ya hay demasiadas notas. Inténtelo mañana; el texto sigue aquí.|Not sent: there are too many notes today. Try tomorrow, your text is still here.
 s_long|Не отправлено: слишком длинно. Сократите текст или отправьте частями.|Nie wysłano: za długie. Skróć tekst albo wyślij w częściach.|No se ha enviado: es demasiado largo. Acorte el texto o envíelo por partes.|Not sent: too long. Shorten the text or send it in parts.
@@ -1120,15 +1121,13 @@ w_ready|Готово к отправке. Снимков: {0}|Gotowe do wysłani
 w_skip_photo|Пропустить снимок|Pomiń zdjęcie|Saltar esta foto|Skip this photo
 w_count|Отмечено {0} из {1} · сохранено на этом устройстве|Zaznaczono {0} z {1} · zapisane na tym urządzeniu|Marcado {0} de {1} · guardado en este dispositivo|Marked {0} of {1} · saved on this device
 w_kept|Сохранено на этом устройстве|Zapisane na tym urządzeniu|Guardado en este dispositivo|Saved on this device
-w_send_next|Отправить и дальше|Wyślij i dalej|Enviar y seguir|Send and continue
-w_later|Дальше, отправлю потом|Dalej, wyślę później|Seguir, enviaré luego|Continue, send later
-w_onward|Дальше|Dalej|Seguir|Continue
 w_to_all|Ко всем снимкам|Do wszystkich zdjęć|A todas las fotos|To all photos
-w_thanks|Отправлено. Спасибо!|Wysłano. Dziękujemy!|Enviado. ¡Gracias!|Sent. Thank you!
-w_login_send|Войти и отправить|Zaloguj się i wyślij|Entrar y enviar|Log in and send
-w_unsent|Ещё не отправлено снимков: {0}|Jeszcze niewysłane zdjęcia: {0}|Fotos sin enviar todavía: {0}|Photos not sent yet: {0}
-w_wait|Следующая отправка — через {0} мин. Отвечайте дальше: потом отправите всё разом со списка снимков.|Następna wysyłka za {0} min. Odpowiadaj dalej: potem wyślesz wszystko naraz z listy zdjęć.|Próximo envío en {0} min. Siga respondiendo: luego lo enviará todo junto desde la lista de fotos.|You can send again in {0} min. Keep answering: later you can send everything at once from the photo list.
-w_name_box|Скажите, кто в новой рамке, — тогда можно отправить.|Powiedz, kto jest w nowej ramce — wtedy można wysłać.|Diga quién está en el marco nuevo y podrá enviarlo.|Say who is in the new frame, then you can send.
+w_next|Готово, следующий снимок|Gotowe, następne zdjęcie|Listo, siguiente foto|Done, next photo
+w_send_all|Отправить всё ({0})|Wyślij wszystko ({0})|Enviar todo ({0})|Send all ({0})
+w_login_all|Войти и отправить всё ({0})|Zaloguj się i wyślij wszystko ({0})|Entrar y enviar todo ({0})|Log in and send all ({0})
+w_sent_n|Отправлено снимков: {0}. Спасибо!|Wysłane zdjęcia: {0}. Dziękujemy!|Fotos enviadas: {0}. ¡Gracias!|Photos sent: {0}. Thank you!
+w_wait|Следующая отправка через {0} мин, ответы сохранены.|Następna wysyłka za {0} min, odpowiedzi są zapisane.|Próximo envío en {0} min; las respuestas están guardadas.|You can send again in {0} min, your answers are saved.
+w_name_box|Скажите, кто в новой рамке: без этого она не уйдёт.|Powiedz, kto jest w nowej ramce: bez tego nie zostanie wysłana.|Diga quién está en el marco nuevo: sin eso no se enviará.|Say who is in the new frame: it will not be sent without that.
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward

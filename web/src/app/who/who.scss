@@ -105,7 +105,7 @@ html:has(.who-bar) { scroll-padding-bottom: 190px; }  // поле, в котор
 @media (max-width: 800px) {
   .who { --who-free: 190px; }
   .who-dock { margin-inline: -6px; }
-  .who-bar-do { flex: 1 1 100%; &:has(> :nth-child(3)) > .yes { flex-basis: 100%; order: -1; } }
+  .who-bar-do { flex: 1 1 100%; > :nth-child(3) { flex-basis: 100%; } }
   .who-bar-do .who-btn { flex: 1 1 auto; padding: 8px 12px; &.who-prev { flex: 0 1 auto; margin: 0; } }
   .who-form { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .who-view { position: static; }

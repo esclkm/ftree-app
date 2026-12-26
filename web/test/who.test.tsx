@@ -31,7 +31,7 @@ function newStore(): AppStore {
   Object.assign(window, {requestAnimationFrame: undefined})
   try { return makeStore() } finally { window.requestAnimationFrame = frame }
 }
-let root: Root, posted: Payload[], me: object, store: AppStore, reply: () => Response | Promise<Response>
+let photos: WhoFile['photos'], root: Root, posted: Payload[], me: object, store: AppStore, reply: () => Response | Promise<Response>
 const json = (x: object, status = 200) => new Response(JSON.stringify(x), {status, headers: {'content-type': 'application/json'}})
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -40,11 +40,12 @@ beforeEach(() => {
   sessionStorage.clear()
   provide({dict: inject('sampleUi').i18n, icons: inject('sampleUi').icons})
   posted = []
+  photos = [pair, crowd]
   reply = () => json({sent: true}, 201)
   me = {on: true, google: true, who: 'linked', mail: 'anna@example.com'}
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/data/index.json')) return json(index)
-    if (url.startsWith('/data/who.json')) return json({schema: 'who/1', collections, photos: [pair, crowd], done: [solved]})
+    if (url.startsWith('/data/who.json')) return json({schema: 'who/1', collections, photos, done: [solved]})
     if (url !== '/api/notes') return json({}, 404)
     if (init?.method !== 'POST') return json(me)
     posted.push(JSON.parse(String(init.body)))
@@ -282,109 +283,170 @@ const buttons = () => [...bar().querySelectorAll<HTMLElement>('.who-bar-do > *')
 const title = () => document.querySelector('.who-title')!.textContent
 
 describe('полоса под снимком', () => {
-  it('ответа нет — «Пропустить»; есть ответ, рамка или правка поля — «Отправить и дальше»', async () => {
+  const other = {[crowd.id]: {people: {1: {answer: 'unknown'}}, added: []}}
+  const main = () => bar().querySelector<HTMLElement>('.yes')?.textContent
+  const sendAll = (n: number) => [...bar().querySelectorAll<HTMLButtonElement>('button')].find(x => x.textContent === `Отправить всё (${n})`)!
+  it('ответа нет — «Пропустить»; есть ответ, рамка или правка поля — «Готово, следующий снимок», и оно ничего не отправляет', async () => {
     await mount(PAGE)
     expect(buttons()).toEqual(['Пропустить снимок'])
     await press(row('1'), 'Да')
     expect(bar().textContent).toContain('Отмечено 1 из 2 · сохранено на этом устройстве')
-    expect(buttons()).toEqual(['Отправить и дальше', 'Дальше, отправлю потом'])
+    expect(buttons()).toEqual(['Отправить всё (1)', 'Готово, следующий снимок'])
+    expect(main()).toBe('Готово, следующий снимок')
     await press(row('1'), 'Изменить')
     expect(buttons()).toEqual(['Пропустить снимок'])
     await type(document.querySelectorAll('.who-about textarea')[1], 'лето 1967')
-    expect(buttons()).toEqual(['Отправить и дальше', 'Дальше, отправлю потом'])
-    await reopen('/ru/who/11111111')
+    expect(main()).toBe('Готово, следующий снимок')
+    await press(bar(), 'Готово, следующий снимок')
+    expect(title()).toContain('Снимок без подписи')
+    expect(posted).toHaveLength(0)
+    expect(buttons()).toEqual(['Предыдущий', 'Отправить всё (1)', 'Ко всем снимкам'])  // здесь ответа нет, но неотправленное есть
+    expect(main()).toBeUndefined()
     await act(async () => { store.dispatch({type: 'who/mark', payload: {id: crowd.id, box: [0.5, 0.5, 0.6, 0.6]}}) })
     expect(bar().textContent).toContain('Отмечено 0 из 2')
     expect(bar().textContent).toContain('Скажите, кто в новой рамке')
-    expect(bar().querySelector<HTMLButtonElement>('button.yes')!.disabled).toBe(true)
+    expect(buttons()).toEqual(['Предыдущий', 'Отправить всё (1)', 'Ко всем снимкам'])  // рамка без имени не считается
+    expect(main()).toBe('Ко всем снимкам')
   })
-  it('уходит только этот снимок, открывается следующий, там — «Отправлено»; второе нажатие подряд не отправляет', async () => {
-    localStorage.setItem('who-answers', JSON.stringify({[crowd.id]: {people: {1: {answer: 'unknown'}}, added: []}}))
+  it('«Отправить всё»: оба снимка одной отправкой, снимок тот же; второе нажатие подряд не отправляет', async () => {
+    localStorage.setItem('who-answers', JSON.stringify(other))
     await mount(PAGE)
     await press(row('1'), 'Да')
     let ok = (_: Response) => {}
     reply = () => new Promise(r => { ok = r })
-    const main = bar().querySelector<HTMLButtonElement>('button.yes')!
-    await act(async () => { main.click(); main.click() })
-    expect(main.disabled).toBe(true)
-    await act(async () => main.click())
+    const button = sendAll(2)
+    await act(async () => { button.click(); button.click() })
+    expect(button.disabled).toBe(true)
+    await act(async () => button.click())
     expect(posted).toHaveLength(1)
-    expect(posted[0].notes.map(n => n.id)).toEqual([pair.id])
-    expect(title()).toContain('Двое')
+    expect(posted[0].notes.map(n => n.id)).toEqual([pair.id, crowd.id])
     await act(async () => ok(json({sent: true}, 201)))
-    expect(title()).toContain('Снимок без подписи')
-    expect(Object.keys(store.getState().who)).toEqual([crowd.id])
+    expect(title()).toContain('Двое')
+    expect(bar().textContent).toContain('Отправлено снимков: 2. Спасибо!')
+    expect(store.getState().who).toEqual({})
+    expect(buttons()).toEqual(['Готово, следующий снимок'])
+    await press(bar(), 'Готово, следующий снимок')
+    expect(bar().textContent).not.toContain('Спасибо')
   })
-  it('отправлено: спасибо на следующем снимке; 15 минут сервер не берёт — полоса так и говорит и ведёт дальше', async () => {
+  it('ответили ещё, пока отправка шла: новый ответ остаётся', async () => {
+    localStorage.setItem('who-answers', JSON.stringify(other))
     await mount(PAGE)
     await press(row('1'), 'Да')
-    await press(bar(), 'Отправить и дальше')
-    expect(bar().textContent).toContain('Отправлено. Спасибо!')
+    let ok = (_: Response) => {}
+    reply = () => new Promise(r => { ok = r })
+    await act(async () => sendAll(2).click())
+    await press(row('2'), 'Не знаю')
+    await act(async () => ok(json({sent: true}, 201)))
+    expect(Object.keys(store.getState().who)).toEqual([pair.id])
+    expect(Object.keys(store.getState().who[pair.id].people)).toEqual(['1', '2'])
+    expect(sendAll(1).disabled).toBe(true)
+  })
+  it('пока отправлялось, перешёл дальше и ответил там — тот ответ цел; ушёл на список — отправленное убрано', async () => {
+    await mount(PAGE)
+    await press(row('1'), 'Да')
+    let ok = (_: Response) => {}
+    reply = () => new Promise(r => { ok = r })
+    await act(async () => sendAll(1).click())
+    await press(bar(), 'Готово, следующий снимок')
     await press(row('1'), 'Не знаю')
-    expect(bar().textContent).toContain('Следующая отправка — через 15 мин')
-    expect(buttons()).toEqual(['Предыдущий', 'Ко всем снимкам'])
-    localStorage.setItem('send-wait', String(Date.now() - 1))
-    await reopen('/ru/who/11111111')
-    expect(buttons()).toEqual(['Предыдущий', 'Отправить', 'Ко всем снимкам'])
-    await press(bar(), 'Отправить')  // последний снимок: остаёмся
-    expect(posted).toHaveLength(2)
+    await press(document, 'Все снимки')
+    await act(async () => ok(json({sent: true}, 201)))
+    expect(Object.keys(store.getState().who)).toEqual([crowd.id])
+  })
+  it('лимит идёт: отправка погашена, сказано сколько ждать, переход работает; помнит и после закрытия; с другой почтой не ждём', async () => {
+    await mount(PAGE)
+    await press(row('1'), 'Да')
+    await act(async () => sendAll(1).click())
+    await press(row('1'), 'Да')
+    const waits = () => {
+      expect(bar().textContent).toContain('Следующая отправка через 15 мин, ответы сохранены')
+      expect(sendAll(1).disabled).toBe(true)
+    }
+    waits()
+    await press(bar(), 'Готово, следующий снимок')
     expect(title()).toContain('Снимок без подписи')
-    expect(bar().textContent).toContain('Отправлено. Спасибо!')
-    expect(buttons()).toEqual(['Предыдущий', 'Ко всем снимкам'])
+    waits()
+    await reopen(PAGE)
+    waits()
+    expect(localStorage.getItem('send-wait')).not.toContain('anna')
+    me = {on: true, google: true, who: 'linked', mail: 'ivan@example.com'}
+    await reopen(PAGE)
+    expect(sendAll(1).disabled).toBe(false)
+    me = {on: true, google: true, who: 'linked', mail: 'anna@example.com'}
+    const later = Date.now() + 15 * 60_000 + 1000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    await reopen(PAGE)
+    expect(sendAll(1).disabled).toBe(false)
+  })
+  it('ожидание не гасит отправку со списка: решает сервер, как и с заметками', async () => {
+    await mount(PAGE)
+    await press(row('1'), 'Да')
+    await act(async () => sendAll(1).click())
+    await press(row('1'), 'Да')
+    await reopen('/ru/who')
+    await press(document, 'Посмотреть и отправить')
+    await act(async () => document.querySelector<HTMLElement>('dialog footer button')!.click())
+    expect(posted).toHaveLength(2)
+  })
+  it('больше, чем сервер берёт за раз: уходит 50, остальные целы и сказано сколько; со списка — так же', async () => {
+    photos = Array.from({length: 120}, (_, i) => ({...crowd, id: String(10000000 + i)}))
+    localStorage.setItem('who-answers', JSON.stringify(Object.fromEntries(photos.map(p => [p.id, other[crowd.id]]))))
+    await mount(`/ru/who/${photos[0].id}`)
+    await act(async () => sendAll(120).click())
+    expect(posted[0].notes).toHaveLength(50)
+    expect(bar().textContent).toContain('Отправлено снимков: 50. Спасибо!')
+    expect(bar().textContent).toContain('Не поместилось в одну отправку: 70')
+    expect(sendAll(70).disabled).toBe(true)
+    await reopen('/ru/who')
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    await press(document, 'Посмотреть и отправить')
+    await act(async () => document.querySelector<HTMLElement>('dialog footer button')!.click())
+    expect(document.querySelector('.send-status')!.textContent).toContain('Не поместилось в одну отправку: 20')
+    expect(Object.keys(store.getState().who)).toHaveLength(20)
+    expect(new Set([...posted.flatMap(x => x.notes.map(n => n.id)), ...Object.keys(store.getState().who)]).size).toBe(120)
   })
   it('«дальше» — по отбору со списка', async () => {
     await mount(`${PAGE}?c=aaaaaaaa`)  // в этой коллекции снимок один
     expect(buttons()).toEqual(['Ко всем снимкам'])
     expect(bar().querySelector('a')!.getAttribute('href')).toBe('/ru/who?c=aaaaaaaa')
   })
-  it('не ушло: ответ цел, причина видна, снимок тот же', async () => {
+  it('не ушло: ответ цел, причина видна, снимок тот же; отказ по лимиту — ждать, сколько сказал сервер', async () => {
     reply = () => json({error: 'failed'}, 502)
     await mount(PAGE)
     await press(row('1'), 'Да')
-    await press(bar(), 'Отправить и дальше')
+    await act(async () => sendAll(1).click())
     expect(bar().querySelector('[role=alert]')!.textContent).toContain('Не отправлено')
     expect(title()).toContain('Двое')
     expect(store.getState().who[pair.id].people[1].answer).toBe('yes')
-    expect(buttons()).toEqual(['Отправить и дальше', 'Дальше, отправлю потом'])
+    expect(main()).toBe('Готово, следующий снимок')
     reply = () => json({error: 'limit', seconds: 600}, 429)
-    await press(bar(), 'Отправить и дальше')
-    expect(title()).toContain('Двое')
+    await act(async () => sendAll(1).click())
     expect(bar().textContent).toContain('через 10 мин')
+    expect(sendAll(1).disabled).toBe(true)
     expect(store.getState().who[pair.id]).toBeTruthy()
   })
-  it('ушёл со снимка, пока отправлялось, — никуда не ведём, отправленное убрано', async () => {
-    await mount(PAGE)
-    await press(row('1'), 'Да')
-    let ok = (_: Response) => {}
-    reply = () => new Promise(r => { ok = r })
-    await press(bar(), 'Отправить и дальше')
-    await press(document, 'Все снимки')
-    await act(async () => ok(json({sent: true}, 201)))
-    expect(document.querySelectorAll('.who-tile')).toHaveLength(2)
-    expect(store.getState().who).toEqual({})
-  })
-  it('не вошёл: «Войти и отправить» ведёт обратно на этот же снимок, ответы целы', async () => {
+  it('не вошёл: «Войти и отправить всё» ведёт обратно на этот же снимок, ответы целы', async () => {
     me = {on: true, google: true, who: 'none', mail: null}
     await mount(`${PAGE}?f=guess`)
     await press(row('1'), 'Да')
-    const link = bar().querySelector<HTMLAnchorElement>('a.yes')!
-    expect(link.textContent).toBe('Войти и отправить')
+    const link = bar().querySelector<HTMLAnchorElement>('a[href^="/login"]')!
+    expect(link.textContent).toBe('Войти и отправить всё (1)')
     expect(link.getAttribute('href')).toBe(`/login/google?back=${encodeURIComponent(`${PAGE}?f=guess`)}`)
     me = {on: true, google: true, who: 'linked', mail: 'anna@example.com'}
     await reopen(`${PAGE}?f=guess`)
     expect(bar().textContent).toContain('Отмечено 1 из 2')
     expect(bar().textContent).toContain('anna@example.com')
+    expect(sendAll(1).disabled).toBe(false)
   })
-  it('отправка не настроена — одна строка и «Дальше», ответы целы', async () => {
+  it('отправка не настроена — одна строка и переход, ответы целы', async () => {
     me = {on: false, google: false, who: 'none', mail: null}
     await mount(PAGE)
     await press(row('1'), 'Да')
     expect(bar().textContent).toContain('Отправка сейчас не работает')
-    expect(buttons()).toEqual(['Дальше'])
-    expect(store.getState().who[pair.id]).toBeTruthy()
-    await press(bar(), 'Дальше')
+    expect(buttons()).toEqual(['Готово, следующий снимок'])
+    await press(bar(), 'Готово, следующий снимок')
     expect(title()).toContain('Снимок без подписи')
-    expect(bar().textContent).toContain('Ещё не отправлено снимков: 1')
+    expect(store.getState().who[pair.id]).toBeTruthy()
   })
   it('принятый ответ: галочка и имя, без «Это …?» и «вероятно»; пока обводят — главная кнопка «Готово», полосы нет', async () => {
     await mount(PAGE)
@@ -427,7 +489,7 @@ describe('список и отправка', () => {
     await reopen('/ru/who/11111111')
     await press(row('1'), 'Не знаю')
     expect(document.querySelector('.who-send')).toBeNull()  // на снимке отправка одна — полоса
-    await press(bar(), 'Ещё не отправлено снимков: 1')
+    await press(document, 'Все снимки')
     await press(document, 'Посмотреть и отправить')
     const dialog = document.querySelector('dialog')!
     expect(dialog.textContent).toContain(`да, это ${anna.names.ru}`)
