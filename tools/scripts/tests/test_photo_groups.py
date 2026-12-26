@@ -154,6 +154,66 @@ class Suggest(Inventory):
         self.assertEqual(self.found(t, new=[shot(4)]), [("съёмка", "сама", [3, 4])])
 
 
+class Candidates(Inventory):
+    """С кем сравнивать: не со всеми, а с немногими похожими по описи."""
+    def pairs(self, table, new=()):
+        photos = self.use(table)
+        n = {k: int(k[2]) for k in photos}
+        return [tuple(sorted((n[a], n[b]))) for a, b in pg.candidates(photos, {k for k in photos if n[k] in new})]
+
+    def other_batch(self, table):
+        """С кем сравнят снимок 1: он новый, остальные — из других пачек."""
+        photos = self.use(table)
+        for i, x in enumerate(list(photos.values())[1:]):
+            x["row"] = {**x["row"], "inv": Path(f"/другая/{i}.md")}
+        first, *rest = photos
+        with mock.patch.object(pg, "near", lambda a, b: False):
+            return [rest.index(b if a == first else a) + 2 for a, b in pg.candidates(photos, {first})]
+
+    def test_never_more_than_ten(self):
+        got = self.pairs({i: ("Сад", "Анна", "1960") for i in range(1, 41)}, new=[20])
+        self.assertEqual(len(got), pg.BEST)
+        self.assertEqual(set(got[:4]), {(18, 20), (19, 20), (20, 21), (20, 22)})      # соседние номера — первыми
+
+    def test_same_person_and_near_year(self):
+        self.assertEqual(self.other_batch({1: ("", "Анна", "1960"), 2: ("", "Анна", "1960"), 3: ("", "Анна", "1975"),
+                                           4: ("", "Иван", "1960"), 5: ("", "Анна", "")}), [2, 5])
+
+    def test_nothing_known_nothing_to_compare(self):
+        self.assertEqual(self.other_batch({1: ("", "", ""), 2: ("", "Анна", "1960"), 3: ("", "", "1970")}), [])
+        self.assertEqual(self.other_batch({1: ("", "", "1960"), 2: ("", "Анна", "1960"), 3: ("", "Анна", "1970")}), [2])
+
+    def test_everyone_gets_the_best_one_first(self):
+        got = self.pairs({i: ("Сад", "Анна", "1960") for i in range(1, 31)}, new=[5, 25])
+        self.assertEqual({n for p in got[:2] for n in p} & {5, 25}, {5, 25})
+
+    def test_time_is_limited(self):
+        self.assertLessEqual(pg.LIMIT(5), 60)
+        self.assertLessEqual(max(pg.LIMIT(0), pg.LIMIT(40)), 180)
+
+
+class Repeat(Inventory):
+    def test_repeat_joins_the_groups_of_the_old_one(self):
+        self.use({1: ("Сад", "", "1960"), 2: ("Сад", "", "1960"), 3: ("Сад", "", "1960")})
+        known = [group("событие", [shot(1), shot(2)]), group("съёмка", [shot(1), shot(2)], "нет"), group("событие", ["x.jpg"])]
+        got = pg.repeats({shot(3): shot(1)}, known)
+        self.assertEqual([(g["extends"], g["photos"]) for g in got], [(0, [shot(1), shot(2), shot(3)])])
+        self.assertEqual(pg.repeats({shot(2): shot(1)}, known), [])
+
+
+class Sheet(Inventory):
+    def test_question_is_shown_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "g.toml"
+            f.write_text("".join(pg.block(group("событие", [f"{i}.jpg", "б.jpg"], d, sure="низкая", when="", why=["т"]))
+                                 for i, d in enumerate(("да", "?", "?"))), encoding="utf-8")
+            self.assertEqual([i for i, _ in pg.unseen(pg.load(f))], [2, 3])
+            pg.mark_shown([2], f)
+            self.assertEqual([i for i, _ in pg.unseen(pg.load(f))], [3])
+            with mock.patch.object(pg, "ON_SHEET", 1):
+                self.assertEqual(pg.unseen(pg.load(f)), [])
+
+
 class File(Inventory):
     def test_write_adds_and_extends(self):
         photos = self.use({1: ("Сад", "", "1960"), 2: ("Сад, другой кадр", "", "как на 1"), 3: ("Река", "", "1970"), 4: ("Река, другой кадр", "", "как на 3")})

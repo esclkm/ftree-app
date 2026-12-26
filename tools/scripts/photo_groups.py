@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Какие снимки должны стоять рядом: одна съёмка, одно событие, один период. Снимки разные — здесь ничего не удаляют.
 
-  rodo photo-groups suggest [--new <снимки>] [--write] [--no-scene]
+  rodo photo-groups suggest [--new <снимки>] [--same <новый>=<прежний> …] [--write] [--no-scene]
       найти такие снимки и показать; --new — только группы, куда входит хотя бы один из этих снимков;
+      --same — новый снимок повторяет прежний (так сказал photo-same): встаёт в его группы, ничего не ищем;
       --write — записать в файл групп: уверенное сразу (decision = "сама"), остальное — вопросом (decision = "?");
       --no-scene — не сличать обстановку на кадрах (быстрее, и не нужен OpenCV)
   rodo photo-groups check          файл групп: все снимки нашлись, никто не попал в две группы одного уровня
   rodo photo-groups list           что в файле
-  rodo photo-groups sheet <папка>  лист миниатюр на каждую группу
+  rodo photo-groups sheet <папка>  лист миниатюр на каждую группу; с --questions — один лист со всеми вопросами, которых
+      ещё не показывали: показанный помечается (shown), второй раз на лист не попадает
 
 Файл — 3_research/tree/photo_groups.toml, решения владельца дерева — там же, словом в decision:
   "да" — решил человек; "сама" — поставила программа, человек не смотрел; "?" — вопрос, на порядок не влияет;
@@ -18,15 +20,20 @@
 На что смотрит suggest: слова описи («другой кадр», «та же свадьба», «та же одежда» — и на какой снимок они указывают),
 одинаковая неподвижная обстановка на двух кадрах, год, люди, соседние номера одной присылки. Один только год или одни
 и те же люди группы не дают; снимки с далёкими годами вместе не ставятся, даже если праздник один и тот же.
+
+Со всем архивом не сличаем: обстановку сравниваем не больше чем с десятью самыми похожими по описи снимками (candidates).
+На это есть предел времени (LIMIT); не успели или не с чем сравнить — «не определено», и это не ошибка.
 """
 from __future__ import annotations
 
 import argparse
+import datetime
 import functools
 import json
 import re
 import subprocess
 import sys
+import time
 import tomllib
 import unicodedata
 from pathlib import Path
@@ -245,22 +252,66 @@ def said(r: dict) -> list[tuple[dict, str, bool, str]]:
 
 # ---------- обстановка ----------
 
-def scenes(photos: dict, new: set) -> list[tuple]:
-    """[(ключ, ключ, общих точек, доля кадра)] — _photo_scene.py; нет OpenCV — пусто, и сказать об этом."""
+BEST = 10                       # столько кандидатов на снимок, не больше
+
+
+def LIMIT(n: int) -> int:
+    """Секунд на весь подбор: до пяти новых снимков — минута, больше — три."""
+    return 55 if 0 < n <= 5 else 170
+
+
+def batch(a, b, photos: dict, new: set) -> bool:
+    """Из одной пачки: оба новые или строки одной описи."""
+    x, y = photos[a]["row"], photos[b]["row"]
+    return (a in new and b in new) or bool(x and y and x["inv"] == y["inv"])
+
+
+def candidates(photos: dict, new: set) -> list[tuple]:
+    """Кого с кем сличать: на снимок — до BEST самых вероятных соседей: общий человек и близкий год или та же пачка. Людей
+    не знаем — тот же год. Порядок — сначала лучший кандидат каждого снимка, потом вторые: не хватит времени — пропадут слабые."""
+    pool = [k for k in photos if photos[k]["on_site"] or k in new]     # остальное — исходники и вырезки тех же кадров
+    ranked: dict = {}
+    for a in (k for k in pool if not new or k in new):
+        found = []
+        for b in pool:
+            x, y = photos[a], photos[b]
+            if a == b or far(x, y):
+                continue
+            people, pack = len(x["people"] & y["people"]), batch(a, b, photos, new)
+            year = 0 if not (x["year"] and y["year"]) else 2 if x["year"] == y["year"] else 1
+            if people or pack or (year == 2 and not (x["people"] and y["people"])):
+                found.append((-(4 * near(a, b) + 2 * min(people, 3) + year + pack), str(b), b))
+        for i, (_, _, b) in enumerate(sorted(found, key=lambda f: f[:2])[:BEST]):
+            ranked[_pair(a, b)] = min(i, ranked.get(_pair(a, b), i))
+    return sorted(ranked, key=lambda p: (ranked[p], str(p)))
+
+
+def scenes(photos: dict, pairs: list[tuple], seconds: float) -> tuple[list[tuple], list[tuple]]:
+    """([(ключ, ключ, общих точек, доля кадра)], [пары, до которых не дошли]) — _photo_scene.py; нет OpenCV — сказать об этом."""
     py = paths.PHOTO_VENV / "bin" / "python"
+    if not pairs:
+        return [], []
     if not py.exists():
         print("Обстановку на кадрах не сличали: нет OpenCV (поставить: bash tools/setup/photo.sh)", file=sys.stderr)
-        return []
+        return [], pairs
     by = {str(i): k for i, k in enumerate(photos)}
+    no = {k: i for i, k in by.items()}
     run = subprocess.run([str(py), str(Path(__file__).with_name("_photo_scene.py"))], capture_output=True, text=True, input=json.dumps(
-        {"files": {i: str(photos[k]["path"]) for i, k in by.items()}, "new": [i for i, k in by.items() if k in new],
-         "cache": str(paths.CACHE / "photo_groups")}))
+        {"files": {no[k]: str(photos[k]["path"]) for p in pairs for k in p}, "pairs": [[no[a], no[b]] for a, b in pairs],
+         "seconds": seconds, "cache": str(paths.CACHE / "photo_groups")}))
     if run.returncode:
         sys.exit(f"сличение обстановки не прошло:\n{run.stderr[-1500:]}")
     got = json.loads(run.stdout)
     for i, e in got["broken"]:
         print(f"не прочитался: {photos[by[i]]['name']} — {e}", file=sys.stderr)
-    return [(by[a], by[b], n, s) for a, b, n, s in got["pairs"]]
+    return [(by[a], by[b], n, s) for a, b, n, s in got["pairs"]], [(by[a], by[b]) for a, b in got["late"]]
+
+
+def repeats(same: dict, groups: list[dict]) -> list[dict]:
+    """Повторы {новый: прежний}: новый встаёт в группы прежнего. Обстановку и слова описи для него не смотрим."""
+    return [{**g, "photos": [*g["photos"], N(Path(new).name)], "why": [f"повтор снимка {Path(old).name}"], "extends": i, "keys": []}
+            for new, old in same.items() for i, g in enumerate(groups)
+            if g["decision"] != "нет" and key(old) in (ks := {key(x) for x in g["photos"]}) and key(new) not in ks]
 
 
 def drop_copies(photos: dict, scene: list[tuple]) -> None:
@@ -305,7 +356,7 @@ def edges(photos: dict, scene: list[tuple], new: set = frozenset()) -> dict[tupl
         close = bool(x["people"] & y["people"]) or near(a, b) or (x["year"] and x["year"] == y["year"])
         if n >= STRONG and share >= .15 and close:
             add(a, b, "съёмка", True, ("обстановка", f"обстановка на кадрах совпала, общих точек {n}"))
-        elif n >= WEAK and close:
+        elif n >= WEAK and (close or batch(a, b, photos, new)):
             add(a, b, "съёмка", False, ("обстановка", f"обстановка похожа, общих точек {n}"))
     for a in photos:       # слабая опора: соседние номера одной присылки, те же люди и тот же точный год — всё сразу
         for b in photos:
@@ -441,31 +492,53 @@ def problems(groups: list[dict]) -> list[str]:
     return out
 
 
-def sheet(groups: list[dict], out: Path) -> None:
+def sheet(groups: list[tuple[int, dict]], out: Path, side: int = 330, cols: int = 4) -> None:
+    """Группы [(номер, группа)] одной картинкой, друг под другом."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps
 
     import avatar
     where = avatar.media_paths()
-    out.mkdir(parents=True, exist_ok=True)
     font = next((ImageFont.truetype(f, 17) for f in ("/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf") if Path(f).exists()),
                 ImageFont.load_default())
-    for i, g in enumerate(groups, 1):
-        cols = min(4, len(g["photos"]))
-        rows = -(-len(g["photos"]) // cols)
-        im = Image.new("RGB", (max(cols * 340, 680), 60 + rows * 380), "white")
-        d = ImageDraw.Draw(im)
-        d.text((10, 8), f"{i}. {g['level']} · {g['decision']} · {g.get('when', '')}", fill="black", font=font)
-        d.text((10, 30), g["title"][:110], fill="black", font=font)
+    high = [60 + -(-len(g["photos"]) // cols) * (side + 50) for _, g in groups]
+    im = Image.new("RGB", (max(min(cols, max(len(g["photos"]) for _, g in groups)) * (side + 10), 680), sum(high)), "white")
+    d, top = ImageDraw.Draw(im), 0
+    for (i, g), h in zip(groups, high):
+        d.text((10, top + 8), f"{i}. {g['level']} · {g['decision']} · {g.get('when', '')}", fill="black", font=font)
+        d.text((10, top + 30), g["title"][:110], fill="black", font=font)
         for j, x in enumerate(g["photos"]):
-            at = (j % cols * 340 + 5, 60 + j // cols * 380)
+            at = (j % cols * (side + 10) + 5, top + 60 + j // cols * (side + 50))
             if (p := where.get(x)) and p.exists():
                 with Image.open(p) as ph:
+                    ph.draft("RGB", (side, side))
                     ph = ImageOps.exif_transpose(ph).convert("RGB")
-                    ph.thumbnail((330, 330))
+                    ph.thumbnail((side, side))
                     im.paste(ph, at)
-            d.text((at[0], at[1] + 334), Path(x).stem[-34:], fill="black", font=font)
-        word = {"?": "вопрос", "нет": "разное"}.get(g["decision"], "группа")
-        im.save(out / f"{i:02}_{word}_{g['level']}.jpg", quality=85)
+            d.text((at[0], at[1] + side + 4), Path(x).stem[-side // 10:], fill="black", font=font)
+        top += h
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out, quality=85)
+
+
+ON_SHEET = 40      # снимков на листе вопросов: больше — уже не разглядеть; остальные вопросы — сразу владельцу дерева
+
+
+def unseen(groups: list[dict]) -> list[tuple[int, dict]]:
+    """Вопросы на один лист: ещё не показанные, пока хватает места."""
+    out, n = [], 0
+    for i, g in enumerate(groups, 1):
+        if g["decision"] == "?" and not g.get("shown") and n + len(g["photos"]) <= ON_SHEET:
+            out.append((i, g))
+            n += len(g["photos"])
+    return out
+
+
+def mark_shown(numbers: list[int], file: Path | None = None) -> None:
+    file = file or FILE
+    parts = re.split(r"(?m)^(?=\[\[group\]\])", file.read_text(encoding="utf-8"))
+    for i in numbers:
+        parts[i] = re.sub(r"(?m)^(decision\s*=.*\n)", rf'\g<1>shown = "{datetime.date.today()}"\n', parts[i], count=1)
+    file.write_text("".join(parts), encoding="utf-8")
 
 
 def main(argv=None) -> int:
@@ -473,30 +546,44 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("suggest")
     s.add_argument("--new", nargs="+", default=[])
+    s.add_argument("--same", nargs="+", default=[], metavar="НОВЫЙ=ПРЕЖНИЙ")
     s.add_argument("--write", action="store_true")
     s.add_argument("--no-scene", action="store_true")
     sub.add_parser("check")
     sub.add_parser("list")
-    sub.add_parser("sheet").add_argument("out", type=Path)
+    s = sub.add_parser("sheet")
+    s.add_argument("out", type=Path)
+    s.add_argument("--questions", action="store_true")
     a = ap.parse_args(argv)
+    start = time.time()
     groups = load()
     if a.cmd == "suggest":
-        photos = album()
-        new = {key(x) for x in a.new}
+        if bad := [x for x in a.same if "=" not in x]:
+            ap.error(f"--same: нужно <новый>=<прежний>, а не {bad[0]}")
+        photos, same = album(), dict(x.split("=", 1) for x in a.same)
+        new = {key(x) for x in a.new} - {key(x) for x in same}
         for x in a.new:
             if key(x) not in photos:
                 print(f"не нашёлся среди семейных снимков: {x}", file=sys.stderr)
-        if a.new and not new & set(photos):
+        new &= set(photos)
+        if a.new and not new and not same:
             return 1
-        scene = [] if a.no_scene else scenes(photos, new)
+        look = [] if a.no_scene or same and not new else candidates(photos, new)
+        scene, late = scenes(photos, look, LIMIT(len(new)) - (time.time() - start))
         drop_copies(photos, scene)
-        found = suggest(photos, scene, groups, new)
+        found = repeats(same, groups) + (suggest(photos, scene, groups, new) if new or not same else [])
         for g in found:
-            print(f"\n{'В ГРУППУ' if g['decision'] == 'сама' else 'ВОПРОС'} · {g['level']} · {g['when'] or 'год неизвестен'} · {g['title']}"
+            print(f"\n{'В ГРУППУ' if g['decision'] in USED else 'ВОПРОС'} · {g['level']} · {g.get('when') or 'год неизвестен'} · {g['title']}"
                   + (f"  (пополнение группы {g['extends'] + 1})" if g["extends"] is not None else ""))
             print("\n".join([*(f"    {x}" for x in g["photos"]), *(f"  почему: {w}" for w in g["why"])]))
-        sure = sum(g["decision"] == "сама" for g in found)
-        print(f"\nСнимков просмотрено: {len(photos)}; уверенных групп: {sure}, вопросов: {len(found) - sure}")
+        sure = sum(g["decision"] in USED for g in found)
+        print(f"\nСнимков: {len(new | same.keys() or photos)}, сравнений обстановки: {len(look) - len(late)}, секунд: {time.time() - start:.0f}; "
+              f"в группы: {sure}, вопросов: {len(found) - sure}")
+        if late:
+            print(f"не успели сравнить пар: {len(late)} — в следующий запуск; сравнённое помним")
+        placed = {k for g in [*groups, *found] for k in (g.get("keys") or map(key, g["photos"])) if g["decision"] != "нет"}
+        if lone := [photos[k]["name"] for k in photos if k in new and k not in placed]:
+            print("не определено, стоят по своему году: " + ", ".join(lone))
         if a.write and found:
             write(found)
             print(f"Записано: {paths.rel(FILE)}")
@@ -508,7 +595,17 @@ def main(argv=None) -> int:
         for i, g in enumerate(groups, 1):
             print(f"{i}. {g['level']} · {g['decision']} · {g.get('when', '')} · {g['title']} — {len(g['photos'])}")
     else:
-        sheet(groups, a.out)
+        if a.questions:
+            if not (some := unseen(groups)):
+                print("Новых вопросов нет")
+                return 0
+            sheet(some, a.out / "вопросы.jpg", side=220, cols=6)
+            mark_shown([i for i, _ in some])
+            print(f"Вопросов на листе: {len(some)} — {a.out / 'вопросы.jpg'}")
+            return 0
+        for i, g in enumerate(groups, 1):
+            word = {"?": "вопрос", "нет": "разное"}.get(g["decision"], "группа")
+            sheet([(i, g)], a.out / f"{i:02}_{word}_{g['level']}.jpg")
     return 0
 
 

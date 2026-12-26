@@ -2,14 +2,16 @@
 
 Люди между кадрами двигаются, а стена и забор — нет: много общих точек, которые все разом ложатся одна на другую простым
 сдвигом, поворотом и наклоном, — это одна обстановка (или тот же кадр ещё раз). Нужен OpenCV, он стоит в окружении для
-фото (tools/setup/photo.sh), поэтому это отдельный запуск: на входе JSON {"files": {ключ: путь}, "new": [ключи],
-"cache": папка}, на выходе — {"pairs": [[ключ, ключ, общих точек, доля кадра]], "broken": [[ключ, ошибка]]}.
+фото (tools/setup/photo.sh), поэтому это отдельный запуск: на входе JSON {"files": {ключ: путь}, "pairs": [[ключ, ключ]],
+"seconds": предел, "cache": папка}, на выходе — {"pairs": [[ключ, ключ, общих точек, доля кадра]], "broken": [[ключ, ошибка]],
+"late": [[ключ, ключ]]}. Сверяем только названные пары, по порядку; вышло время — остаток в "late", сделанное помним.
 """
 import hashlib
 import json
 import multiprocessing as mp
 import os
 import sys
+import time
 from pathlib import Path
 
 for _v in ("OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "OMP_NUM_THREADS"):
@@ -23,7 +25,6 @@ VERSION = "1"      # поменяли признаки или сверку — �
 JOBS = 3
 SIDE, POINTS = 900, 700
 LEAST = 12         # меньше общих точек — случайность
-FIRST = 200        # столько самых заметных точек смотрим сначала: девять пар из десяти отпадают сразу
 
 
 def features(path: str):
@@ -41,19 +42,12 @@ def features(path: str):
 
 
 def matches(da, db):
-    """Какие точки первого снимка нашли на втором свою, и только свою: (подошла ли, номер)."""
+    """Какие точки первого снимка нашли на втором свою, и только свою: (подошла ли, номер). Своя — заметно лучше второй."""
     s = da @ db.T
-    back = s.argmax(0)
-    ok, best = clear(s)
-    return ok & (back[best] == np.arange(len(da))), best
-
-
-def clear(s):
-    """По последней оси: самая похожая точка заметно лучше второй? (да/нет, номер). s портит."""
-    best = s.argmax(-1)[..., None]
-    first = np.take_along_axis(s, best, -1)[..., 0]
-    np.put_along_axis(s, best, -1, -1)
-    return 2 - 2 * first < .64 * (2 - 2 * s.max(-1)), best[..., 0]
+    rows, best, back = np.arange(len(da)), s.argmax(1), s.argmax(0)
+    first = s[rows, best]
+    s[rows, best] = -1
+    return (2 - 2 * first < .64 * (2 - 2 * s.max(1))) & (back[best] == rows), best
 
 
 def same_scene(a, b) -> tuple[int, float]:
@@ -103,59 +97,52 @@ def _set(f):
     _F.update(f)
 
 
-def alike(a: str, others: list[str]) -> list[str]:
-    """Грубый отсев: на ком из others есть хоть пять самых заметных точек снимка a. Все разом — так на порядок быстрее."""
-    da, out = _F[a][1][:FIRST], []
-    for i in range(0, len(others), 64):
-        part = others[i:i + 64]
-        rest = np.zeros((len(part), FIRST, 128), "f4")
-        for j, b in enumerate(part):
-            d = _F[b][1][:FIRST]
-            rest[j, :len(d)] = d
-        s = (da @ rest.reshape(-1, 128).T).reshape(len(da), len(part), FIRST)
-        n = clear(s)[0].sum(0)
-        out += [b for b, k in zip(part, n) if k >= 5]
-    return out
+def _pair(job):
+    return job, same_scene(_F[job[0]], _F[job[1]])
 
 
-def _row(job):
-    a, others = job
-    return [(a, b, *r) for b in alike(a, others) if (r := same_scene(_F[a], _F[b]))[0]]
+def until(end: float, it):
+    """Что успело прийти до end; дальше не ждём."""
+    while (left := end - time.time()) > 0:
+        try:
+            yield it.next(left)
+        except (StopIteration, mp.TimeoutError):
+            return
 
 
 def main() -> None:
     task = json.load(sys.stdin)
-    memo = Path(task["cache"]) / f"scene_v{VERSION}.json"
-    old = json.loads(memo.read_text()) if memo.exists() else {"seen": [], "pairs": {}}
+    end = time.time() + task["seconds"]
+    memo = Path(task["cache"]) / f"pairs_v{VERSION}.json"
+    known = json.loads(memo.read_text()) if memo.exists() else {}      # {"отпечаток отпечаток": [точек, доля]} — и несовпавшие тоже
+    asked = [tuple(p) for p in task["pairs"]]
+    files = list(dict.fromkeys(k for p in asked for k in p))           # лучшие кандидаты названы первыми — их и читаем раньше
     ctx = mp.get_context("spawn")
     with ctx.Pool(JOBS) as P:
-        got = P.map(_load, [(k, p, task["cache"]) for k, p in task["files"].items()], chunksize=8)
-    broken = [[k, e] for k, _, _, e in got if e]
+        got = list(until(end, P.imap(_load, [(k, task["files"][k], task["cache"]) for k in files])))
     sha, feat = {k: h for k, h, _, e in got if not e}, {h: f for _, h, f, e in got if not e}
-    hashes, seen = sorted(feat), set(old["seen"])
-    fresh = [h for h in hashes if h not in seen]                       # уже сверенные друг с другом второй раз не смотрим
-    done = [h for h in hashes if h in seen]
 
-    def save(upto):    # снимок изменился или пропал — он просто выпадает из памяти; звать надо всегда со всеми снимками
+    def name(a, b):
+        return " ".join(sorted((sha[a], sha[b])))
+    todo = list(dict.fromkeys(tuple(name(a, b).split()) for a, b in asked if a in sha and b in sha and sha[a] != sha[b] and name(a, b) not in known))
+    if todo:
+        with ctx.Pool(JOBS, _set, (feat,)) as P:
+            for (a, b), r in until(end, P.imap(_pair, todo)):
+                known[f"{a} {b}"] = r
         memo.parent.mkdir(parents=True, exist_ok=True)
         tmp = memo.with_suffix(f".{os.getpid()}")
-        tmp.write_text(json.dumps({"seen": done + fresh[:upto], "pairs": old["pairs"]}))
+        tmp.write_text(json.dumps(known))
         tmp.replace(memo)
-    if fresh:
-        with ctx.Pool(JOBS, _set, (feat,)) as P:       # каждый — с теми, кто до него: прервали — сверенное не пропадает
-            for i, rows in enumerate(P.imap(_row, [(h, done + fresh[:i]) for i, h in enumerate(fresh)]), 1):
-                old["pairs"].update({" ".join(sorted((a, b))): [n, s] for a, b, n, s in rows})
-                if i % 50 == 0 or i == len(fresh):
-                    save(i)
-    names: dict[str, list[str]] = {}
-    for k, h in sha.items():
-        names.setdefault(h, []).append(k)
-    new = set(task.get("new") or [])
-    pairs = [[ks[0], k, 999, 1.] for ks in names.values() for k in ks[1:]]   # один и тот же файл под двумя именами
-    for p, (n, s) in old["pairs"].items():
-        a, b = p.split(" ")
-        pairs += [[x, y, n, s] for x in names.get(a, []) for y in names.get(b, [])]
-    json.dump({"pairs": [p for p in pairs if not new or p[0] in new or p[1] in new], "broken": broken}, sys.stdout, ensure_ascii=False)
+    pairs, late, broken = [], [], {k: e for k, _, _, e in got if e}
+    for a, b in asked:
+        if a in broken or b in broken:
+            continue
+        r = None if a not in sha or b not in sha else (999, 1.) if sha[a] == sha[b] else known.get(name(a, b))   # 999 — тот же файл
+        if r is None:
+            late.append([a, b])
+        elif r[0]:
+            pairs.append([a, b, *r])
+    json.dump({"pairs": pairs, "broken": list(broken.items()), "late": late}, sys.stdout, ensure_ascii=False)
 
 
 if __name__ == "__main__":
