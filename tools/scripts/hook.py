@@ -225,7 +225,7 @@ def session():
     _, doc = run(sys.executable, str(paths.SCRIPTS / "setup.py"), "--short")
     print(f"Проект «Родословная»: правила — CLAUDE.md, карта — START_HERE.md. {tree.splitlines()[-1] if tree else ''}. "
           f"Не закоммичено файлов: {n}. {doc.splitlines()[-1] if doc else ''}. {' '.join(x.rstrip('.') + '.' for x in lag.splitlines() if x.strip()).rstrip('.')}. "
-          f"О человеке — скилл person, перед разговором — dig, глава книги — book-chapter, всё обновить — update_all.py."
+          f"О человеке и перед разговором — скилл dig, всё обновить — update_all.py."
           + (f" Выключено новых навыков LineTen: {len(new)} (подействует со следующей сессии)." if new else ""))
     return 0
 

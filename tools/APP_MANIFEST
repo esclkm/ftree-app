@@ -32,7 +32,6 @@ skip web/site_assets/netlify/public/
 
 # Навыки целиком об одном дереве — остаются в его данных
 tree .claude/skills/audio-argentina/      # расшифровка разговоров с одной ветвью родни: её речь, имена
-tree .claude/skills/book-chapter/         # главы книг одного дерева
 
 # Книги одного дерева (update_all.py --books): главы, порядок и люди зашиты в сами скрипты — остаются в данных
 tree tools/scripts/build_book.py          # сборка книги по кровной родне

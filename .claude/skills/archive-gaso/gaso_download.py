@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Качальщик сканов ГАСО (portal.gaso-smolensk.ru): один поток, пауза, продолжение, манифест.
 
-Качает ТОЛЬКО пока у Павла действует абонемент (иначе это обход оплаты) — поэтому
+Качает ТОЛЬКО пока у владельца дерева действует абонемент (иначе это обход оплаты) — поэтому
 для настоящего запуска обязателен флаг --subscription-active.
 Никаких cookie, паролей и токенов скрипт не знает и не хранит: картинки отдаются
 по прямому адресу (так было 01.10.2026). Если сервер начнёт отдавать не картинку
@@ -133,7 +133,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=60)
     ap.add_argument("--retry-missing", action="store_true", help="заново пробовать номера, что раньше дали 404")
     ap.add_argument("--subscription-active", action="store_true",
-                    help="Павел подтвердил: абонемент действует прямо сейчас. Без флага сеть не трогаем")
+                    help="владелец дерева подтвердил: абонемент действует прямо сейчас. Без флага сеть не трогаем")
     ap.add_argument("--dry-run", action="store_true", help="только напечатать адреса и план")
     args = ap.parse_args()
 
@@ -144,7 +144,7 @@ def main():
 
     if args.dry_run or not args.subscription_active:
         if not args.dry_run:
-            print("Нет --subscription-active: делаю только сухой прогон. Абонемент действует? Спросите Павла.")
+            print("Нет --subscription-active: делаю только сухой прогон. Абонемент действует? Спросите владельца дерева.")
         shown = 0
         for n in range(args.first, args.last + 1):
             have = has_scan(out / f"{label}_{n:03d}.jpg") or (n in done and done[n].get("status") == 200)
@@ -178,7 +178,7 @@ def main():
                 except urllib.error.HTTPError as e:
                     status, ctype, body = e.code, "", b""
                     if e.code in (401, 403, 429):
-                        print(f"СТОП: сервер ответил {e.code} на номер {n}. Не повторяйте. Скажите Павлу: "
+                        print(f"СТОП: сервер ответил {e.code} на номер {n}. Не повторяйте. Скажите владельцу дерева: "
                               "возможно, абонемент закончился или сервер просит притормозить. "
                               "Подождите минимум час, а лучше — до следующего абонемента.")
                         return 3
@@ -202,7 +202,7 @@ def main():
             else:
                 if status != 200 or not is_scan(body):
                     print(f"СТОП: на номер {n} пришла не картинка (код {status}, тип {ctype}, {len(body)} байт). "
-                          "Вероятно, абонемент закончился или портал отдал страницу входа. Скажите Павлу.")
+                          "Вероятно, абонемент закончился или портал отдал страницу входа. Скажите владельцу дерева.")
                     return 3
                 tmp = f.with_suffix(".part")
                 tmp.write_bytes(body)
