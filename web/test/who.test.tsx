@@ -16,7 +16,7 @@ import {provide} from '../src/data'
 import {treeFromIndex} from '../src/app/fromIndex'
 
 const index = inject('sampleIndex'), [anna, ivan, maria] = index.people.filter(p => !p.unknown)
-const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess', collection: 'aaaaaaaa', ask: ['where'],
+const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', old: ['77777777'], url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess', collection: 'aaaaaaaa', ask: ['where'],
   people: [{n: 1, box: [0.1, 0.2, 0.2, 0.4], status: 'guess', person: anna.id, basis: 'по платью'}, {n: 2, box: [0.6, 0.2, 0.7, 0.4], status: 'unknown'}], others: [ivan.id]}
 const crowd: WhoFile['photos'][number] = {id: '11111111', url: '/media/l/b.jpg', thumb: '/media/s/b.jpg', w: 800, h: 600, state: 'todo', people: [{n: 1, box: [0.1, 0.1, 0.2, 0.2], status: 'unknown'}]}
 
@@ -261,6 +261,10 @@ describe('страница снимка', () => {
       const b = boxAt({people: [], w: 400, h: 3000}, x, y)
       expect(b.every(v => v >= 0 && v <= 1) && b[0] < b[2] && b[1] < b[3], String(b)).toBe(true)
     }
+  })
+  it('старый адрес: кадр теперь под другим номером', async () => {
+    await mount('/ru/who/77777777')
+    expect(document.querySelector('.who-title')?.textContent).toContain('Двое')
   })
   it('нет такого снимка', async () => {
     localStorage.setItem('lang', 'ru')

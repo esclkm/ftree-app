@@ -3,7 +3,7 @@
 // Ясно всё — снимок уходит в «Хронику → Семейные снимки» (FamilyPhotos). У снимка есть коллекция — чей альбом (?c=<номер>).
 // отправляет SendBox (та же отправка, что у заметок), issue разбирает tools/scripts/photo_answers.py.
 import {useCallback, useEffect, useMemo} from 'react'
-import {Link, useParams, useSearchParams} from 'react-router'
+import {Link, Navigate, useParams, useSearchParams} from 'react-router'
 import type {WhoFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
 import {matchesName, queryWords} from '../../nameSearch'
@@ -138,6 +138,8 @@ export function WhoPage() {
   useEffect(() => { if (title) document.title = `${title} — ${t('w_title')} — ${t('site')}` }, [title, t])
   if (isError) return <Status state="error" />
   if (!photos || !ix) return <Status state="loading" />
+  const now = p ? undefined : [...photos, ...(done ?? [])].find(x => x.old?.includes(id ?? ''))
+  if (now) return <Navigate replace to={href.at(`/who/${now.id}`) + query} />  // тот же кадр теперь под другим номером
   if (!p) return <Status state="not_found" />
   const caption = <h1 className="who-title">{p.title ? <Md text={p.title} /> : t('w_untitled')}</h1>
   if (p === solved) return <div className="who">

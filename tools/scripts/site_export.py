@@ -1928,7 +1928,7 @@ class SiteExtras(export.Extras):
                 owners.setdefault(N(link_target(m)), set()).add(stem)
         out, closed = [], closed_scans()
         for x in photo_who.collect(media_index, owners, {stem: d["id"] for stem, d in people.items()}, detect=not DATA_ONLY):
-            if x["file"] in closed:  # скан документа живого — только по паролю: ни снимка, ни подписи
+            if closed.intersection((x["file"], *x["twins"])):  # скан документа живого — только по паролю: ни снимка, ни подписи
                 continue
             # разобранный снимок уже есть на страницах людей — та же копия
             url = photo(x["file"]) if x["state"] == "done" else thumb(x["path"])

@@ -12,6 +12,9 @@
   - или на снимке есть лицо, о котором ничего не известно.
 Ясно всё — следующая сборка переносит снимок в «Хронику → Семейные снимки» (state = done). «Случайный человек» (skip) и «уже не узнать»
 (LOST) — тоже ответы: из-за прохожего или забытого года снимок не ждёт вечно.
+Один кадр — один снимок. Оригинал и копия из одной строки описи, пара, о которой решили «один кадр» (rodo photo-same decide), одинаковые
+файлы, реставрация и раскраска рядом с оригиналом — на странице стоит один: тот, что выбрали, иначе тот, что в карточках (twins). Номер
+спрятанного остаётся в списке с пометкой same — его адрес ведёт на оставшийся.
 Документы, могилы, повторы («как на № 13») и снимки не из семьи (1_sources/found, others_trees) — нет.
 
 Кто под номером — по порядку: имя на лице в самом jpg (узнан) → запись описи с номером «3 — [[Имя]]» → записи описи
@@ -38,6 +41,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import _photo_decided as decided
 import paths
 import photo_faces
 import photo_info
@@ -63,6 +67,9 @@ NUMBER = re.compile(r"^(?:№\s*)?(\d{1,3})\s*[—–:]\s+")
 # документ, а не люди: паспорт, метрика, прописка. «Фото на документ» — люди.
 PAPER = re.compile(r"паспорт|свидетельств|аттестат|удостоверен|диплом|трудов\w*[- ]книж|военн\w*[- ]билет|cédula|cedula|\bdni\b|"
                    r"прописк|домов\w*[- ]книг|справк|анкет", re.I)
+# тот же кадр, но обработанный — по словам в имени файла; откуда снимок взят, у оригинала и обработки пишут по-разному
+VERSION = re.compile(r"[_-](?:было-стало|реставрация|раскраска(?:-ИИ)?|сведено-из-[^_]+)(?=[_.(]|$)", re.I)
+ORIGIN = re.compile(r"_(?:присылка|архив)-.*$", re.I)
 PORTRAIT = re.compile(r"фото[- ](?:на|из|с|для)[- ]", re.I)
 
 
@@ -70,7 +77,8 @@ PORTRAIT = re.compile(r"фото[- ](?:на|из|с|для)[- ]", re.I)
 
 def load() -> dict[str, dict]:
     """Номер снимка → {"file", "was"?, "people": [{"n", "box", "not"?, "sure"?, "drop"?}]}. was — прежние имена файла; box — лицо в
-    долях [x0, y0, x1, y1]; not — кого здесь точно нет (cr_id или имя словами); sure — подтвердили ответом с сайта; drop — не человек."""
+    долях [x0, y0, x1, y1]; not — кого здесь точно нет (cr_id или имя словами); sure — подтвердили ответом с сайта; drop — не человек.
+    same у снимка — номер того, под которым теперь показан этот кадр."""
     return json.loads(REGISTRY.read_text(encoding="utf-8")) if REGISTRY.exists() else {}
 
 
@@ -224,11 +232,9 @@ def is_paper(name: str, caption: str = "") -> bool:
 
 
 def candidates(where: dict[str, Path], owners: dict[str, set[str]]) -> list[tuple[str, dict | None]]:
-    """Снимки, о которых вообще есть смысл спрашивать: (файл, строка описи или None). Одна строка описи — один снимок: копия вместо
-    оригинала, а из копий — те, что стоят в карточках."""
+    """Снимки, о которых вообще есть смысл спрашивать: (файл, строка описи или None). Оригинал и его копии здесь ещё
+    все вместе: какой из них показать, решает twins."""
     import avatar
-    by_row: dict[int, list[str]] = {}
-    rows: dict[int, dict] = {}
     out: list[tuple[str, dict | None]] = []
     for name in sorted(where):
         path = where[name]
@@ -238,17 +244,66 @@ def candidates(where: dict[str, Path], owners: dict[str, set[str]]) -> list[tupl
         row = photo_info.row_for(name)
         if row and row["inv"].is_relative_to(paths.FOUND):
             row = None
-        if row and column(row, "кто") is not None:
-            by_row.setdefault(id(row), []).append(name)
-            rows[id(row)] = row
-        elif name in owners and not (avatar.DOC.search(name) and not avatar.DOC_PHOTO.search(name)):
+        if row and column(row, "кто") is not None or name in owners and not (avatar.DOC.search(name) and not avatar.DOC_PHOTO.search(name)):
             out.append((name, row))
-    for k, names in by_row.items():
-        best = [n for n in names if n in owners] or [n for n in names if where[n].is_relative_to(paths.PHOTOS_PROCESSED)] or names
-        copies = [n for n in best if where[n].is_relative_to(paths.PHOTOS_PROCESSED)]
-        out += [(n, rows[k]) for n in copies or best]
-    return [(n, r) for n, r in sorted(out, key=lambda x: x[0])
+    return [(n, r) for n, r in out
             if not is_paper(n, cell(r, "что", "подпись")) and not REPEAT.search(cell(r, "кто"))]
+
+
+def twins(todo: list[tuple[str, dict | None]], where: dict[str, Path], owners: dict[str, set[str]]) -> dict[str, str]:
+    """Спрятанный снимок → тот, что показан вместо него: на обоих один кадр. Что считается одним кадром — в шапке файла."""
+    up = {n: n for n, _ in todo}
+
+    def top(n):
+        while up[n] != n:
+            n = up[n]
+        return n
+
+    def join(names):
+        for n in names[1:]:
+            up[top(n)] = top(names[0])
+
+    same: dict[object, list[str]] = {}
+    for n, r in todo:
+        if r:
+            same.setdefault(id(r), []).append(n)
+        same.setdefault(key := decided.key(where[n]), []).append(n)
+        same.setdefault(("файл", paths.rel(where[n])), []).append(n)
+        up.setdefault(key, key)
+        join([n, key])
+    for names in same.values():
+        join(names)
+    chosen = set()
+    for (a, b), (answer, file, *_) in decided.load().items():
+        if answer == decided.DIFFERENT:
+            continue
+        result = same.get(("файл", N(file)), [])
+        chosen.update(result)
+        join([k for k in (a, b) if k in up] + result)
+    bases: dict[str, tuple[list[str], list[str]]] = {}
+    for n, _ in todo:
+        stem = Path(n).stem
+        bases.setdefault(ORIGIN.sub("", VERSION.sub("", stem)), ([], []))[bool(VERSION.search(stem))].append(n)
+    for plain_, made in bases.values():
+        if made and len(plain_) < 2:  # оригиналов с таким именем два — чей это вариант, не сказать
+            join(made + plain_)
+    groups: dict[str, list[str]] = {}
+    for n, _ in todo:
+        groups.setdefault(top(n), []).append(n)
+    out = {}
+    for names in groups.values():  # «было — стало» — два лица на человека: такой снимок показываем, только если другого в карточках нет
+        best = max(names, key=lambda n: (n in chosen, n in owners, "было-стало" not in n, where[n].is_relative_to(paths.PHOTOS_PROCESSED),
+                                         bool(VERSION.search(n)), len(owners.get(n, ()))))
+        out |= {n: best for n in names if n != best}
+    return out
+
+
+def shown_as(reg: dict[str, dict], pid: str) -> str:
+    """Номер, под которым кадр показан сейчас."""
+    seen = {pid}
+    while (to := reg[pid].get("same")) in reg and to not in seen:
+        seen.add(pid := to)
+    return pid
 
 
 def joined(row: dict | None, entry: dict) -> bool:
@@ -341,21 +396,38 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
     Разобранные — тоже здесь, state = done: те, что стоят в карточках или раньше были на странице."""
     reg = load()
     todo = candidates(where, owners)
+    at = {x: i for i, e in reg.items() for x in (e["file"], *e.get("was", []))}  # имя файла → выданный номер
+    if detect:
+        hidden = twins(todo, where, owners)
+    else:  # вместо фото пустышки: что один кадр, уже записано в списке номеров
+        hidden = {n: reg[shown_as(reg, at[n])]["file"] for n, _ in todo if n in at and shown_as(reg, at[n]) != at[n]}
+    rows = dict(todo)
+    groups: dict[str, list[str]] = {}
+    for n, best in hidden.items():
+        groups.setdefault(best, []).append(n)
+    todo = [(n, r or next((rows[x] for x in groups.get(n, []) if rows[x]), None)) for n, r in todo if n not in hidden]
     files = [where[n] for n, _ in todo]
     jpg = [f for f in files if f.suffix.lower() in (".jpg", ".jpeg")]
     regions = photo_faces.read(jpg) if detect and shutil.which("exiftool") else {}
     faces = find_faces(files) if detect else {}
-    known_files = {x for e in reg.values() for x in (e["file"], *e.get("was", []))}
     out = []
     for name, row in todo:
-        if not detect and name not in known_files:
+        others_of = groups.get(name, [])
+        whose = set().union(*(owners.get(n, set()) for n in (name, *others_of)))
+        known = any(n in at for n in (name, *others_of))
+        if not detect and not known:
             continue
         f, tagged = where[name], regions.get(where[name], [])
         pid, entry = entry_of(reg, name)
         if detect:
             number(entry, [r["box"] for r in tagged] + faces[f])
+            entry.pop("same", None)
+            for x in (reg[at[n]] for n in others_of if n in at):
+                x["same"] = pid
+                if said := {**x.get("said", {}), **entry.get("said", {})}:  # ответ «когда» и «где» — о кадре, а не о файле
+                    entry["said"] = said
         segs = segments(cell(row, "кто"))
-        people, others = people_on(entry, tagged, segs, ids, owners.get(name, set()), cell(row, "на чём"))
+        people, others = people_on(entry, tagged, segs, ids, whose, cell(row, "на чём"))
         sure = {p["person"] for p in people if p["status"] == "known"} | {None}
         doubt = any(s["doubt"] and not (s["links"] and all(ids.get(x) in sure for x in s["links"])) for s in segs)
         if doubt and people and all(p["status"] in ("known", "skip") for p in people):
@@ -365,16 +437,21 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
         guess = any(p["status"] == "guess" for p in people) and (doubt or not segs or any(s.get("listed") for s in segs))
         text, ask = about(row, entry)
         done = not (doubt or faceless or guess or ask)
-        if done and name not in known_files:
+        if done and not known:
             reg.pop(pid, None)  # не спрашивали — номера не храним
-            if not owners.get(name):
+            if not whose:
                 continue
-        out.append({"id": pid, "file": name, "path": f, "title": text["what"], "collection": row["collection"] if row else "",
+        out.append({"id": pid, "file": name, "path": f, "twins": others_of, "title": text["what"], "collection": row["collection"] if row else "",
                     "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": "" if done else cell(row, "спросить", "вопрос"), "ask": ask, "both": joined(row, entry), "people": people, "others": others,
                     "year": photo_info.year(name),
                     "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
     if detect:
         save(reg)
+    old: dict[str, list[str]] = {}
+    for i in reg:
+        if (to := shown_as(reg, i)) != i:
+            old.setdefault(to, []).append(i)
+    out = [{**x, "old": sorted(old.get(x["id"], []))} for x in out]
     return sorted(out, key=lambda x: ({"todo": 0, "guess": 0, "place": 1, "done": 2}[x["state"]], x["file"]))
 
 
@@ -385,6 +462,8 @@ def cmd_list() -> None:
     names = {v: k for k, v in photo_faces.cards().items()}
     for x in photos:
         print(f"{x['id']}  {x['file']}  [{ {'todo': 'не все узнаны', 'guess': 'есть догадка', 'place': 'когда и где'}[x['state']]}]")
+        for n in x["twins"]:
+            print(f"   тот же кадр: {n}")
         for p in x["people"]:
             print(f"   {p['n']}: {names.get(p['person']) or p['name'] or '—'}" + {"known": "", "guess": " ?", "unknown": "", "skip": " случайный человек"}[p["status"]])
     print(f"\nснимков: {len(photos)}, номеров: {sum(len(x['people']) for x in photos)}")

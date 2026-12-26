@@ -60,6 +60,14 @@
           "type": "string",
           "pattern": "^[0-9a-f]{8}$"
         },
+        "old": {
+          "description": "Прежние номера: тот же кадр раньше стоял отдельным снимком. Их адреса ведут на этот.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}$"
+          }
+        },
         "url": {
           "type": "string",
           "pattern": "^/media/"
