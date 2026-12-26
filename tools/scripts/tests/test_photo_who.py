@@ -1,5 +1,6 @@
 """«Кто на фото?»: список снимков, постоянные номера, ответы родни из issue. Снимки — цветные прямоугольники, люди вымышленные."""
 import contextlib
+import hashlib
 import io
 import json
 import shutil
@@ -14,6 +15,7 @@ import sample_tree  # noqa: E402,F401  — дерево для тестов: в�
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PIL import Image  # noqa: E402
 
+import _photo_decided as decided  # noqa: E402
 import cards  # noqa: E402
 import media  # noqa: E402
 import paths  # noqa: E402
@@ -59,6 +61,13 @@ class Segments(unittest.TestCase):
                          [("слева", ["Сергей Ясенев"], "", False), ("в центре", ["Наталья Ясенева"], "", True), ("справа", [], "Зося", True)])
         self.assertEqual([(s["n"], s["links"]) for s in pw.segments("🟢 3 — [[Аким Ясенев]] (со слов Анна Дубова, 01.12.2026)")], [(3, ["Аким Ясенев"])])
 
+    def test_names_in_a_row(self):
+        """«[[А]], [[Б]] и [[В]]» — по записи на каждого; с «вероятно» или словами внутри — одна, как была."""
+        for text in ("[[Сергей Ясенев]], [[Наталья Ясенева|Ната]]", "🟢 [[Сергей Ясенев]] и [[Наталья Ясенева]] (со слов Анна Дубова)"):
+            self.assertEqual([(s["links"], s["listed"]) for s in pw.segments(text)], [(["Сергей Ясенев"], True), (["Наталья Ясенева"], True)], text)
+        for text in ("[[Сергей Ясенев]] и, вероятно, [[Наталья Ясенева]]", "[[Сергей Ясенев]] или [[Аким Ясенев]]", "[[Сергей Ясенев]]"):
+            self.assertEqual(len(pw.segments(text)), 1, text)
+
     def test_no_is_not_a_guess(self):
         self.assertEqual(pw.segments("2 — не [[Аким Ясенев]] (со слов Анна Дубова, 01.12.2026)"), [])
 
@@ -85,6 +94,7 @@ class Tree(unittest.TestCase):
             shutil.rmtree(self.folder)
             shutil.rmtree(self.work)
             pw.REGISTRY.unlink(missing_ok=True)
+            paths.PHOTO_DECIDED.unlink(missing_ok=True)
             self.fresh()
         self.addCleanup(back)
         self.photo("пара.jpg", [LEFT, RIGHT])
@@ -113,8 +123,8 @@ class Tree(unittest.TestCase):
         photo_info.rows.cache_clear()
         photo_info._index.cache_clear()
 
-    def photo(self, name, faces, folder=None):
-        Image.new("RGB", (400, 300), "gray").save((folder or self.work) / name)
+    def photo(self, name, faces, folder=None, like=None):  # like — тот же кадр, что у снимка с этим именем
+        Image.new("RGB", (400, 300), "#" + hashlib.sha256((like or name).encode()).hexdigest()[:6]).save((folder or self.work) / name)
         self.faces[name] = faces
 
     def inventory(self, *rows):
@@ -192,6 +202,16 @@ class List(Tree):
         both = {"header": ["Что", "Где и когда"], "cells": ["Сад", "—"]}
         self.assertEqual(pw.about(both, {"said": {"when": "1980"}})[1], ["where"])
 
+    def test_names_in_a_row_are_a_guess_for_each(self):
+        """Имён через запятую столько же, сколько лиц, — догадка каждому, и снимок ждёт «да»: кто где, опись не говорит."""
+        self.inventory("| 1 | Двое | [[Сергей Ясенев]], [[Наталья Ясенева]] | около 1985, Лесогорск | — | — | `пара.jpg` |",
+                       "| 2 | Трое | [[Сергей Ясенев]], [[Наталья Ясенева]] | 1985, Лесогорск | — | — | `трое.jpg` |")
+        got = self.collect()
+        self.assertEqual([(p["status"], p["person"]) for p in got["пара.jpg"]["people"]], [("guess", SERGEY), ("guess", NATALIA)])
+        self.assertEqual((got["пара.jpg"]["state"], got["пара.jpg"]["people"][0]["basis"]), ("guess", ""))
+        self.assertEqual({p["status"] for p in got["трое.jpg"]["people"]}, {"unknown"})  # лиц больше, чем имён
+        self.assertEqual(got["трое.jpg"]["others"], [SERGEY, NATALIA])
+
     def test_passer_by_does_not_hold_the_photo(self):
         self.collect()
         reg = pw.load()
@@ -214,6 +234,51 @@ class List(Tree):
             got = pw.collect(pw.disk(), {}, photo_faces.cards(), detect=False)
         self.assertEqual(len(got), 2)
         self.assertEqual(pw.REGISTRY.read_text(encoding="utf-8"), before)
+
+    def test_original_and_shortened_copy_are_one_photo(self):
+        """Опись называет оригинал целиком, а копию — сокращённо: на странице одна копия, адрес оригинала ведёт на неё."""
+        text = (self.folder / "00_ОПИСЬ.md").read_text(encoding="utf-8").split("\n")[4:-1]
+        self.photo("IMG-77.jpg", [LEFT, RIGHT], self.folder)
+        self.inventory(*text, "| 6 | У реки | ❓ не узнаны | — | — | — | `IMG-77.jpg` |")
+        self.photo("Ясеневы-у-реки_летом-11.jpg", [LEFT])
+        first = self.collect()["IMG-77.jpg"]["id"]
+        reg = pw.load()
+        reg[first]["said"] = {"when": "1970"}
+        pw.save(reg)
+        self.inventory(*text, "| 6 | У реки | ❓ не узнаны | — | — | — | `IMG-77.jpg` → `Ясеневы-у-реки_…-11.jpg` |")
+        got = self.collect()
+        self.assertNotIn("IMG-77.jpg", got)
+        copy = got["Ясеневы-у-реки_летом-11.jpg"]
+        self.assertEqual((copy["title"], copy["old"], copy["when"], len(copy["people"])), ("У реки", [first], "1970", 1))
+        with mock.patch.object(pw, "twins", side_effect=AssertionError("на GitHub вместо фото пустышки")):
+            self.fresh()
+            stub = {x["file"]: x["old"] for x in pw.collect(pw.disk(), {}, photo_faces.cards(), detect=False)}
+        self.assertEqual(stub.get("Ясеневы-у-реки_летом-11.jpg"), [first])
+        self.assertNotIn("IMG-77.jpg", stub)
+        p = pa.plan({"photo": first, "people": []}, None, pa.State.now())  # ответ, данный по старому адресу
+        self.assertIn(copy["id"], p.problems[0])
+
+    def test_short_name_that_fits_two_rows_is_nobody(self):
+        self.inventory("| 1 | А | ❓ | — | — | — | `Ясеневы-у-реки_…-1.jpg` |", "| 2 | Б | ❓ | — | — | — | `Ясеневы-у-реки_летом…1.jpg` |")
+        self.assertIsNone(photo_info.row_for("Ясеневы-у-реки_летом-1.jpg"))
+        self.assertEqual(photo_info.row_for("Ясеневы-у-реки_весной-1.jpg")["cells"][0], "1")
+
+    def test_what_is_one_frame(self):
+        def hidden(*names, cards=(), like=None):
+            for n in names:
+                self.photo(n, [], like=like)
+            return pw.twins([(n, None) for n in names], pw.disk(), {n: {"Аким Ясенев"} for n in cards})
+        old, new, pic = "Аким_у-хаты_архив-Вики.jpg", "Аким_у-хаты_реставрация.jpg", "Аким_у-хаты_было-стало_раскраска-ИИ.jpg"
+        self.assertEqual(hidden(old, new, pic, cards=(old, new, pic)), {old: new, pic: new})
+        self.assertEqual(hidden(old, pic, cards=(old, pic)), {pic: old})  # на «было — стало» каждый человек дважды
+        self.assertEqual(hidden(old, "Аким_у-хаты_архив-Гали.jpg", new), {})  # чья реставрация — не сказать
+        self.assertEqual(hidden(old, "Аким_у-реки_раскраска.jpg"), {})
+        self.assertEqual(hidden("а.jpg", "б.jpg", cards=("б.jpg",), like="один файл"), {"а.jpg": "б.jpg"})
+        self.assertEqual(hidden("в.jpg", "г.jpg"), {})
+        a, b = self.work / "в.jpg", self.work / "г.jpg"
+        for answer, result, want in ((decided.SAME, None, {"в.jpg": "г.jpg"}), (decided.DIFFERENT, None, {}), (decided.ONE, a, {"г.jpg": "в.jpg"})):
+            decided.decide([a, b], answer, result)
+            self.assertEqual(hidden("в.jpg", "г.jpg", cards=("г.jpg",)), want, answer)
 
     def test_media_mv_keeps_numbers(self):
         self.collect()

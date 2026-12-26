@@ -252,6 +252,9 @@ def teller(issue: Issue, tree: cards.Tree) -> str:
 
 def plan(x: dict, issue: Issue, st: State, clash: dict[tuple, str] | None = None) -> Plan:
     out, e = Plan(x["photo"]), st.reg.get(x["photo"])
+    if e and (now := photo_who.shown_as(st.reg, x["photo"])) != x["photo"]:  # рамки в ответе — от другой копии кадра
+        out.problems.append(f"снимок {x['photo']} теперь показан под номером {now} — перенести ответ на него руками")
+        return out
     path = st.where.get(e["file"]) if e else None
     if not e or not path:
         out.problems.append(f"снимка {x['photo']} нет" + (" на диске" if e else " в списке номеров"))

@@ -1071,7 +1071,9 @@ w_next|Следующий снимок|Następne zdjęcie|Foto siguiente|Next ph
 w_bigger|Крупнее|Powiększ|Ampliar|Larger
 w_smaller|Мельче|Pomniejsz|Reducir|Smaller
 w_mark|Отметить ещё одного человека|Zaznacz jeszcze jedną osobę|Marcar a otra persona|Mark one more person
-w_mark_on|Нажмите на лицо на снимке|Dotknij twarzy na zdjęciu|Toque la cara en la foto|Tap the face in the photo
+w_mark_on|Нажмите на снимок и протяните — обведите человека|Naciśnij zdjęcie i przeciągnij — obrysuj osobę|Pulse la foto y arrastre para encuadrar a la persona|Press the photo and drag to frame the person
+w_mark_fit|Потяните за углы, чтобы изменить рамку, или сдвиньте её. Потом — «Готово».|Pociągnij za rogi, aby zmienić ramkę, albo ją przesuń. Potem — „Gotowe”.|Tire de las esquinas para ajustar el marco o muévalo. Después, «Listo».|Pull the corners to resize the frame, or move it. Then press Done.
+w_mark_keys|Рамка вокруг человека. Стрелки двигают, Shift и стрелки меняют размер, Enter — готово, Esc — отмена|Ramka wokół osoby. Strzałki przesuwają, Shift i strzałki zmieniają rozmiar, Enter — gotowe, Esc — anuluj|Marco de la persona. Las flechas lo mueven, Mayús y flechas cambian el tamaño, Intro: listo, Esc: cancelar|Frame around the person. Arrows move it, Shift and arrows resize it, Enter to finish, Esc to cancel
 w_cancel|Отмена|Anuluj|Cancelar|Cancel
 w_known_text|По описанию снимка|Według opisu zdjęcia|Según la descripción de la foto|From the photo description
 w_question|Вопрос|Pytanie|Pregunta|Question
@@ -1093,11 +1095,10 @@ w_coll_done|В этой коллекции все снимки разобран�
 w_done|Снимок распознан: известно, кто на нём.|Zdjęcie rozpoznane: wiadomo, kto na nim jest.|Foto reconocida: se sabe quién aparece.|Photo recognised: we know who is in it.
 w_to_gallery|Семейные снимки в галерее|Zdjęcia rodzinne w galerii|Fotos de la familia en la galería|Family photos in the gallery
 w_dunno|Не знаю|Nie wiem|No lo sé|I do not know
-w_maybe|Может быть, это|Może to|Tal vez sea|Maybe it is
 w_wrong|Это не он(а)|To ktoś inny|No es esta persona|This is someone else
-w_find|Найти в дереве: имя или фамилия|Znajdź w drzewie: imię lub nazwisko|Buscar en el árbol: nombre o apellido|Find in the tree: first or last name
-w_words|Нет в дереве? Напишите, кто это|Nie ma w drzewie? Napisz, kto to|¿No está en el árbol? Escriba quién es|Not in the tree? Write who it is
-w_words_ph|Например: Анна, соседка|Na przykład: Anna, sąsiadka|Por ejemplo: Ana, una vecina|For example: Anna, a neighbour
+w_find|Другой: имя или кто это|Ktoś inny: imię lub kto to|Otra persona: nombre o quién es|Someone else: name or who it is
+w_words|Записать словами: «{0}»|Zapisz słowami: „{0}”|Anotar con palabras: «{0}»|Write it in words: “{0}”
+w_more|Ещё {0}|Jeszcze {0}|{0} más|{0} more
 w_ok|Готово|Gotowe|Listo|Done
 w_change|Изменить|Zmień|Cambiar|Change
 w_remove|Убрать отметку|Usuń znacznik|Quitar la marca|Remove the mark
@@ -1927,7 +1928,7 @@ class SiteExtras(export.Extras):
                 owners.setdefault(N(link_target(m)), set()).add(stem)
         out, closed = [], closed_scans()
         for x in photo_who.collect(media_index, owners, {stem: d["id"] for stem, d in people.items()}, detect=not DATA_ONLY):
-            if x["file"] in closed:  # скан документа живого — только по паролю: ни снимка, ни подписи
+            if closed.intersection((x["file"], *x["twins"])):  # скан документа живого — только по паролю: ни снимка, ни подписи
                 continue
             # разобранный снимок уже есть на страницах людей — та же копия
             url = photo(x["file"]) if x["state"] == "done" else thumb(x["path"])

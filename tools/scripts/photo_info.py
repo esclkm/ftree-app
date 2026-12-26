@@ -9,6 +9,7 @@
   2. копия из присылки — имя кончается на «_присылка-2026-11-28-архив-37»: опись в папке присылки
      1_sources/family/messages/2026-11-28_…, строка № 37 в разделе, где есть слово «архив» (у присылки с одной
      таблицей — «_присылка-2026-11-23-13», без слова).
+Длинное имя в описи бывает сокращено: `Анна-Ковальчик_с-дочерью_…-11.jpg`. Оно тоже находит снимок, если подходит строка только одна.
 
     tools/py tools/scripts/photo_info.py "<имя снимка.jpg>" [...]   # что найдено о снимке
     tools/py tools/scripts/photo_info.py --missing                    # фото из карточек людей, о которых описи нет
@@ -84,15 +85,21 @@ def _index():
         date = re.match(r"\d{4}-\d{2}-\d{2}", r["inv"].parent.name)
         if date and r["header"][0].strip() in ("№", "#") and (num := re.match(r"\d+", r["cells"][0])):
             by_num.setdefault((date[0], int(num[0])), []).append(r)
-    return by_name, by_num
+    # сокращённые имена: «начало_…-11.jpg» → (образец, строка); начало короче восьми букв («…-07.jpg») подошло бы к чужому снимку
+    short = [(re.compile(".+".join(map(re.escape, name.split("…"))), re.I), r)
+             for name, r in by_name.items() if "…" in name and len(name.partition("…")[0]) >= 8]
+    return by_name, by_num, short
 
 
 def row_for(name: str) -> dict | None:
     """Строка описи о снимке или None."""
-    by_name, by_num = _index()
+    by_name, by_num, cut = _index()
     name = N(Path(name).name)
     if name in by_name:
         return by_name[name]
+    short = {id(r): r for rx, r in cut if rx.fullmatch(name)}
+    if len(short) == 1:
+        return next(iter(short.values()))
     m = PRESYLKA.search(Path(name).stem)
     if not m:
         return None

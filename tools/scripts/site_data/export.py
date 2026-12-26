@@ -627,7 +627,7 @@ class Export:
         def photo(x):
             if c := x["collection"]:
                 named.setdefault(c, hashlib.sha256(c.encode()).hexdigest()[:8])
-            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, "both": x["both"] or None, **{k: self.text(x[k]) for k in texts},
+            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, "both": x["both"] or None, "old": x["old"], **{k: self.text(x[k]) for k in texts},
                                 "collection": named.get(c), "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",))
         got = [photo(x) for x in self.extras.who()]
         return {"schema": "who/1", "collections": [{"id": i, "title": self.text(c)} for c, i in sorted(named.items())],
