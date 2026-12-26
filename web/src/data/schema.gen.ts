@@ -1519,9 +1519,9 @@ export interface TimeMove {
   a: TimeSpot;
   b: TimeSpot;
   /**
-   * move — переезд; temp — временный отъезд; back — вернулся.
+   * move — переезд; temp — временный отъезд; back — вернулся; нет — в источнике только «А → Б».
    */
-  kind: "move" | "temp" | "back";
+  kind?: "move" | "temp" | "back";
   /**
    * line — «Линия жизни»; ev_residence — начался записанный срок жизни в новом месте.
    */

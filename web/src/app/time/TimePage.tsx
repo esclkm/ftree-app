@@ -16,7 +16,7 @@ import {Status} from '../Layout'
 import {Md} from '../Md'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
 import {ageIn, eventText, families, familyEvents, isApprox, lineage, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
-  type State, stateIn, STEP, type Told, type Years, yearsAt} from './time'
+  type State, stateIn, STEP, type Told, undated, type Years, yearsAt} from './time'
 import './time.scss'
 import {insideOf, statesIn, type Was, whereabouts} from './where'
 import {useWasNote, WherePart} from './WherePart'
@@ -118,7 +118,7 @@ function Whose({me, of, siblings, set, ix}: {me: Id | null; of: string; siblings
     </div>
     {other && <PersonSearch autoFocus people={tree() ?? []} placeholder={t('tm_find')}
       onPick={id => { setOther(false); set({of: kin.P[id].x.slug}) }} />}
-    <label className="set-check"><input type="checkbox" checked={siblings} onChange={e => set({sib: e.target.checked ? '1' : null})} /> {t('tm_siblings')}</label>
+    {me && <label className="set-check"><input type="checkbox" checked={siblings} onChange={e => set({sib: e.target.checked ? '1' : null})} /> {t('tm_siblings')}</label>}
   </section>
 }
 
@@ -158,8 +158,7 @@ function useLifeNotes() {
 
 function usePhotoNote() {
   const t = useT()
-  return (got: ReturnType<typeof portrait>): string | null => !got?.note ? null
-    : got.note === 'undated' ? t('tm_photo_undated') : t('tm_photo_year', (got.photo.approx ? '≈ ' : '') + got.photo.year)
+  return (got: ReturnType<typeof portrait>): string | null => !got?.far ? null : t('tm_photo_year', (got.photo.approx ? '≈ ' : '') + got.photo.year)
 }
 
 interface TileProps { p: TimePerson; state: State; w: Years; ix: Lookup; me: Id | null; on: boolean; here: boolean; onPick: (id: Id) => void }
@@ -171,7 +170,7 @@ function Tile({p, state, w, ix, me, on, here, onPick}: TileProps) {
     <span className="tm-text"><b>{nameIn(ix.people.get(p.id)!.names, lang)}</b>
       <Kin me={me} id={p.id} />
       {lines.map(s => <span key={s}>{s}</span>)}
-      {got?.note && <small>{photoNote(got)}</small>}</span>
+      {got?.far && <small>{photoNote(got)}</small>}</span>
   </button>
 }
 
@@ -193,28 +192,29 @@ function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?:
   const name = <h2><Link to={href.person(x.slug)}>{nameIn(x.names, lang)}</Link></h2>
   if (state !== 'alive' && state !== 'unknown')  // не говорим, почему: «ещё не родился» и «уже умер» — тоже сведения из других лет
     return <section className="card tm-person" ref={box}>{shut}<div>{name}<p className="life">{t('tm_not_here')}</p></div></section>
-  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = whereabouts(p, w, insideOf(ix.places))
+  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = whereabouts(p, w, insideOf(ix.places)), extra = undated(p, w)
   return <section className="card tm-person" ref={box}>
     {shut}
     <div className="tm-head"><Portrait photo={got?.photo} id={p.id} ix={ix} />
       <div>{name}<Kin me={me} id={p.id} />
         <span>{[age(p, w), ...notes(p, w), state === 'unknown' ? t('tm_fate') : null].filter(Boolean).join(' · ')}</span>
         {isApprox(p) && <small>{t(!p.born ? 'tm_basis_none' : p.born.basis === 'card' ? 'tm_basis_card' : 'tm_basis_kin')}</small>}
-        {got?.note && <small>{photoNote(got)}</small>}</div></div>
-    <Part title={t('tm_lived')}>{home.length > 0 ? <ul>{home.map(x => <Home key={x.key} x={x} w={w} ix={ix} file={file} />)}</ul> : <p className="life">{t('tm_unknown')}</p>}</Part>
+        {got?.far && <small>{photoNote(got)}</small>}</div></div>
+    <Part title={t('tm_lived')}>{home.length > 0 ? <ul>{home.map(x => <Home key={x.key} id={p.id} x={x} w={w} ix={ix} file={file} />)}</ul> : <p className="life">{t('tm_unknown')}</p>}</Part>
     <Part title={t('tm_work')}>{work.length > 0 ? <EventList rows={work} w={w} /> : <p className="life">{t('tm_unknown')}</p>}</Part>
     <Events title={t('tm_now')} rows={now} w={w} ix={ix} />
+    {extra && <figure className="tm-extra"><Portrait photo={extra} id={p.id} ix={ix} /><figcaption>{t('tm_photo_undated')}</figcaption></figure>}
     {before.length > 0 && <details><summary>{t('tm_before', before.length)}</summary><EventList rows={before} w={w} /></details>}
   </section>
 }
 
 const Part = ({title, children}: {title: string; children: ReactNode}) => <div className="tm-part"><h3>{title}</h3>{children}</div>
 
-function Home({x, w, ix, file}: {x: Was; w: Years; ix: Lookup; file: TimeFile}) {
+function Home({id: who, x, w, ix, file}: {id: Id; x: Was; w: Years; ix: Lookup; file: TimeFile}) {
   const lang = useLang(), href = useLinks(), note = useWasNote(), states = x.place ? statesIn(file, x.place, w) : []
   const link = (id: Id) => { const p = ix.places.get(id); return p && <Link key={id} to={href.place(p.slug)}>{nameIn(p.names, lang)}</Link> }
   return <li>{x.place ? link(x.place) : x.name}{x.at.map(id => <span key={id}> · {link(id)}</span>)}{' '}
-    <span className="life">{note(x)}{states.length > 0 && ` · ${states.map(n => nameIn(file.states[n], lang)).join(' → ')}`}</span></li>
+    <span className="life">{note(x, who, w)}{states.length > 0 && ` · ${states.map(n => nameIn(file.states[n], lang)).join(' → ')}`}</span></li>
 }
 
 function When({e, w}: {e: TimeEvent; w: Years}) {

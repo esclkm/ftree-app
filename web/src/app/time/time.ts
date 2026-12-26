@@ -76,15 +76,17 @@ export const isApprox = (p: TimePerson): boolean => !p.born || p.born.basis !== 
 // ---------- портрет ----------
 
 const gap = (y: number, w: Years) => (y < w.from ? w.from - y : y > w.to ? y - w.to : 0)
-/** Ближайший по году снимок и подпись к нему: far — год дальше 10 лет, undated — год неизвестен. Взрослое фото ребёнку не годится;
- *  снимок без года ребёнку тоже: кто на нём, взрослый или нет, неизвестно. null — рисуем инициалы */
-export function portrait(p: TimePerson, w: Years): {photo: TimePhoto; note?: 'far' | 'undated'} | null {
+/** Ближайший по году снимок; far — год дальше 10 лет, нужна подпись. Взрослое фото ребёнку не годится. Нет снимка с годом — null, рисуем
+ *  инициалы: на снимке без года человек может быть старше на полвека */
+export function portrait(p: TimePerson, w: Years): {photo: TimePhoto; far?: true} | null {
   const child = isChild(p, w)
-  const fit = (p.photos ?? []).filter(x => !child || (x.year !== undefined && x.year - p.born!.year < ADULT))
-  const dated = fit.filter(x => x.year !== undefined).sort((a, b) => gap(a.year!, w) - gap(b.year!, w) || a.year! - b.year!)
-  if (dated.length) return {photo: dated[0], ...(gap(dated[0].year!, w) > FAR && {note: 'far' as const})}
-  return fit.length ? {photo: fit[0], note: 'undated'} : null
+  const [best] = (p.photos ?? []).filter(x => x.year !== undefined && (!child || x.year - p.born!.year < ADULT))
+    .sort((a, b) => gap(a.year!, w) - gap(b.year!, w) || a.year! - b.year!)
+  return best ? {photo: best, ...(gap(best.year!, w) > FAR && {far: true as const})} : null
 }
+/** Снимок без года — только внутри карточки и с подписью; есть портрет с годом или человек ещё ребёнок — не нужен */
+export const undated = (p: TimePerson, w: Years): TimePhoto | undefined =>
+  (portrait(p, w) || isChild(p, w) ? undefined : p.photos?.find(x => x.year === undefined))
 
 // ---------- семьи ----------
 

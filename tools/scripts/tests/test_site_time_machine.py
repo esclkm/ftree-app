@@ -15,7 +15,7 @@ import dates  # noqa: E402
 import paths  # noqa: E402
 from cards.model import Fact, Person, Place, State, Tree  # noqa: E402
 from site_data import export, time_machine  # noqa: E402
-from site_data.time_machine import then  # noqa: E402
+from site_data.time_machine import _brief, then  # noqa: E402
 
 TODAY = 2026
 card = dates.parse_card
@@ -149,6 +149,21 @@ class Events(unittest.TestCase):
                 ("Родился Савва (дерево; ✓)", 1932, "Родился Савва (дерево)"),
                 ("В 1980 году умер", 1932, "")):
             self.assertEqual(then(text, year), want, text)
+
+    def test_nothing_is_left_of_what_was_cut(self):
+        for text, want in (
+                ("Окончил школу (Доклад 5; годы — )", "Окончил школу (Доклад 5)"),
+                ("Умер сын (, разв. 21, № 7)", "Умер сын (разв. 21, № 7)"),
+                ("Назначен мастером (трудовая книжка (копия):)", "Назначен мастером (трудовая книжка (копия))"),
+                ("Построил дом. Годы:", "Построил дом. Годы"),
+                ("Служил сторожем — (в 1980 году уволен)", "Служил сторожем"),
+                ("Жил с братом (; ) и «» сестрой", "Жил с братом и сестрой"),
+                ("Дом (1901–1905) у реки (построен — отцом)", "Дом (1901–1905) у реки (построен — отцом)")):
+            self.assertEqual(then(text, 1932), want, text)
+
+    def test_shortened_text_has_no_open_bracket(self):
+        self.assertEqual(_brief("слово " * 40 + "(в скобке (внутри) ещё " + "много " * 30, 280), "слово " * 39 + "слово…")
+        self.assertEqual(_brief("слово " * 40 + "**жирное " + "много " * 30, 260), "слово " * 40 + "жирное много…")
 
     def test_period_says_its_end_separately(self):
         e, = self.events(fact("FROM 1930 TO 1935", "Служил сторожем; в 1935 году уволен"))

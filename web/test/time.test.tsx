@@ -10,7 +10,8 @@ import type {Sex, TreePerson} from '../src/data'
 import {provide} from '../src/data'
 import type {SiteIndex, TimeFile, TimePerson} from '../src/data/schema.gen'
 import {Kinship, type Person} from '../src/kin/graph'
-import {ageIn, familyEvents, families, lineage, mainSpouse, personEvents, portrait, rootsOf, stateIn, yearsAt} from '../src/app/time/time'
+import {ageIn, familyEvents, families, lineage, mainSpouse, personEvents, portrait, rootsOf, stateIn, undated, yearsAt} from '../src/app/time/time'
+import {APART, gather} from '../src/app/time/mapGroups'
 import {byPlace, insideOf, statesIn, trips, whereabouts} from '../src/app/time/where'
 
 type Row = [id: string, name: string, sex: Sex, parents: string[], spouses: string[]]
@@ -75,14 +76,16 @@ describe('портрет', () => {
   const p = (birth: number, ...photos: (number | null)[]): TimePerson =>
     ({id: 'x', ...born(birth), photos: photos.map(y => ({url: `/media/${y}.jpg`, ...(y && {year: y})}))})
   it('взрослое фото ребёнку не ставим', () => expect(portrait(p(1930, 1955), yearsAt(1936))).toBeNull())
-  it('снимок без года ребёнку тоже не ставим, взрослому — с подписью', () => {
-    expect(portrait(p(1930, null), yearsAt(1936))).toBeNull()
-    expect(portrait(p(1900, null), yearsAt(1936))).toMatchObject({note: 'undated'})
+  it('снимок без года — не портрет: только внутри карточки, и то взрослому без другого портрета', () => {
+    const w = yearsAt(1936)
+    expect([p(1930, null), p(1900, null)].map(x => portrait(x, w))).toEqual([null, null])
+    expect(undated(p(1900, null), w)?.url).toBe('/media/null.jpg')
+    expect([p(1930, null), p(1900, null, 1940), p(1900)].map(x => undated(x, w))).toEqual([undefined, undefined, undefined])
   })
   it('ближайший по году; дальше 10 лет — с подписью', () => {
     expect(portrait(p(1900, 1920, 1945, 1980), yearsAt(1936))).toEqual({photo: {url: '/media/1945.jpg', year: 1945}})
-    expect(portrait(p(1900, 1951), yearsAt(1936))).toMatchObject({photo: {year: 1951}, note: 'far'})
-    expect(portrait(p(1900, 1950), yearsAt(1936))?.note).toBeUndefined()
+    expect(portrait(p(1900, 1951), yearsAt(1936))).toMatchObject({photo: {year: 1951}, far: true})
+    expect(portrait(p(1900, 1950), yearsAt(1936))?.far).toBeUndefined()
   })
   it('детское фото ребёнку — можно', () => expect(portrait(p(1930, 1955, 1938), yearsAt(1936))?.photo.year).toBe(1938))
 })
@@ -129,6 +132,31 @@ describe('семьи и события', () => {
     expect(familyEvents(['grandpa'], file, yearsAt(1926), parents).some(r => r.kind === 'wedding')).toBe(false))
 })
 
+describe('карта: кружки и стрелки', () => {
+  const dot = (id: string, x: number, ...people: string[]) => ({id, at: [0, x] as [number, number], name: id, people, guess: false, on: false})
+  const arrow = (a: string, b: string, more: object = {}) => ({key: a + b, a, b, temp: false, label: `${a} → ${b}`, on: false, ...more})
+  const dots = [dot('a', 0, 'p', 'q'), dot('b', 10, 'p'), dot('c', 100, 'r')], pixel = (zoom: number) => (at: [number, number]) => ({x: at[1] * zoom, y: 0})
+  it('близкие места — один кружок, человек в нём считается один раз; ближе — распадаются', () => {
+    expect(gather(dots, [], pixel(1)).circles.map(c => [c.dots.map(d => d.id), c.count])).toEqual([[['a', 'b'], 2], [['c'], 1]])
+    expect(gather(dots, [], pixel(6)).circles.map(c => c.count)).toEqual([2, 1, 1])
+  })
+  it('кружки не налезают друг на друга', () => {
+    const {circles} = gather(Array.from({length: 40}, (_, i) => dot(`x${i}`, i * 13, 'p')), [], pixel(1)), xs = circles.map(c => c.at[1]).sort((a, b) => a - b)
+    expect(Math.min(...xs.slice(1).map((x, i) => x - xs[i]))).toBeGreaterThanOrEqual(APART)
+  })
+  it('путь внутри кружка — знак на нём, а не стрелка; наружу — стрелка от кружка', () => {
+    const {circles, lines} = gather(dots, [arrow('a', 'b'), arrow('b', 'c')], pixel(1))
+    expect(circles[0].inner).toEqual(['a → b'])
+    expect(lines).toMatchObject([{a: [0, 0], b: [0, 100], labels: ['b → c']}])
+  })
+  it('пунктир — только если все пути временные; путь выбранного человека важнее', () => {
+    const temp = (...more: object[]) => gather(dots, more.map((m, i) => arrow(i ? 'b' : 'a', 'c', m)), pixel(1)).lines.map(x => [x.temp, x.on])
+    expect(temp({temp: true}, {temp: true})).toEqual([[true, false]])
+    expect(temp({temp: true}, {})).toEqual([[false, false]])
+    expect(temp({}, {temp: true, on: true})).toEqual([[true, true]])
+  })
+})
+
 describe('кто где был', () => {
   const at = (id: string, y: number) => whereabouts(get(id), yearsAt(y)).map(x => [x.place, x.spans, x.carried ?? false])
   it('повтор места — одна строка; конец, который впереди, не назван', () =>
@@ -159,6 +187,12 @@ describe('кто где был', () => {
     expect(trips(both, yearsAt(1941))).toMatchObject([{people: ['a', 'b']}])
     expect(trips(both, yearsAt(1941))[0].unsure).toBeUndefined()
   })
+  it('у двоих один путь, а вид записан по-разному — одна строка без вида', () => {
+    const m = get('dad').moves!, both = [{id: 'a', moves: [{...m[0], kind: 'temp' as const}]}, {id: 'b', moves: [{...m[0], kind: 'back' as const}]}]
+    const got = trips(both, yearsAt(1941))
+    expect(got).toMatchObject([{people: ['a', 'b']}])
+    expect(got[0].kind).toBeUndefined()
+  })
   it('государства — только за эти годы', () => expect([1931, 1936].map(y => statesIn(file, 'ver', yearsAt(y)))).toEqual([[0], [0, 1]]))
 })
 
@@ -186,13 +220,13 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const Where = () => { where = useLocation().search; return null }
-function open(search: string, me: string | null = 'me', lang: 'ru' | 'es' = 'ru') {
+function open(search: string, me: string | null = 'me', lang: 'ru' | 'es' = 'ru', data = file) {
   if (me) localStorage.setItem('me', me)
   const store = stores.makeStore()
   store.dispatch(ui.setLang(lang))
   store.dispatch(api.api.util.upsertQueryData('index', undefined, index))
   act(() => root.render(<Provider store={store}><MemoryRouter initialEntries={[`/ru/time${search}`]}>
-    <Where /><Page.Time ix={useIx.lookup(index)} file={file} /></MemoryRouter></Provider>))
+    <Where /><Page.Time ix={useIx.lookup(index)} file={data} /></MemoryRouter></Provider>))
 }
 const tiles = () => [...box.querySelectorAll('.tm-families .tm-tile')].map(x => x.querySelector('b')!.textContent)
 const button = (text: string) => [...box.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
@@ -245,6 +279,7 @@ describe('страница', () => {
     expect(part).toContain('Вербичи → Заречинск · переезд')
     expect(part).toMatch(/Заречинск.*Прокоп Ясенев.*с 1941/)
     expect(part).toMatch(/Заморск.*1944 · временно · фронтовые перевозки/)
+    expect(part).not.toContain('Стрелка —')  // у Заречинска нет координат: стрелок на карте нет — и в легенде тоже
     act(() => root.unmount()); root = createRoot(box)
     open('?y=1936')
     expect(box.querySelector('.tm-where')!.textContent).toMatch(/Где был, неизвестно:.*Игнат Ясенев/)
@@ -264,8 +299,25 @@ describe('страница', () => {
     expect(box.querySelector('.tm-person')!.textContent).toContain('ничего сказать нельзя')
     expect(box.querySelector('.tm-person')!.textContent).not.toMatch(/\d{4}/)
   })
+  it('в списке мест и в карточке — один срок и одна пометка', () => {
+    for (const y of [1936, 1956]) {
+      open(`?y=${y}&p=dad-slug`)
+      const inList = box.querySelector('.tm-places li li small')!.textContent!
+      expect(box.querySelector('.tm-person .tm-part li .life')!.textContent!.split(' · ')[0]).toBe(inList)
+      expect(inList).toBe(y === 1936 ? 'с 1930' : 'предположительно: жил здесь до этого (1950), записи за 1956–1960 нет')
+      act(() => root.unmount()); root = createRoot(box)
+    }
+  })
+  it('снимок без года — в карточке с подписью, в кружке — инициалы', () => {
+    const photos = [{url: '/media/old.jpg'}], more = {...file, people: file.people.map(x => (x.id === 'grandpa' ? {...x, photos} : x))}
+    open('?y=1936&p=grandpa-slug', 'me', 'ru', more)
+    expect(box.querySelectorAll('img')).toHaveLength(1)
+    expect(box.querySelector('.tm-extra')!.textContent).toBe('год снимка неизвестен')
+    expect(box.querySelector('.tm-extra img')!.getAttribute('src')).toBe('/media/old.jpg')
+  })
   it('«я» не выбран — вопрос; выбрали — страница', () => {
     open('', null)
+    expect(box.querySelector('input[type=checkbox]')).toBeNull()  // «с братьями и сёстрами» — ещё не о ком
     expect(box.textContent).toContain('Кто вы в этом дереве?')
     expect(box.querySelector('.tm-scale')).toBeNull()
   })

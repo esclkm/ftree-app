@@ -91,9 +91,19 @@ def then(text, year):
     out = show(out)
     if out.count("**") % 2:   # вырезали половину жирного
         out = out.replace("**", "")
-    out = re.sub(r"\*\(\s*\)?\*|\(\s*\)|\*\*\s*\*\*", "", out)
-    out = re.sub(r"[;,]?\s+\)", ")", out)
-    return re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip(" ;,—–")
+    return _tidy(out)
+
+
+def _tidy(s):
+    """Хвосты вырезанного: «(; годы — )», «(, разв. 5)», «(книга:)», пустые скобки и кавычки, знак в конце строки."""
+    old = None
+    while s != old:
+        old = s
+        s = re.sub(r"[;,]\s*[^;,()]*\s[—–-]\s*\)", ")", s)          # «; годы — )» — слово без ответа ни к чему
+        s = re.sub(r"\(\s*[,;:.—–]+\s*", "(", s)
+        s = re.sub(r"(?:[,;:\s]|\s[—–-])+\)", ")", s)
+        s = re.sub(r"\*\(\s*\)?\*|\(\s*\)|«\s*»|\*\*\s*\*\*", "", s)
+    return re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", s)).strip(" ;:,—–")
 
 
 def _brief(s, limit=280):
@@ -104,7 +114,18 @@ def _brief(s, limit=280):
     for m in _LINK.finditer(s):
         if m.start() < end < m.end():
             end = m.start()
-    return s[:end].rsplit(" ", 1)[0].rstrip(" ,;:—–(") + "…"
+    s = s[:end].rsplit(" ", 1)[0]
+    opened = []
+    for i, c in enumerate(s):
+        if c == "(":
+            opened.append(i)
+        elif c == ")" and opened:
+            opened.pop()
+    if opened and opened[0] > limit // 2:   # скобка не закрылась — без неё
+        s = s[:opened[0]]
+    if s.count("**") % 2:
+        s = "".join(s.rsplit("**", 1))
+    return s.rstrip(" ,;:—–(«*" if not s.endswith("**") else " ") + "…"
 
 
 # ---------- годы жизни ----------

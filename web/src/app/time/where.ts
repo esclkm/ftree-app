@@ -65,16 +65,17 @@ export function byPlace(people: TimePerson[], w: Years, inside?: Inside): {place
   return {places: [...out.values()].sort((a, b) => b.people.length - a.people.length), unknown}
 }
 
-export interface Trip { key: string; a: TimeSpot; b: TimeSpot; kind: TimeMove['kind']; when: Span; approx?: true; unsure?: true; people: Id[] }
-/** Переезды за эти годы; ехали вместе (те же места, год и вид) — одной строкой */
+export interface Trip { key: string; a: TimeSpot; b: TimeSpot; kind?: TimeMove['kind']; when: Span; approx?: true; unsure?: true; people: Id[] }
+/** Переезды за эти годы; ехали вместе (те же места и год) — одной строкой. Вид пути у двоих записан по-разному — не называем никакой */
 export function trips(people: TimePerson[], w: Years): Trip[] {
   const out = new Map<string, Trip>()
   for (const p of people) for (const m of p.moves ?? []) {
     if (!overlaps(m, w)) continue
-    const key = [spotKey(m.a), spotKey(m.b), m.kind, m.from, m.to].join('|'), old = out.get(key)
+    const key = [spotKey(m.a), spotKey(m.b), m.from, m.to].join('|'), old = out.get(key)
     if (!old) out.set(key, {key, a: m.a, b: m.b, kind: m.kind, when: cut(m, w), approx: m.approx, unsure: m.unsure, people: [p.id]})
     else {
       if (!old.people.includes(p.id)) old.people.push(p.id)
+      if (old.kind !== m.kind) delete old.kind
       if (!m.approx) delete old.approx
       if (!m.unsure) delete old.unsure
     }

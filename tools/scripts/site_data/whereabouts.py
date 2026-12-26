@@ -9,9 +9,9 @@ places — где был: {from, to?, place | name, at?, kind, basis, unsure?}
   basis — на чём держится: ev_… (рождение, место жительства, родился ребёнок …) или line — «Линия жизни»;
   approx — год примерный; unsure — место в источнике под вопросом, или отец там, где родился его ребёнок.
 moves — откуда и куда: {from, to?, a, b, kind, basis, approx?, unsure?}; kind: move — переезд, temp — временный отъезд, back — вернулся.
-  Только когда порядок ясен: в колонке «Где» стоит «А → Б» и слова строки говорят, что это было, или начался записанный срок жизни в новом
-  месте, а прежнее известно не дальше чем за NEAR лет. «А → Б» без таких слов — просто «был»: рейс паровоза — не переезд. Рождение ребёнка
-  или запись в документе в другом месте — тоже.
+  Только когда порядок ясен: в колонке «Где» стоит «А → Б» или начался записанный срок жизни в новом месте, а прежнее известно не дальше чем
+  за NEAR лет. kind — только если вид пути прямо назван в самой строке; иначе его нет, и страница пишет просто «А → Б, год». Рождение ребёнка
+  или запись в документе в другом месте — не переезд.
 """
 import re
 
@@ -26,20 +26,21 @@ EVENTS = {"residence": "home", "war": "temp", "occupation": "temp", "education":
 
 STAY = 5
 ROUGH = ("ABT", "CAL", "EST", "BET")
-AWAY = re.compile(r"служил|службу|фронт|арми[юия]|воева|\bплен|лагер|высыл|угна|принудительн|эвакуа|беженств|окруж[её]н|заработки|в гост|командиров", re.I)
+AWAY = re.compile(r"служил|служб[ауы]|\bпризван|фронт|арми[юия]|воева|\bплен|лагер|высыл|угна|принудительн|эвакуа|беженств|окруж[её]н|заработки|в гост"
+                  r"|командиров", re.I)
 BACK = re.compile(r"\bверну(?:л|вш)|(?<!его )(?<!её )(?<!их )возвращ|\bобратно\b|демобилиз", re.I)
-TEMP = re.compile(AWAY.pattern + r"|служ|погост|пожила у|навеща|ездил|ездит\b|приезжал|учи(?:ть|л)|училищ|\bшкол[аеуы]\b|институт|университет"
-                  r"|\bна \d+ (?:дн|недел|месяц)", re.I)
+TEMP = re.compile(AWAY.pattern + r"|временно|погост|пожила у|навеща|ездил|ездит\b|приезжал|\bна \d+ (?:дн|недел|месяц)", re.I)
+STUDY = re.compile(r"учи(?:ть|л)|поступ(?:ил|ает)|училищ|институт|университет", re.I)   # уехал учиться: насовсем или нет, не сказано
 MOVE = re.compile(r"пере(?:ех|ез[жд]|вёз|вез|сел|бра)|уезжа|уехал|ув[её]з|увоз|уплыва|навсегда|купил хутор|забрал", re.I)
 _LINK = re.compile(r"\[([^\]]*)\]\(place:([^)\s]+)\)(\s*\?)?")
 _NAME = re.compile(r"(?:г\. |д\. )?([A-ZА-ЯЁ][^,:;«»\[\]()?]{1,40})(\?)?")
 
 
 def kind_of(text):
-    """Чем был путь «А → Б», по словам строки; слов нет — None: не угадываем."""
+    """Чем был путь «А → Б», если это прямо сказано в строке; нет — None: путь покажем без вида. Учёба и работа ещё не значат «на время»."""
     text = re.sub(r"«[^»]*»|\([^()]*\)", "", text)   # чужие слова в кавычках и пояснения в скобках — не о самом пути
     return "back" if BACK.search(text) else "move" if re.search(r"навсегда|^\W*переезд|переезжает|переехал", text, re.I) else \
-        "temp" if TEMP.search(text) else "move" if MOVE.search(text) else None
+        "temp" if TEMP.search(text) else "move" if MOVE.search(text) and not STUDY.search(text) else None
 
 
 def steps(where):
@@ -141,7 +142,7 @@ class Whereabouts:
             span = y1 > y0 and (g.kind == "BET" or how == "move")   # «1941–1943, переехал»: когда именно, не сказано
             for i, step in enumerate(path):
                 first, last = i == 0, i == len(path) - 1
-                kind = {"move": "home" if last else "was", "temp": "was" if first else "temp", "back": "home" if last else "temp", None: "was"}[how]
+                kind = {"move": "home" if last else "was", "temp": "was" if first else "temp", "back": "home" if last else "temp" if first else "was", None: "was"}[how]
                 if loop:   # съездил и вернулся
                     kind = "was" if first or last else "temp"
                 for x, q in step:   # срок пути — о том, куда приехал; откуда уехал — только его начало
@@ -150,7 +151,7 @@ class Whereabouts:
                     (a, qa), (b, qb) = path[i - 1][0], step[0]
                     a, b = self.spot(a), self.spot(b)
                     if a and b and not self.same(a, b):
-                        legs.append({"from": y1 if loop and last and not span else y0, **({"to": y1} if span else {}), "a": a, "b": b, "kind": ("back" if last else "temp") if loop else how,
+                        legs.append({"from": y1 if loop and last and not span else y0, **({"to": y1} if span else {}), "a": a, "b": b, "kind": ("back" if last else "temp") if loop else how if how != "back" or last else None,
                                      "basis": "line", **flags(rough or span, qa or qb)})
                         away |= {id(legs[-1])} if AWAY.search(text) else set()
                         loops |= {id(legs[-1])} if loop else set()
@@ -159,7 +160,6 @@ class Whereabouts:
             if not leg["kind"] and any(abs(y - leg["from"]) <= 1 and self.same(b, leg["b"]) for y, b, _ in starts):
                 leg["kind"] = "move"
                 leg.pop("to", None)
-        legs = [x for x in legs if x["kind"]]
         homes = sorted((r for r in rows if r["kind"] == "home"), key=lambda r: r.get("to", r["from"]))
         for y, b, rough in sorted(starts, key=lambda x: (x[0], str(x[1]))):
             if any((rough or self.same(x["b"], b)) and abs(x["from"] - y) <= 1 for x in legs):
@@ -190,6 +190,7 @@ class Whereabouts:
         for r in rows:
             if r.get("to", 0) > died:
                 r["to"] = died
+        legs = [{k: v for k, v in x.items() if v is not None} for x in legs]
         return self._merge(rows), sorted(legs, key=lambda x: x["from"])   # в одном году — порядок «Линии жизни»
 
     @staticmethod

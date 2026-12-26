@@ -4,10 +4,11 @@ import {lazy, Suspense, useEffect, useRef, useState} from 'react'
 import {Link} from 'react-router'
 import {Icon} from '../../components/Icon'
 import type {Id, TimeFile, TimePerson, TimeSpot} from '../../data/schema.gen'
+import {kin} from '../../kin'
 import {nameIn, useLang, useT} from '../i18n'
 import {type Lookup, useLinks} from '../useIndex'
 import type {Years} from './time'
-import type {Arrow, Dot} from './TimeMap'
+import type {Arrow, Dot} from './mapGroups'
 import {byPlace, type Here, insideOf, type Span, spotKey, statesIn, trips, type Was} from './where'
 
 const TimeMap = lazy(() => import('./TimeMap'))
@@ -19,13 +20,14 @@ export function useYears() {
   return (s: Span, approx?: boolean) => (approx ? '≈ ' : '') + (s.open ? t('tm_since', s.from) : s.to ? `${s.from}–${s.to}` : String(s.from))
 }
 
-/** «с 1928» · «1937 · родился ребёнок» · «предположительно: последняя запись — 1923» */
+/** «с 1928» · «1937 · родился ребёнок» · «предположительно: жил здесь до этого (1923), записи за 1936–1940 нет». Одна подпись и в списке мест,
+ *  и в карточке человека. «Временно» — о службе и отъезде; у работы и учёбы сказано только, что это работа и учёба */
 export function useWasNote() {
   const t = useT(), years = useYears()
-  return (x: Was): string => {
+  return (x: Was, id: Id, w: Years): string => {
     const when = x.spans.map(s => years(s, x.approx)).join(', ')
-    if (x.carried) return t('tm_carried', when)
-    return [when, x.kind === 'temp' && t('tm_temp'), SAY.has(x.basis) && t(x.basis).toLowerCase(), x.unsure && t('tm_presumed')].filter(Boolean).join(' · ')
+    if (x.carried) return t(`tm_carried_${kin.P[id]?.g === 'F' ? 'f' : 'm'}`, when, `${w.from}–${w.to}`)
+    return [when, x.kind === 'temp' && !['ev_occupation', 'ev_education'].includes(x.basis) && t('tm_temp'), SAY.has(x.basis) && t(x.basis).toLowerCase(), x.unsure && t('tm_presumed')].filter(Boolean).join(' · ')
   }
 }
 
@@ -51,18 +53,18 @@ export function WherePart({people, w, ix, file, person, place, onPerson, onPlace
   const at = (id?: Id): [number, number] | null => { const p = id && ix.places.get(id); return p && p.lat !== undefined && p.lng !== undefined ? [p.lat, p.lng] : null }
   const names = (ids: Id[]) => ids.map((id, i) => <span key={id}>{i > 0 && ', '}<button aria-pressed={person === id} onClick={() => onPerson(id)}>{who(id)}</button></span>)
   const dots: Dot[] = places.flatMap(g => { const c = at(g.place)
-    return c ? [{id: g.place!, at: c, name: spot(g), count: g.people.length, guess: g.people.every(x => x.was.carried || x.was.unsure), on: lit(g)}] : [] })
-  const arrows: Arrow[] = moves.flatMap(m => { const a = at(m.a.place), b = at(m.b.place)
-    return a && b ? [{key: m.key, a, b, temp: m.kind === 'temp', on: person !== undefined && m.people.includes(person),
-      label: `${spot(m.a)} → ${spot(m.b)}, ${years(m.when, m.approx)}`}] : [] })
-    .filter((x, _, all) => x.on || !all.some(y => y.on && String([y.a, y.b]) === String([x.a, x.b])))  // тот же путь выбранного человека важнее
+    return c ? [{id: g.place!, at: c, name: spot(g), people: g.people.map(x => x.id), guess: g.people.every(x => x.was.carried || x.was.unsure), on: lit(g)}] : [] })
+  const mapped = new Set(dots.map(d => d.id))
+  const arrows: Arrow[] = moves.flatMap(m => (m.a.place && m.b.place && mapped.has(m.a.place) && mapped.has(m.b.place)
+    ? [{key: m.key, a: m.a.place, b: m.b.place, temp: m.kind === 'temp', on: person !== undefined && m.people.includes(person),
+      label: `${spot(m.a)} → ${spot(m.b)}, ${years(m.when, m.approx)}`}] : []))
   return <section className="card tm-where">
     <h2>{t('tm_where')}</h2>
     {dots.length > 0 && <div className="tm-map-box" ref={ref}>{seen && <Suspense fallback={null}><TimeMap dots={dots} arrows={arrows} focus={person} onPick={onPlace} /></Suspense>}</div>}
-    {dots.length > 0 && <p className="tm-legend">{t('tm_map_legend')}</p>}
+    {dots.length > 0 && <p className="tm-legend">{t('tm_map_legend')}{arrows.length > 0 && `. ${t('tm_map_lines')}`}</p>}
     {moves.length > 0 && <><h3>{t('tm_moves')}</h3><ul className="tm-events">{moves.map(m => <li key={m.key} className={person && m.people.includes(person) ? 'on' : undefined}>
       <span className="tm-when">{years(m.when, m.approx)}</span>
-      <span><b>{spot(m.a)} → {spot(m.b)}</b> · {t(`tm_move_${m.kind}`)}{m.unsure && ` · ${t('tm_presumed')}`}<br />{names(m.people)}</span></li>)}</ul></>}
+      <span><b>{spot(m.a)} → {spot(m.b)}</b>{m.kind && ` · ${t(`tm_move_${m.kind}`)}`}{m.unsure && ` · ${t('tm_presumed')}`}<br />{names(m.people)}</span></li>)}</ul></>}
     <h3>{t('tm_places')}</h3>
     <ul className="tm-places">{places.map(g => { const pl = g.place && ix.places.get(g.place), now = g.place ? statesIn(file, g.place, w) : []
       return <li key={spotKey(g)} className={lit(g) ? 'on' : undefined}>
@@ -70,7 +72,7 @@ export function WherePart({people, w, ix, file, person, place, onPerson, onPlace
           {pl && place === g.place && <Link to={href.place(pl.slug)}>{t('gal_place_page')}</Link>}
           {now.length > 0 && <small>{now.map(n => nameIn(file.states[n], lang)).join(' → ')}</small>}</div>
         <ul>{g.people.map(x => <li key={x.id} className={x.was.carried || x.was.unsure ? 'guess' : undefined}>
-          <button aria-pressed={person === x.id} onClick={() => onPerson(x.id)}>{who(x.id)}</button> <small>{note(x.was)}</small></li>)}</ul></li> })}</ul>
+          <button aria-pressed={person === x.id} onClick={() => onPerson(x.id)}>{who(x.id)}</button> <small>{note(x.was, x.id, w)}</small></li>)}</ul></li> })}</ul>
     {unknown.length > 0 && <p className="tm-lost">{t('tm_where_unknown')}: {names(unknown)}</p>}
   </section>
 }

@@ -50,9 +50,10 @@ class Where(unittest.TestCase):
         self.assertEqual(self.moves(("1928", link("dub", "ver"), "Вернулся домой")), [(1928, None, "dub", "ver", "back")])
 
     def test_no_words_no_guess(self):
-        """Рейс паровоза: был в обоих местах, но это не переезд."""
-        places, moves = self.of(("1939", link("ver", "dub"), "Провёл тяжёлый поезд"))
-        self.assertEqual(moves, [])
+        """Путь записан, а какой он, не сказано: вида нет. Уехал учиться — насовсем или нет, тоже не сказано."""
+        for text in ("Провёл тяжёлый поезд", "Поступил в институт", "Уезжает учиться", "Остановились у брата по дороге"):
+            places, moves = self.of(("1939", link("ver", "dub"), text))
+            self.assertEqual(moves, [{"from": 1939, "a": {"place": "ver"}, "b": {"place": "dub"}, "basis": "line"}], text)
         self.assertEqual({(p["place"], p["kind"]) for p in places}, {("ver", "was"), ("dub", "was")})
 
     def test_quoted_words_do_not_count(self):
@@ -65,6 +66,10 @@ class Where(unittest.TestCase):
 
     def test_same_year_keeps_the_order_of_the_lifeline(self):
         self.assertEqual([m[3] for m in self.moves(("1944", link("port", "ver"), "Семья переехала"), ("1944", link("ver", "dub"), "Семья переехала"))], ["ver", "dub"])
+
+    def test_return_is_the_last_step(self):
+        """«Заморск → Вербичи → Заречинск, вернулись»: вернулись в последнее место, а Вербичи — по дороге."""
+        self.assertEqual([m.get("kind") for m in self.of(("1944", link("port", "ver", "dub"), "Семья вернулась домой"))[1]], [None, "back"])
 
     def test_recorded_home_starts_a_move(self):
         self.assertEqual(self.moves(events=[("residence", "FROM 1905 TO 1950", "dub")], born="1900"), [(1905, None, "ver", "dub", "move")])
