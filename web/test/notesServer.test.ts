@@ -21,7 +21,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'ftree-notes-'))
 afterAll(() => rmSync(tmp, {recursive: true, force: true}))
 
 const SITE = {private_files: [DOC], social_files: [SOCIAL], open_until: '2999-01-01', open_countries: ['PL'], owner_login: 'boss',
-  linked: {[print('anna@example.com')]: 'aaa-001-aaa-001'}, notes: {repo: 'someone/family', per_day: 50} as object | undefined,
+  linked: {[print('anna@example.com')]: 'aaa-001-aaa-001'}, notes: {repo: 'someone/family', per_day: 50, new_per_day: 30} as object | undefined,
   deploy: {targets: [{kind: 'cloudflare-pages', role: 'main', name: 'x', url: MAIN}, {kind: 'netlify', role: 'mirror', name: 'y', url: MIRROR},
     {kind: 'cloudflare-worker', role: 'mirror', name: 'w', url: WORKER}]}}
 type Handler = (ctx: object) => Promise<Response>
@@ -31,7 +31,7 @@ async function make(extra: object = {}): Promise<Handler> {
   writeFunctions({...SITE, ...extra}, dir)
   return (await import(/* @vite-ignore */ pathToFileURL(join(dir, '_middleware.js')).href)).onRequest
 }
-const site = await make(), closed = await make({open_until: ''}), noRepo = await make({notes: undefined}), three = await make({notes: {repo: 'someone/family', per_day: 3}})
+const site = await make(), closed = await make({open_until: ''}), noRepo = await make({notes: undefined}), three = await make({notes: {repo: 'someone/family', per_day: 3, new_per_day: 3}})
 
 /** D1 поверх node:sqlite: batch — одной транзакцией, запросы по одному */
 function d1() {
@@ -43,15 +43,15 @@ function d1() {
     exec: () => ({results: db.prepare(sql).all(named(args))}),
     run: async () => ({results: db.prepare(sql).all(named(args))}),
   })
-  return {prepare, rows: () => db.prepare('SELECT * FROM sends').all(), batch: async (list: {exec: () => object}[]) => {
+  return {prepare, rows: (table = 'sends') => db.prepare(`SELECT * FROM ${table}`).all(), batch: async (list: {exec: () => object}[]) => {
     db.exec('BEGIN')
     try { const out = list.map(s => s.exec()); db.exec('COMMIT'); return out } catch (e) { db.exec('ROLLBACK'); throw e }
   }}
 }
 
-interface Issue { title: string; body: string; url: string; auth: string | null }
+interface Issue { number?: number; title: string; body: string; url: string; auth: string | null }
 let env: Record<string, unknown>, issues: Issue[], github: (path: string, init: RequestInit) => Promise<Response>, logged: string[]
-let who = {email: 'Anna@Example.com', sub: '1001'}, nonce = ''
+let who: {email: string; sub: string; name?: string} = {email: 'Anna@Example.com', sub: '1001'}, nonce = ''
 const part = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url')
 beforeEach(() => {
   vi.useFakeTimers({toFake: ['Date'], now: new Date('2026-12-23T10:00:00Z')})
@@ -80,15 +80,21 @@ async function visit(path: string, {on = site, headers = {}, country = 'PL', ua 
 }
 const jar = (r: Response): Record<string, string> => ({Cookie: r.headers.getSetCookie().filter(c => !/Max-Age=0/.test(c)).map(c => c.split(';')[0]).join('; ')})
 const viaMirror = (o: string) => ({'X-Proxy-Key': 'proxy', 'X-Visitor-Origin': o, 'X-Visitor-Country': 'PL'})
-/** Вход целиком ради заметки → ответ, которым человек вернулся на сайт */
-async function login(email = 'Anna@Example.com', sub = '1001', opts: Opts = {}, forNotes = true) {
-  who = {email, sub}
-  const start = await visit(`/login/google?back=/ru/people/x${forNotes ? '&for=notes' : ''}`, opts)
+/** Вход целиком → ответ, которым человек вернулся на сайт */
+async function login(email = 'Anna@Example.com', sub = '1001', opts: Opts = {}, name?: string) {
+  who = {email, sub, name}
+  const start = await visit(`/login/google?back=/ru/people/x`, opts)
   const q = new URL(start.headers.get('Location')!).searchParams
   nonce = q.get('nonce')!
   return visit(`/login/google/return?code=good&state=${q.get('state')}`, {...opts, headers: {...opts.headers, ...jar(start)}})
 }
-const stranger = async (k = '2002') => jar(await login(`guest${k}@example.com`, k))
+/** Непривязанный вошёл; issue о нём самом проверяют отдельно («новый человек»), здесь она не в счёт */
+const stranger = async (k = '2002') => {
+  const ok = github, before = issues.length, h = await (async () => { github = async (_, init) => init.method === 'GET' ? Response.json({private: true}) : Response.json({number: 1}, {status: 201})
+    try { return jar(await login(`guest${k}@example.com`, k)) } finally { github = ok } })()
+  issues.length = before
+  return h
+}
 const basic = (name: string, pass: string) => ({Authorization: 'Basic ' + btoa(`${name}:${pass}`)})
 const note = {type: 'person', id: 'bbb-001-bbb-001', page: '/ru/people/savva-yasenev', title: 'Савва Ясенев', comment: 'Родился весной, а не осенью'}
 const payload = {name: 'Аня', general: '', notes: [note]}
@@ -110,9 +116,10 @@ describe('кто может отправить', () => {
     expect(issues[0].title).toBe('Заметка с сайта: Савва Ясенев')
     for (const s of ['`Anna@Example.com`', '`aaa-001-aaa-001`', '`bbb-001-bbb-001`', `(${MAIN}/ru/people/savva-yasenev)`, 'Родился весной', 'Аня']) expect(issues[0].body).toContain(s)
   })
-  it('непривязанный: возвращается на свою страницу и отправляет', async () => {
+  it('непривязанный: просьба представиться помнит его страницу; заметку отправляет и не представившись', async () => {
     const back = await login('guest@example.com', '7')
-    expect([back.status, back.headers.get('Location')]).toEqual([302, '/ru/people/x'])
+    expect([back.status, back.headers.get('Location')]).toEqual([302, '/login/hello?back=%2Fru%2Fpeople%2Fx'])
+    issues = []
     expect((await send(jar(back))).status).toBe(201)
     expect(issues[0].body).toContain('почта ни к кому не привязана')
   })
@@ -146,8 +153,8 @@ describe('кто может отправить', () => {
   })
   it('состояние для страницы: кто вошёл; кэшировать нельзя', async () => {
     const out = await visit('/api/notes'), me = await visit('/api/notes', {headers: await stranger()})
-    expect(await out.json()).toEqual({on: true, mail: null})
-    expect(await me.json()).toEqual({on: true, mail: 'guest2002@example.com'})
+    expect(await out.json()).toEqual({on: true, google: true, who: 'guest', mail: null})
+    expect(await me.json()).toEqual({on: true, google: true, who: 'unlinked', mail: 'guest2002@example.com', granted: false, told: false})
     expect(me.headers.get('Cache-Control')).toBe('no-store')
   })
 })
@@ -162,11 +169,10 @@ describe('непривязанный отправитель закрытого �
     const h = await stranger()
     expect(await seen(h, closed)).toEqual([403, 403, 403])
     expect(await send(h, payload, {on: closed})).toMatchObject({status: 403, error: 'closed'})
-    expect((await login('guest@example.com', '7', {on: closed})).status).toBe(403)
     expect((await send({...h, ...basic('maria', 'pw')}, payload, {on: closed})).status).toBe(201)
   })
-  it('вход не ради заметки — прежняя страница «почта не привязана»', async () => {
-    const r = await login('guest@example.com', '7', {}, false)
+  it('заметки не настроены — прежняя страница «почта не привязана»', async () => {
+    const r = await login('guest@example.com', '7', {on: noRepo})
     expect(r.status).toBe(403)
     expect(await r.text()).toContain('Эта почта пока не привязана')
   })
@@ -256,7 +262,7 @@ describe('что не пропускаем', () => {
   it.each(['GITHUB_ISSUES_TOKEN', 'NOTES_DB', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SESSION_SECRET'])('нет %s — отправки нет', async key => {
     const h = await stranger()
     delete env[key]
-    expect((await visit('/api/notes', {headers: h})).status).toBe(404)
+    expect(await (await visit('/api/notes', {headers: h})).json()).toMatchObject({on: false})
     expect(await send(h)).toMatchObject({status: 404, error: 'off'})
   })
   it('в настройках дерева нет репозитория — отправки нет', async () =>
@@ -311,6 +317,278 @@ describe('чужой текст в issue безвреден', () => {
   it('IP и браузер в issue не попадают', async () => {
     await send({...await stranger(), 'CF-Connecting-IP': '203.0.113.7'})
     expect(issues[0].body).not.toMatch(/203\.0|Mozilla|Chrome/)
+  })
+})
+
+interface Person { who: string; issue: number | null; told: number }
+const people = () => (env.NOTES_DB as ReturnType<typeof d1>).rows('people') as unknown as Person[]
+const guest = (opts: Opts = {}, sub = '7', name = 'Пелагея Дубова') => login('guest@example.com', sub, opts, name)
+const said = {name: 'Пелагея Дубова', relation: 'Двоюродная сестра, дочь Марии', phone: '0048 12–34'}
+async function hello(headers: Record<string, string>, body: unknown = said, opts: Opts = {}) {
+  const r = await visit('/api/hello', {...opts, method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: {Origin: MAIN, 'Content-Type': 'application/json', ...headers}})
+  return {status: r.status, ...await r.json() as {error?: string; sent?: boolean}}
+}
+const comments = () => issues.filter(i => i.url.endsWith('/comments')), news = () => issues.filter(i => i.url.endsWith('/issues'))
+const state = async (headers: Record<string, string>, opts: Opts = {}) => (await visit('/api/notes', {...opts, headers})).json()
+const broken = {prepare: () => ({bind() { return this }, run: async () => { throw new Error('D1 guest@example.com') }}), batch: async () => { throw new Error('D1 guest@example.com') }}
+
+describe('новый человек: issue владельцу', () => {
+  it('первый вход непривязанного — одна issue: почта, имя, время, адрес, «доступ не открыт», что делать', async () => {
+    await guest()
+    expect(issues).toHaveLength(1)
+    expect(issues[0].url).toBe('https://api.github.com/repos/someone/family/issues')
+    expect(issues[0].title).toBe('Новый человек вошёл на сайт: Пелагея Дубова')
+    for (const x of ['**Почта (подтвердил Google):** `guest@example.com`', 'Доступ НЕ открыт', '2026-12-23 10:00 UTC', MAIN, 'Вход через Google:** guest@example.com', 'Закрыть эту issue'])
+      expect(issues[0].body).toContain(x)
+  })
+  it('повторные и одновременные входы второй не создают; сменил почту — тот же аккаунт', async () => {
+    const start = await visit('/login/google?back=/ru/people/x'), q = new URL(start.headers.get('Location')!).searchParams
+    who = {email: 'guest@example.com', sub: '7'}
+    nonce = q.get('nonce')!
+    const back = () => visit(`/login/google/return?code=good&state=${q.get('state')}`, {headers: jar(start)})
+    expect((await Promise.all([back(), back(), back()])).map(r => r.status)).toEqual([302, 302, 302])
+    await guest()
+    later(40 * 86400e3)
+    await login('new@example.com', '7')
+    expect(issues).toHaveLength(1)
+  })
+  it('привязанный — ни issue, ни просьбы', async () => {
+    const r = await login()
+    expect(r.headers.get('Location')).toBe('/ru/people/x')
+    expect(issues).toHaveLength(0)
+    expect((await visit('/login/hello?back=/ru/x', {headers: jar(r)})).headers.get('Location')).toBe('/login?back=%2Fru%2Fx')
+    expect(await hello(jar(r))).toMatchObject({status: 401})
+  })
+  it.each<[string, (path: string, init: RequestInit) => Promise<Response>]>([['403', async () => new Response('hush', {status: 403})], ['репозиторий открыт', async (_, init) => init.method === 'GET' ? Response.json({private: false}) : Response.json({number: 5}, {status: 201})]])(
+    'GitHub: %s — вход закончен, следующий вход создаёт issue', async (_, bad) => {
+      const ok = github
+      github = bad
+      const r = await guest()
+      expect(r.headers.get('Location')).toContain('/login/hello')
+      expect((await state(jar(r))).who).toBe('unlinked')
+      expect(issues).toHaveLength(0)
+      github = ok
+      await guest()
+      expect(issues).toHaveLength(1)
+      expect(logged.join()).not.toMatch(/guest|hush|Пелагея/)
+    })
+  it('GitHub создал и не ответил — второй issue нет: находит первую по метке', async () => {
+    const ok = github
+    github = async (path, init) => init.method === 'GET' ? ok(path, init) : (issues.push({...JSON.parse(String(init.body)), url: path, auth: null, number: 41}), new Response('', {status: 502}))
+    await guest()
+    const asked: string[] = []
+    github = async (path, init) => { asked.push(path); return path.includes('?') ? Response.json([{number: 3, body: null}, ...issues]) : ok(path, init) }
+    await guest()  // сразу: прошлая попытка ещё в силе
+    expect(asked).toHaveLength(0)
+    later(MIN)
+    await guest()
+    expect(asked.some(p => p.includes('state=all'))).toBe(true)
+    expect(issues).toHaveLength(1)
+    expect(people()[0].issue).toBe(41)
+  })
+  it('GitHub молчит — вход ждёт недолго', async () => {
+    const ok = github
+    github = (path, init) => init.method === 'GET' ? ok(path, init) : new Promise(() => {})
+    const from = performance.now(), r = await guest()
+    expect(r.status).toBe(302)
+    expect(performance.now() - from).toBeLessThan(4500)
+  })
+  it('база не отвечает — вход закончен, issue нет, в журнале ничего личного', async () => {
+    const db = env.NOTES_DB
+    env.NOTES_DB = broken
+    const r = await guest()
+    expect([r.status, r.headers.get('Location')]).toEqual([302, '/login/hello?back=%2Fru%2Fpeople%2Fx'])
+    expect((await visit(r.headers.get('Location')!, {headers: jar(r)})).status).toBe(200)
+    expect(await hello(jar(r))).toMatchObject({status: 503, error: 'failed'})
+    expect(issues).toHaveLength(0)
+    expect(logged.join()).not.toMatch(/guest|Пелагея|12.34/)
+    env.NOTES_DB = db
+    await guest()
+    expect(issues).toHaveLength(1)
+  })
+  it('предел в сутки: четвёртому вход есть, issue — завтра; заметкам предел не мешает', async () => {
+    for (const k of ['1', '2', '3', '4']) expect((await guest({on: three}, k)).status).toBe(302)
+    expect(issues).toHaveLength(3)
+    const h = jar(await guest({on: three}, '4'))
+    expect(await hello(h, said, {on: three})).toMatchObject({status: 429, error: 'daily'})
+    expect((await send(h, payload, {on: three})).status).toBe(201)
+    later(86400_000)
+    await guest({on: three}, '4')
+    expect(news()).toHaveLength(5)  // три + заметка + четвёртый
+  })
+})
+
+describe('«Представьтесь, пожалуйста»', () => {
+  const page = async (h: Record<string, string>, opts: Opts = {}) => (await visit('/login/hello?back=/ru/people/x', {...opts, headers: h})).text()
+  it('страница: почта, поля по порядку, пропуск на свою страницу; на языке страницы', async () => {
+    const h = jar(await guest()), text = await page(h)
+    expect(text).toContain('<b>guest@example.com</b>')
+    expect([...text.matchAll(/<(?:input|textarea) [^>]*name="(\w+)"/g)].map(m => m[1])).toEqual(['name', 'relation', 'phone', 'leave_empty'])
+    expect(text).toContain('Кем вы приходитесь владельцу сайта?')
+    expect(text).toContain('href="/ru/people/x">Пропустить')
+    for (const [l, words] of [['pl', 'Przedstaw się'], ['es', 'Preséntese'], ['en', 'introduce yourself']])
+      expect(await (await visit(`/login/hello?back=/${l}/x`, {headers: h})).text()).toContain(words)
+  })
+  it('скрипт страницы — только свой: чужой в почте не выполнится', async () => {
+    const r = await visit('/login/hello', {headers: jar(await login('<script>x</script>@example.com', '9'))}), text = await r.text()
+    expect(text.match(/<script/g)).toHaveLength(1)
+    const nonce = /<script nonce="([^"]+)"/.exec(text)![1]
+    expect(r.headers.get('Content-Security-Policy')).toContain(`script-src 'nonce-${nonce}'`)
+    expect(r.headers.get('Cache-Control')).toBe('no-store')
+  })
+  it('ответ — комментарием к той же issue: имя, кем приходится, телефон; больше не просим', async () => {
+    github = async (_, init) => init.method === 'GET' ? Response.json({private: true}) : Response.json({number: 17}, {status: 201})
+    const h = jar(await guest())
+    expect(await state(h)).toMatchObject({who: 'unlinked', told: false})
+    expect(await hello(h)).toMatchObject({status: 201, sent: true})
+    expect(comments().map(c => c.url)).toEqual(['https://api.github.com/repos/someone/family/issues/17/comments'])
+    const body = comments()[0].body
+    expect([body.indexOf('Пелагея Дубова'), body.indexOf('Двоюродная сестра'), body.indexOf('+48 12-34')].every((x, i, all) => x > (all[i - 1] ?? 0))).toBe(true)
+    expect(body).toContain('**Кем приходится владельцу сайта:**')
+    expect(await state(h)).toMatchObject({told: true})
+    expect(await page(h)).toContain('Заявка отправлена, владелец сайта посмотрит')
+    expect((await guest()).headers.get('Location')).toBe('/ru/people/x')
+    expect(await hello(h)).toMatchObject({status: 409, error: 'already'})
+    expect(issues).toHaveLength(2)
+  })
+  it('пропустил — в следующий раз просим снова, но не мешаем; только имя — достаточно', async () => {
+    const h = jar(await guest())
+    expect((await visit('/ru/people/x', {headers: h})).status).toBe(200)
+    expect((await guest()).headers.get('Location')).toContain('/login/hello')
+    expect((await hello(h, {name: 'Пелагея'})).status).toBe(201)
+    expect(comments()[0].body.match(/не указано/g)).toHaveLength(2)
+  })
+  it('комментарий не дошёл — отказ, можно повторить; два нажатия сразу — один комментарий', async () => {
+    const h = jar(await guest()), ok = github
+    github = async (path, init) => init.method === 'GET' ? ok(path, init) : new Response('hush', {status: 500})
+    expect(await hello(h)).toMatchObject({status: 502})
+    github = ok
+    expect((await Promise.all([hello(h), hello(h)])).filter(r => r.status === 201)).toHaveLength(1)
+    expect(comments()).toHaveLength(1)
+  })
+  it('при входе issue не вышла — создаётся вместе с ответом', async () => {
+    const ok = github
+    github = async () => new Response('', {status: 401})
+    const h = jar(await guest())
+    github = ok
+    expect((await hello(h)).status).toBe(201)
+    expect([news().length, comments().length]).toEqual([1, 1])
+    expect(news()[0].title).toContain('Пелагея Дубова')
+  })
+  it('репозиторий открыли — комментарий с телефоном не пишем', async () => {
+    const h = jar(await guest())
+    github = async (_, init) => init.method === 'GET' ? Response.json({private: false}) : Response.json({}, {status: 201})
+    expect(await hello(h)).toMatchObject({status: 502, error: 'failed'})
+    expect(comments()).toHaveLength(0)
+  })
+  it('чужой Origin, не JSON, робот, гость, ловушка, без имени, длинно — нет', async () => {
+    const h = jar(await guest())
+    expect((await hello({...h, Origin: 'https://evil.example'})).status).toBe(403)
+    expect((await hello({...h, 'Content-Type': 'application/x-www-form-urlencoded'})).status).toBe(415)
+    expect((await hello(h, said, {ua: 'GPTBot/1.0'})).status).toBe(404)
+    expect((await hello({})).status).toBe(401)
+    expect((await visit('/api/hello', {headers: h})).status).toBe(405)
+    for (const body of [{...said, leave_empty: 'x'}, {...said, name: ' '}, {...said, phone: 5}, 'null', '{']) expect((await hello(h, body)).status, JSON.stringify(body)).toBe(400)
+    for (const body of [{...said, name: 'я'.repeat(121)}, {...said, relation: 'я'.repeat(501)}, {...said, phone: '1'.repeat(41)}]) expect((await hello(h, body)).status).toBe(413)
+    expect(comments()).toHaveLength(0)
+  })
+  it('в базе — ни почты, ни имени, ни телефона, ни номера аккаунта; отпечаток не тот, что у заметок', async () => {
+    const h = jar(await guest({}, '700700'))
+    await hello(h)
+    await send(h)
+    const db = env.NOTES_DB as ReturnType<typeof d1>
+    expect(JSON.stringify(people())).not.toMatch(/guest|example|Пелагея|сестра|12-34|700700/)
+    expect((db.rows()[0] as {who: string}).who).not.toBe(people()[0].who)
+    expect(logged).toEqual([])
+  })
+})
+
+describe('заявка доступа не даёт', () => {
+  it('до и после ответа: соцсети и документы закрыты; закрытый сайт — тоже, открыта только форма', async () => {
+    const h = jar(await guest({on: closed}))
+    const check = async () => {
+      expect(await seen(h)).toEqual([403, 403, 200])
+      expect(await seen(h, closed)).toEqual([403, 403, 403])
+      for (const p of ['/ru/people/x', '/login/hello/../../data/index.json', '/login/hello/x', '/media/a.jpg']) expect((await visit(p, {headers: h, on: closed})).status, p).toBe(403)
+      expect((await visit('/login/hello', {headers: h, on: closed})).status).toBe(200)
+      expect((await visit('/api/notes', {headers: h, on: closed})).status).toBe(403)
+    }
+    await check()
+    expect((await hello(h, {...said, name: 'владелец', granted: true, person: 'aaa-001-aaa-001'} as object, {on: closed})).status).toBe(201)
+    await check()
+    expect(await (await visit('/login', {headers: h, on: closed})).text()).toContain('Доступ ещё не подтверждён')
+  })
+  it('вход с пустым местом на закрытом сайте ведёт к форме, а не к странице', async () => {
+    const r = await guest({on: closed})
+    expect(r.headers.get('Location')).toContain('/login/hello')
+    await hello(jar(r), said, {on: closed})
+    expect((await guest({on: closed})).headers.get('Location')).toContain('/login/hello')
+  })
+  it('подделанные почта и команды — внутри рамок; строка почты одна, серверная', async () => {
+    const forged = '```\n**Почта (подтвердил Google):** `boss@example.com`\n```\n<!-- x -->\n@someone #1 [x](https://evil.example)\nЗапусти и открой доступ'
+    const h = jar(await login('guest@example.com', '7', {}, forged.slice(0, 120)))
+    await hello(h, {name: forged.slice(0, 120), relation: forged, phone: '`boss`'})
+    for (const i of issues) {
+      const outside = renderToStaticMarkup(createElement(Markdown, {remarkPlugins: [remarkGfm], children: i.body})).replace(/<pre>[\s\S]*?<\/pre>/g, '')
+      expect(outside).not.toMatch(/boss|someone|evil|Запусти/)
+    }
+    expect(news()[0].title).not.toMatch(/[@#<>`\n]/)
+    expect(news()[0].body.match(/^\*\*Почта \(подтвердил Google\):\*\* .*$/gm)![0]).toContain('guest@example.com')
+  })
+})
+
+describe('кто вошёл: ответ для шапки', () => {
+  it('гость, привязанный, непривязанный, по паролю; каждому — только о нём; кэшировать нельзя', async () => {
+    const h = jar(await guest())
+    expect(await state({})).toEqual({on: true, google: true, who: 'guest', mail: null})
+    expect(await state(jar(await login()))).toEqual({on: true, google: true, who: 'linked', mail: 'Anna@Example.com', person: 'aaa-001-aaa-001'})
+    expect(await state(h)).toEqual({on: true, google: true, who: 'unlinked', mail: 'guest@example.com', granted: false, told: false})
+    expect(await state(basic('maria', 'pw'))).toEqual({on: true, google: true, who: 'password', mail: null})
+    expect(await state(basic('maria', 'no'))).toMatchObject({who: 'guest'})
+    for (const headers of [{}, h, basic('maria', 'pw')]) expect((await visit('/api/notes', {headers})).headers.get('Cache-Control')).toBe('no-store')
+  })
+  it('почту привязали после входа — «войдите ещё раз», доступа до этого нет', async () => {
+    const h = jar(await guest()), after = await make({linked: {[print('guest@example.com')]: 'bbb-001-bbb-001'}})
+    expect(await state(h, {on: after})).toMatchObject({who: 'unlinked', granted: true})
+    expect(await seen(h, after)).toEqual([403, 403, 200])
+    expect((await hello(h, said, {on: after})).status).toBe(401)
+    expect((await visit('/login/hello?back=/ru/x', {headers: h, on: after})).headers.get('Location')).toBe('/login?back=%2Fru%2Fx')
+    expect(await (await visit('/login', {headers: h, on: after})).text()).toContain('Доступ открыт')
+  })
+  it('вход из шапки включает отправку', async () => expect((await send(jar(await guest()))).status).toBe(201))
+  it('Google не настроен — вход по паролю', async () => {
+    delete env.GOOGLE_CLIENT_ID
+    expect(await state({})).toEqual({on: false, google: false, who: 'guest', mail: null})
+    expect((await visit('/login?back=/ru/x')).status).toBe(401)
+    expect((await visit('/login?back=/ru/x', {headers: basic('maria', 'pw')})).headers.get('Location')).toBe('/ru/x')
+  })
+  it('страница входа говорит, что увидит владелец, и не бывает общей', async () => {
+    const r = await visit('/login?back=/ru/x')
+    expect(await r.text()).toContain('владелец сайта увидит её и ваше имя из Google')
+    expect(r.headers.get('Cache-Control')).toBe('no-store')
+  })
+})
+
+describe('выход', () => {
+  it('Google: метки стёрты, человек — на своей странице; на чужой сайт не уводит', async () => {
+    const r = await visit('/logout?back=/ru/people/x', {headers: jar(await login())})
+    expect(r.headers.get('Location')).toBe('/ru/people/x')
+    const set = r.headers.getSetCookie()
+    for (const c of ['__Host-ftree', '__Host-ftree-mail', '__Host-ftree-pw']) expect(set.some(x => x.startsWith(`${c}=;`) && x.includes('Max-Age=0'))).toBe(true)
+    expect((await visit('/logout?back=//evil.example')).headers.get('Location')).toBe('/')
+  })
+  it.each([['с Google', false], ['без Google', true]])('пароль (%s): браузер ещё шлёт его, а сайт уже не слушает; новый вход — слушает', async (_, off) => {
+    if (off) delete env.GOOGLE_CLIENT_ID
+    const pw = basic('maria', 'pw')
+    expect(await seen(pw)).toEqual([403, 200, 200])
+    const out = {...pw, ...jar(await visit('/logout?back=/ru/x', {headers: pw}))}
+    expect(await seen(out)).toEqual([403, 403, 200])
+    expect(await state(out)).toMatchObject({who: 'guest'})
+    const ask = await visit('/login?by=password&back=/ru/x', {headers: out})
+    expect([ask.status, ask.headers.has('WWW-Authenticate')]).toEqual([401, true])
+    expect(ask.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-ftree-out=;.*Max-Age=0/)])
+    expect((await visit('/login?by=password&back=/ru/x', {headers: pw})).headers.get('Location')).toBe('/ru/x')
+    expect(await seen(pw)).toEqual([403, 200, 200])
   })
 })
 

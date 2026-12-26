@@ -1,13 +1,16 @@
-// «Отправить владельцу сайта»: SendBox — вход через Google, имя, кнопка и итог (и в панели заметок, и в форме);
+// «Отправить владельцу сайта»: SendBox — «Посмотреть и отправить», предпросмотр (Preview.tsx) с входом через Google и итог (и в панели
+// заметок, и в форме);
 // FixForm — «Заметили ошибку?» на странице человека и места, работает и на телефоне.
 // Отправка не настроена (сервер ответил не «on») — не видно ни того, ни другого.
-import {type ChangeEvent, useCallback, useEffect, useRef, useState} from 'react'
+import {type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useLocation} from 'react-router'
 import {Icon} from '../../components/Icon'
+import {useLogin} from '../Account'
 import {useSenderQuery} from '../api'
 import {useLang, useT} from '../i18n'
 import {useSubject} from './scope'
-import {draftKey, keep, loginUrl, type Outcome, post, recall, type What} from './outbox'
+import {type Collected, draftKey, keep, keepStash, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED} from './outbox'
+import {Preview} from './Preview'
 
 const NAME = 'sender-name'
 
@@ -23,49 +26,80 @@ function useWait(): [number, (seconds: number) => void] {
   return [Math.max(0, Math.ceil((until - now) / 60_000)), wait]
 }
 
-/** what — что отправить; empty — отправлять нечего; onSent — убрать отправленное (зовётся только после успеха) */
-export function SendBox({what, empty, onSent}: {what: () => What; empty: boolean; onSent: (sent: What) => void}) {
-  const t = useT(), {data: me, refetch} = useSenderQuery(), loc = useLocation()
+interface SendBoxProps {
+  from: Collected   // всё собранное; что из него уйдёт, решают в предпросмотре
+  store: string     // под каким именем помнить выбор: у панели и у каждой формы — своё
+  single?: boolean  // форма: одна заметка, и без слов она не отправляется
+  onComment: (key: string, text: string) => void
+  onSent: (sent: Collected) => void  // убрать отправленное; зовётся только после успеха
+}
+
+/** Кнопка «Посмотреть и отправить», окно предпросмотра и итог. Отправляет только последняя кнопка в окне. */
+export function SendBox({from, store, single = false, onComment, onSent}: SendBoxProps) {
+  const t = useT(), lang = useLang(), {data: me, refetch} = useSenderQuery(), loc = useLocation(), page = pageOf(loc.pathname), login = useLogin().google
+  const [{open, picks}, setStash] = useState<Stash>(() => recallStash(store) ?? {open: false, picks: UNPICKED})
   const [name, setName] = useState(() => recall(NAME)), [trap, setTrap] = useState('')
   const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null)
   const [minutes, wait] = useWait()
+  const opener = useRef<HTMLButtonElement>(null), status = useRef<HTMLParagraphElement>(null)
+  const stash = useCallback((x: Stash) => { setStash(x); keepStash(store, x) }, [store])
   const rename = useCallback((e: ChangeEvent<HTMLInputElement>) => { setName(e.target.value); keep(NAME, e.target.value) }, [])
   const caught = useCallback((e: ChangeEvent<HTMLInputElement>) => setTrap(e.target.value), [])
+  const change = useCallback((p: Picks) => stash({open: true, picks: p}), [stash])
+  const look = useCallback(() => { setDone(d => d === 'limit' ? d : null); stash({open: true, picks: pick(from, page, picks)}) }, [stash, picks, page, from])
+  const back = useCallback(() => stash({open: false, picks}), [stash, picks])
+  const list = rows(from, picks, lang), what = selected(from, picks, lang)
+  const ready = single ? what.notes.filter(n => n.comment.trim()).length : what.notes.length + (what.general.trim() ? 1 : 0)
+  const total = from.items.length + (from.general.trim() ? 1 : 0)
   const send = useCallback(async () => {
-    const sent = what()
+    const out = selected(from, picks, lang)
+    const sent: Collected = {general: out.general, items: from.items.filter(n => picks.on.includes(n.key))}
     setSending(true)
     setDone(null)
-    const r = await post({...sent, name, leave_empty: trap})
+    const r = await post({...out, name, leave_empty: trap})
     setSending(false)
     if (!r) return
     setDone(r.kind)
     if (r.kind === 'limit') wait(r.seconds)
-    if (r.kind === 'sent') onSent(sent)
     if (r.kind === 'login') void refetch()
-  }, [what, name, trap, onSent, refetch, wait])
-  if (!me) return null
-  const message = done === 'limit' ? minutes > 0 && t('s_limit', minutes) : done && !(done === 'sent' && !empty) && t(`s_${done}`)
-  const status = message && <p className={`send-status ${done}`} role={done === 'sent' ? 'status' : 'alert'}>{message}</p>
-  const login = loginUrl(loc.pathname + loc.search + loc.hash)
-  if (!me.mail) return <div className="send-box">
-    {status}
-    <a className="btn send-btn" href={login}>{t('s_google')}</a>
-    <p className="send-hint">{t('s_why')} {t('s_hint')}</p>
-  </div>
+    if (r.kind !== 'sent') return
+    onSent(sent)
+    setStash({open: false, picks: UNPICKED})
+    keepStash(store, null)
+  }, [from, picks, lang, name, trap, onSent, refetch, wait, store])
+  // Окно закрылось — курсор на «Отправлено» или обратно на кнопку. Раньше нельзя: под открытым окном браузер фокус не ставит.
+  const was = useRef(false)
+  useEffect(() => {
+    if (was.current && !open) (done === 'sent' ? status : opener).current?.focus()
+    was.current = open
+  }, [open, done])
+  if (!me?.on) return null
+  const message = done === 'limit' ? minutes > 0 && t('s_limit', minutes) : done && t(`s_${done}`)
+  const result = message && <p ref={status} tabIndex={-1} className={`send-status ${done}`} role={done === 'sent' ? 'status' : 'alert'}>{message}</p>
   return <div className="send-box">
-    <label><span>{t('s_name')}</span><input type="text" value={name} onChange={rename} maxLength={80} autoComplete="name" /></label>
-    <input className="send-trap" type="text" name="leave_empty" value={trap} onChange={caught} tabIndex={-1} autoComplete="off" aria-hidden="true" />
-    <p className="send-hint">{t('s_mail', me.mail)} <a href={login}>{t('s_other')}</a></p>
-    <button type="button" className="btn send-btn" onClick={send} disabled={empty || sending || (done === 'limit' && minutes > 0)}>
-      <Icon name="note" />{t(sending ? 's_sending' : 's_send')}</button>
-    {status}
+    <button type="button" ref={opener} className="btn send-btn" onClick={look} disabled={!total || (single && !from.items[0].comment.trim())}>
+      <Icon name="review" />{t('s_look')}</button>
+    {!open && result}
+    {open && total > 0 && <Preview rows={list} general={from.general} picks={picks} single={single} onPicks={change} onComment={onComment} onBack={back}
+      actions={<>
+        {result}
+        {me.mail ? <button type="button" className="btn send-btn" onClick={send} disabled={!ready || sending || (done === 'limit' && minutes > 0)}>
+          <Icon name="note" />{sending ? t('s_sending') : single ? t('s_send') : t('s_count', ready, total)}</button>
+          : <a className="btn send-btn" href={login}>{t('s_google')}</a>}
+      </>}>
+      <div className="send-box">
+        {me.mail && <label><span>{t('s_name')}</span><input type="text" value={name} onChange={rename} maxLength={80} autoComplete="name" /></label>}
+        <input className="send-trap" type="text" name="leave_empty" value={trap} onChange={caught} tabIndex={-1} autoComplete="off" aria-hidden="true" />
+        <p className="send-hint">{me.mail ? <>{t('s_mail', me.mail)} <a href={login}>{t('s_other')}</a></> : <>{t('s_why')} {t('s_seen')} {t('s_hint')}</>}</p>
+      </div>
+    </Preview>}
   </div>
 }
 
 /** «Заметили ошибку?» — одна заметка о странице целиком. Есть черновик — форма уже открыта (вернулись из Google). */
 export function FixForm() {
   const s = useSubject(), {data: me} = useSenderQuery()
-  return s && me ? <Fix key={draftKey(s)} /> : null
+  return s && me?.on ? <Fix key={draftKey(s)} /> : null
 }
 
 function Fix() {
@@ -79,9 +113,10 @@ function Fix() {
     if (open && !opened.current) field.current?.focus()
     opened.current = open
   }, [open])
-  const what = useCallback((): What => ({general: '', notes: [{type: s.type, id: s.id, page: `/${lang}${s.path}`, title: s.name.slice(0, 300), comment: text}]}), [s, lang, text])
-  const sent = useCallback((x: What) => setText(now => {  // дописали, пока шла отправка, — дописанное остаётся
-    if (now !== x.notes[0].comment) return now
+  const from = useMemo<Collected>(() => ({general: '', items: [{key, subject: s, kind: 'whole', lang, comment: text, at: 0}]}), [key, s, lang, text])
+  const comment = useCallback((_: string, v: string) => { setText(v); keep(key, v) }, [key])
+  const sent = useCallback((x: Collected) => setText(now => {  // дописали, пока шла отправка, — дописанное остаётся
+    if (now !== x.items[0].comment) return now
     keep(key, '')
     return ''
   }), [key])
@@ -90,7 +125,7 @@ function Fix() {
     {open && <div className="card fix-form">
       <label><span>{t('s_fix_text')}</span>
         <textarea ref={field} value={text} onChange={change} rows={4} maxLength={4000} placeholder={t('n_comment_ph')} /></label>
-      <SendBox what={what} empty={!text.trim()} onSent={sent} />
+      <SendBox from={from} store={key} single onComment={comment} onSent={sent} />
     </div>}
   </section>
 }

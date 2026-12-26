@@ -30,31 +30,24 @@ async function show(answer: () => Promise<Response>, x: ReactNode) {
   await store.dispatch(api.endpoints.sender.initiate())
   return renderToStaticMarkup(<Provider store={store}><MemoryRouter initialEntries={['/ru/people/savva-yasenev?a=1']}>{x}</MemoryRouter></Provider>)
 }
-const nothing = () => ({general: '', notes: []}), ignore = () => {}
-const box = <SendBox what={nothing} empty={false} onSent={ignore} />, form = <NoteScope subject={savva}><FixForm /></NoteScope>
+const some = {general: 'общее', items: []}, ignore = () => {}
+const box = <SendBox from={some} store="panel" onComment={ignore} onSent={ignore} />, form = <NoteScope subject={savva}><FixForm /></NoteScope>
 
 describe('что видно', () => {
-  it.each<[string, () => Promise<Response>]>([['не настроено', json({error: 'off'}, 404)], ['сервер разработки отдал главную', async () => new Response('<!doctype html>', {headers: {'content-type': 'text/html'}})],
+  it.each<[string, () => Promise<Response>]>([['закрыто', json({error: 'closed'}, 403)], ['отправка не настроена, вошёл по паролю', json({on: false, google: true, who: 'password', mail: null})], ['сервер разработки отдал главную', async () => new Response('<!doctype html>', {headers: {'content-type': 'text/html'}})],
     ['нет связи', async () => { throw new TypeError('offline') }]])('%s — ни кнопки, ни формы', async (_, answer) => {
     expect(await show(answer, box)).toBe('')
     expect(await show(answer, form)).not.toContain('<button')
   })
-  it('не вошёл — вход через Google с возвратом сюда же и подсказка про Viber; кнопки «Отправить» нет', async () => {
-    const html = await show(json({on: true, mail: null}), box)
-    expect(html).toContain('href="/login/google?for=notes&amp;back=%2Fru%2Fpeople%2Fsavva-yasenev%3Fa%3D1"')
-    expect(html).toMatch(/Viber.*скопируйте.*Chrome или Safari/)
-    expect(html).not.toContain('Отправить</button>')
-  })
-  it('вошёл — своя почта, поле имени и «Отправить»', async () => {
-    const html = await show(json({on: true, mail: 'anna@example.com'}), box)
-    expect(html).toContain('Владелец сайта увидит вашу почту: anna@example.com')
-    expect(html).toContain('Ваше имя')
-    expect(html).toContain('Отправить</button>')
+  it('кнопка сразу не отправляет, а зовёт посмотреть; окно закрыто', async () => {
+    const html = await show(json({on: true, google: true, who: 'unlinked', mail: 'anna@example.com'}), box)
+    expect(html).toContain('Посмотреть и отправить</button>')
+    expect(html).not.toContain('<dialog')
   })
   it('форма свёрнута; есть черновик — открыта с ним (вернулись из Google)', async () => {
-    expect(await show(json({on: true, mail: null}), form)).not.toContain('<textarea')
+    expect(await show(json({on: true, google: true, who: 'unlinked', mail: null}), form)).not.toContain('<textarea')
     keep(draftKey(savva), 'Родился весной')
-    expect(await show(json({on: true, mail: null}), form)).toMatch(/<textarea[^>]*>Родился весной<\/textarea>/)
+    expect(await show(json({on: true, google: true, who: 'unlinked', mail: null}), form)).toMatch(/<textarea[^>]*>Родился весной<\/textarea>/)
   })
   it('браузер не даёт хранить — форма работает без памяти', () => {
     vi.stubGlobal('localStorage', {getItem: () => { throw new Error('нет') }, setItem: () => { throw new Error('нет') }})

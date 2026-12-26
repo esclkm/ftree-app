@@ -11,7 +11,6 @@ import {kindLabel, marksOf, type Note, type NotesState, photoName, toMarkdown, t
 import {VERDICT_ICON} from './Pin'
 import {useNotesAvailable} from './scope'
 import {SendBox} from './Send'
-import {outgoing, type What} from './outbox'
 import {useNotes} from './useNotes'
 
 export function NotesButton() {
@@ -74,7 +73,7 @@ export function NotesPanel() {
       <button type="button" className="icon-btn" title={t('n_close')} aria-label={t('n_close_short')} onClick={notes.close}><Icon name="close" /></button>
     </header>
     <Tools s={s} />
-    <SendAll s={s} />
+    <SendNotes s={s} />
     <div className="notes-list" ref={list}>
       <label className="notes-general"><span>{t('n_general')}</span>
         <Grow value={s.general} onChange={notes.setGeneral} placeholder={t('n_general_ph')} /></label>
@@ -88,13 +87,10 @@ export function NotesPanel() {
   </aside>
 }
 
-/** Отправить всё собранное одной отправкой; после успеха ушедшее из списка исчезает */
-function SendAll({s}: {s: NotesState}) {
-  const notes = useNotes(), lang = useLang()
-  const sending = useRef<NotesState>(s)
-  const what = useCallback((): What => { sending.current = s; return outgoing(s, lang) }, [s, lang])
-  const sent = useCallback(() => notes.sent(sending.current), [notes])
-  return <SendBox what={what} empty={!s.items.length && !s.general.trim()} onSent={sent} />
+/** Отправка владельцу: что из собранного уйдёт, выбирают в предпросмотре; ушедшее из списка исчезает, остальное остаётся */
+const SendNotes = ({s}: {s: NotesState}) => {
+  const notes = useNotes()
+  return <SendBox from={s} store="panel" onComment={notes.comment} onSent={notes.sent} />
 }
 
 /** Кнопки над списком: скопировать, скачать, разбор фото, очистить */

@@ -66,12 +66,13 @@ class NotesTarget(unittest.TestCase):
 
     def test_settings(self):
         self.assertEqual(self.target(), {})
-        self.assertEqual(self.target("someone/family"), {"notes": {"repo": "someone/family", "per_day": 50}})
+        self.assertEqual(self.target("someone/family"), {"notes": {"repo": "someone/family", "per_day": 50, "new_per_day": 30}})
         self.assertEqual(self.target("someone/family", notes_per_day=5)["notes"]["per_day"], 5)
+        self.assertEqual(self.target("someone/family", new_people_per_day=7)["notes"]["new_per_day"], 7)
 
     def test_refused(self):
         for repo, site in (("someone/ftree-app", {}), ("someone/FTREE-APP", {}), ("https://github.com/someone/family", {}), ("family", {}),
-                           ("someone/family", {"notes_per_day": 0}), ("someone/family", {"notes_per_day": "много"}), ("someone/family", {"notes_per_day": True})):
+                           ("someone/family", {"notes_per_day": 0}), ("someone/family", {"notes_per_day": "много"}), ("someone/family", {"notes_per_day": True}), ("someone/family", {"new_people_per_day": 0})):
             with self.assertRaises(SystemExit, msg=(repo, site)):
                 self.target(repo, **site)
 
@@ -103,7 +104,7 @@ class Login(unittest.TestCase):
     def test_request_to_google(self):
         ask = self.r["ask"]
         self.assertEqual((ask["at"], ask["scope"], ask["response_type"], ask["code_challenge_method"], ask["redirect_uri"]),
-                         ("https://accounts.google.com/o/oauth2/v2/auth", "openid email", "code", "S256", "https://main.example/login/google/return"))
+                         ("https://accounts.google.com/o/oauth2/v2/auth", "openid email profile", "code", "S256", "https://main.example/login/google/return"))
         self.assertTrue(len(ask["state"]) > 40 and len(ask["nonce"]) > 40)
         self.assertNotIn("hush", json.dumps(ask))
         self.assertEqual(self.r["token_request"], {"url": "https://oauth2.googleapis.com/token", "secret": "hush", "grant": "authorization_code"})
@@ -238,9 +239,9 @@ class NoMailOnSite(unittest.TestCase):
                 if access.mail_print(MAIL) in text:
                     with_print.append(f.relative_to(tmp).as_posix())
         self.assertEqual(sorted(with_print), ["export/site.json", "site/functions/_middleware.js"])
-        self.assertEqual(sorted(with_notes), ["export/site.json", "site/functions/_middleware.js", "site/functions/_notes.js"], "адрес репозитория и секреты — только на сервере")
+        self.assertEqual(sorted(with_notes), ["export/site.json", "site/functions/_middleware.js", "site/functions/_notes.js", "site/functions/_people.js"], "адрес репозитория и секреты — только на сервере")
         settings = json.loads((out / "site.json").read_text(encoding="utf-8"))
-        self.assertEqual(settings["notes"], {"repo": "someone/family-notes", "per_day": 50})
+        self.assertEqual(settings["notes"], {"repo": "someone/family-notes", "per_day": 50, "new_per_day": 30})
         self.assertEqual(settings["social_files"], [profiles.URL])
         self.assertNotIn(profiles.URL, settings["private_files"])
         people[1].write_text(texts[1].replace("\n## Источники", row, 1), encoding="utf-8")  # та же почта у второго

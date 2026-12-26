@@ -53,6 +53,7 @@ publish_after_push = false       # true — хук после push в основ
 open_until = ""                  # '' — сайт только по паролю
 open_countries = []
 # notes_per_day = 50             # заметок родни в сутки на всех; уходят issue в [tree] repo (web/README.md, «Заметки родни в GitHub»)
+# new_people_per_day = 30        # issue в сутки о новых людях, вошедших через Google (там же)
 
 # Привычные названия мест на языках сайта: по-русски = [по-польски, по-английски/испански]. Остальные — латиницей.
 [places.latin]
