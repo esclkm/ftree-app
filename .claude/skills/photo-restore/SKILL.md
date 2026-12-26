@@ -15,6 +15,9 @@ description: >-
 
 !`${CLAUDE_PLUGIN_ROOT}/tools/rodo skill-notes --embed photo-restore 2>/dev/null || rodo skill-notes --embed photo-restore 2>/dev/null || true`
 
+**Карточку снимали не один раз — сначала свести снимки** (навык `photo-same`), потом реставрировать: настоящее место с
+другого снимка лучше дорисованного.
+
 Пайплайн: **обрезка/выпрямление → царапины → цветокоррекция → ИИ (лица + апскейл) → раскраска (копией)**.
 Скрипты: `tools/scripts/photo_restore.py`, `tools/scripts/photo_colorize.py`; окружение — `tools/setup/photo.sh`.
 
