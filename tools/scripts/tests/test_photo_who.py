@@ -190,6 +190,21 @@ class List(Tree):
         both = {"header": ["Что", "Где и когда"], "cells": ["Сад", "—"]}
         self.assertEqual(pw.about(both, {"said": {"when": "1980"}})[1], ["where"])
 
+    def test_only_recognised_parts_of_the_inventory_are_shown(self):
+        head = ["№", "Что на снимке", "Кто", "Где и когда", "На чём держится", "Спросить папу"]
+        place = next(p.stem for p in sorted(paths.PLACES.glob("*.md")) if "—" not in p.stem)
+        show = lambda what="", where="", header=head: tuple(pw.shown({"header": header, "cells": ["1", what, "", where, "", ""]}, {}).values())  # noqa: E731
+        for what, title in (("⭐ **Анна в саду**. Подтвердил Вавила 25.09.2026", "Анна в саду"), ("Анна (со слов Зоси) у дома", "Анна у дома"),
+                            ("двор ✅ Вавила узнал", "двор"), ("Застолье: *А29, 05:00*", "Застолье"), ("Дом № 10. Спросить Зосю", "Дом № 10"),
+                            ("Двое у входа в клуб им. Кирова", "Двое у входа в клуб им. Кирова"), ("5. «Анна. Связь оборвалась»", ""), ("— ", "")):
+            self.assertEqual(show(what)[0], title, what)
+        self.assertEqual(show("«Анна угнана»; двор", header=["№", "Подпись Зоси (дословно)", "Кто", "Где и когда", "", ""])[0], "")
+        for text, when, where in ((f"🟢 [[{place}]]: «это двор» (*А29, 08:29*); около 1984", "около 1984", f"[[{place}]]"),
+                                  (f"Вероятно, {place}, у пруда: так сказала Зося; 1970-е", "1970-е", f"[[{place}]]?"),
+                                  ("около 1965, если это Вавила", "около 1965?", ""), ("ум. 2012", "", ""), ("со слов Вавилы 26.12.2026", "", ""),
+                                  (f"не [[{place}]], связь оборвалась", "", ""), ("31.08.1933 — подпись на обороте", "31.08.1933", "")):
+            self.assertEqual(show(where=text)[1:], (when, where), text)
+
     def test_passer_by_does_not_hold_the_photo(self):
         self.collect()
         reg = pw.load()
@@ -260,7 +275,7 @@ class Export(Tree):
         self.photo("скан-закрытый.jpg", [LEFT])
         text = (self.folder / "00_ОПИСЬ.md").read_text(encoding="utf-8")
         self.inventory(*text.split("\n")[4:-1], "| 6 | Кто-то | ❓ не узнан | — | — | — | `скан-закрытый.jpg` |",
-                       "| 7 | Двор | ❓ не узнан, zz.kin@example.com | — | — | — | `двор.jpg` |")
+                       "| 7 | Двор. Подтвердил Вавила | ❓ не узнан, связь оборвалась, zz.kin@example.com | ❓ где (*А29, 05:00*) | Зося ответила | Спросить Зосю | `двор.jpg` |")
         self.photo("двор.jpg", [LEFT])
         out = paths.ROOT / "выгрузка"
         self.addCleanup(shutil.rmtree, out, ignore_errors=True)
@@ -277,6 +292,11 @@ class Export(Tree):
         self.assertEqual([c["title"] for c in got["collections"]], ["Снимки"])
         self.assertEqual({p["collection"] for p in got["photos"]}, {got["collections"][0]["id"]})
         self.assertEqual(got["done"], [])
+        # к родне идут только эти поля: новое поле — это решение, а не случайность
+        self.assertLessEqual({k for p in got["photos"] for k in p}, {"id", "url", "thumb", "w", "h", "state", "ask", "title", "when", "where", "collection", "people", "others"})
+        self.assertLessEqual({k for p in got["photos"] for x in p["people"] for k in x}, {"n", "box", "status", "person", "name"})
+        for note in ("по платью", "Подтвердил", "Спросить", "А29", "оборвалась", "ответила"):
+            self.assertNotIn(note, json.dumps(got, ensure_ascii=False))
         pair = next(p for p in got["photos"] if p["title"].startswith("Двое"))
         self.assertEqual((pair["w"], pair["h"], pair["people"][1]["person"]), (400, 300, NATALIA))
         self.assertTrue((out / pair["url"].lstrip("/")).exists())

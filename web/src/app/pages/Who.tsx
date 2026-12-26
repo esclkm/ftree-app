@@ -46,7 +46,7 @@ function useFilter(photos: WhoPhoto[] | undefined, ix: Lookup | undefined) {
   }, [photos, ix, f, q, c])
   return {f, q, c, set, shown, query: sp.toString() ? `?${sp.toString()}` : ''}
 }
-const textOf = (p: WhoPhoto, ix: Lookup | undefined): string[] => [...[p.title, p.who, p.when, p.where].map(plainText),
+const textOf = (p: WhoPhoto, ix: Lookup | undefined): string[] => [...[p.title, p.when, p.where].map(plainText),
   ...[...p.people.map(x => x.person), ...(p.others ?? [])].flatMap(id => { const x = id && ix?.people.get(id); return x ? Object.values(x.names) : [] })]
 
 export function WhoList() {

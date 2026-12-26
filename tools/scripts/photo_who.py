@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -268,6 +269,84 @@ def about(row: dict | None, entry: dict) -> tuple[dict[str, str], list[str]]:
     return {**now, "what": PATH.sub("…", now["what"])}, ask
 
 
+# ---------- что из описи видит родня ----------
+# Опись — рабочая тетрадь: рядом с описанием там «Подтвердил …», «Спросить …», ссылки на записи, чужие судьбы. Поэтому на сайт идёт не
+# ячейка, а только то, что в ней узнано: дата — если вся часть фразы и есть дата, место — если оно есть среди карточек мест, подпись —
+# первая часть фразы из столбца с описанием снимка. Не узнано — не показано. Столбцы «Кто», «На чём держится» и «Спросить» не идут вовсе.
+CAPTIONS = {"что", "что на снимке", "что в кадре", "подпись", "кто / что"}  # «Подпись <чья> (дословно)» — слова дарителя, их не берём
+_WHEN_WORDS = ("около|ок\\.|до|после|начало|середина|конец|перв(?:ая|ой)|втор(?:ая|ой)|половин[аы]|нов(?:ый|ого)|зим(?:а|ы|ой)|весн(?:а|ы|ой)|лет(?:о|а|ом)|"
+               "осен(?:ь|и|ью)|январ[ья]|феврал[ья]|марта?|апрел[ья]|ма[йя]|июн[ья]|июл[ья]|августа?|сентябр[ья]|октябр[ья]|ноябр[ья]|декабр[ья]|\\d{1,2}")
+DATE = re.compile(rf"(?:(?:{_WHEN_WORDS})\s+)*(?:\d{{1,2}}\.\d{{1,2}}\.)?(?:1[89]|20)\d\d(?:-[ех])?(?:\s?[–/-]\s?(?:\d{{4}}|\d{{2}})(?:-[ех])?)?(?:\s(?:год[аы]?|гг?\.))?", re.I)
+_MAYBE = re.compile(r"^(?:вероятно|возможно|похоже|видимо)$", re.I)
+_MARKUP = re.compile(r"\*{1,2}|_{2}")
+
+
+def _bare(s: str) -> str:
+    """Без скобок (в них — откуда известно) и без курсива со ссылкой на запись «(*А29, 05:00*)»."""
+    while (cut := re.sub(r"\([^()]*\)", "", s)) != s:
+        s = cut
+    return re.sub(r"(?<!\*)\*(?!\*)[^*]+\*(?!\*)", "", s)
+
+
+def _clauses(s: str) -> list[str]:
+    return [x.strip(MARKS + " .\ufe0f") for x in re.split(rf"[;:]|\s—\s|(?=[{MARKS}])", s)]
+
+
+def caption(row: dict | None) -> str:
+    """Подпись снимка: первая часть фразы, до точки, скобки, тире или значка. Начинается с номера или кавычки — это чьи-то слова, не описание."""
+    i = next((i for i, h in enumerate((row or {}).get("header") or []) if h.strip().lower() in CAPTIONS), None)
+    if i is None or i >= len(row["cells"]):
+        return ""
+    text = re.sub(r"^[^\w«\"(`~]+", "", _MARKUP.sub("", plain(PATH.sub("", _bare(row["cells"][i])))))
+    text = re.split(r"[;:✅✍⭐❌❓🟢🟡⚪…]|\s—\s|(?<!\bим)\.(?:\s|$)", text)[0].strip(" ,.")
+    return "" if re.match(r"[\d«\"(`]", text) else text
+
+
+def when_of(text: str) -> str:
+    """Дата из ячейки: часть фразы, которая начинается с даты. «около 1965, если это Саша» → «около 1965?»."""
+    for c in _clauses(_MARKUP.sub("", _bare(text.split(BEFORE)[0]))):
+        head, _, rest = c.partition(",")
+        if DATE.fullmatch(head.strip(" ?")):
+            return head.strip(" ?") + ("?" if "?" in head or re.match(r"\s*если\b", rest) else "")
+    return ""
+
+
+@functools.cache
+def _places() -> dict[str, str]:
+    """Название места без знаков препинания → карточка: «брест садовая 5» → «Брест — Садовая, 5»."""
+    return {_key(N(p.stem)): N(p.stem) for p in paths.PLACES.glob("*.md")}
+
+
+def _key(s: str) -> str:
+    return re.sub(r"[\W_]+", " ", s).strip().lower()
+
+
+def where_of(text: str) -> str:
+    """Место из ячейки: ссылка на карточку места или её название в начале фразы → «[[Карточка]]», с «?», если сказано не наверняка."""
+    names = _places()
+    for raw in re.split(rf"(?=[{MARKS}])|;", _bare(text.split(BEFORE)[0])):
+        links = {}
+        hidden = LINK.sub(lambda m: links.setdefault(f"\x00{len(links)}\x00", N(m[1].strip())) and f"\x00{len(links) - 1}\x00", raw)
+        c = next((x for x in _clauses(hidden) if x), "")
+        parts = [x.strip() for x in c.split(",")]
+        doubt = "?" if DOUBT.search(raw.split(":")[0]) else ""
+        parts = parts[1:] if _MAYBE.match(parts[0]) else parts
+        if parts and (m := re.match(r"(?:[^\W\d_]+\s){0,3}(\x00\d+\x00)", parts[0])) and _key(links[m[1]]) in names and not re.match(r"не\s", parts[0], re.I):
+            return f"[[{names[_key(links[m[1]])]}]]{doubt}"
+        for i in range(len(parts), 0, -1):
+            if hit := names.get(_key(", ".join(parts[:i]))):
+                return f"[[{hit}]]{doubt}"
+    return ""
+
+
+def shown(row: dict | None, entry: dict) -> dict[str, str]:
+    """{"title", "when", "where"} для сайта. Ответ на прямой вопрос «что / когда / где», принятый владельцем (said), — важнее описи."""
+    said, both = entry.get("said", {}), cell(row, "где и когда", "когда и где")
+    return {"title": said.get("what") if said.get("what", LOST) != LOST else caption(row),
+            "when": said.get("when") or when_of(both or cell(row, *WHEN)),
+            "where": said.get("where") or where_of(both or cell(row, "где"))}
+
+
 def people_on(entry: dict, regions: list[dict], segs: list[dict], ids: dict[str, str], owners: set[str], basis: str) -> tuple[list[dict], list[str]]:
     """→ (номера с тем, что о них известно, кого ещё предложить кнопками). status: known — узнан, guess — догадка, unknown, skip — случайный человек."""
     live = [p for p in entry["people"] if not p.get("drop")]
@@ -360,7 +439,7 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
                 continue
         out.append({"id": pid, "file": name, "path": f, "title": text["what"], "collection": row["collection"] if row else "",
                     "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": "" if done else cell(row, "спросить", "вопрос"), "ask": ask, "people": people, "others": others,
-                    "year": photo_info.year(name),
+                    "year": photo_info.year(name), "shown": shown(row, entry),
                     "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
     if detect:
         save(reg)

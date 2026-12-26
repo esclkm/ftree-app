@@ -612,17 +612,17 @@ class Export:
         return {"schema": "gallery/1", "albums": albums}
 
     def who(self):
-        """«Кто на фото?» — тексты описи через ту же очистку; имя файла — только в адресе картинки, как у галереи (без номера дома)."""
+        """«Кто на фото?». Из описи — только перечисленное здесь: рабочие пометки к родне не попадают (photo_who.shown). Имя файла — только в адресе
+        картинки, как у галереи (без номера дома)."""
         def face(p):
-            return _drop_empty({**p, "person": p["person"] if p["person"] in self.tree.people else None,
-                                "name": self.text.clean(p["name"]), "basis": self.text(p["basis"])})
-        texts = ("title", "who", "when", "where", "question")
+            return _drop_empty({**{k: p[k] for k in ("n", "box", "status")}, "person": p["person"] if p["person"] in self.tree.people else None,
+                                "name": self.text.clean(re.split(r"[,(;:]| — ", p["name"] or "")[0].strip())})
         named = {}  # коллекция: номер — отпечаток названия, как у снимка; он в ссылке, которую посылают родственнику
 
         def photo(x):
             if c := x["collection"]:
                 named.setdefault(c, hashlib.sha256(c.encode()).hexdigest()[:8])
-            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, **{k: self.text(x[k]) for k in texts},
+            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, **{k: self.text(x["shown"][k]) for k in ("title", "when", "where")},
                                 "collection": named.get(c), "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",))
         got = [photo(x) for x in self.extras.who()]
         return {"schema": "who/1", "collections": [{"id": i, "title": self.text(c)} for c, i in sorted(named.items())],

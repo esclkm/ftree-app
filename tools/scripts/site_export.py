@@ -1060,11 +1060,8 @@ w_smaller|Мельче|Pomniejsz|Reducir|Smaller
 w_mark|Отметить ещё одного человека|Zaznacz jeszcze jedną osobę|Marcar a otra persona|Mark one more person
 w_mark_on|Нажмите на лицо на снимке|Dotknij twarzy na zdjęciu|Toque la cara en la foto|Tap the face in the photo
 w_cancel|Отмена|Anuluj|Cancelar|Cancel
-w_known_text|По описанию снимка|Według opisu zdjęcia|Según la descripción de la foto|From the photo description
-w_question|Вопрос|Pytanie|Pregunta|Question
 w_who|Кто это?|Kto to?|¿Quién es?|Who is this?
 w_is_it|Это {0}?|Czy to {0}?|¿Es {0}?|Is this {0}?
-w_basis|Почему так думаем|Dlaczego tak sądzimy|Por qué lo creemos|Why we think so
 w_yes|Да|Tak|Sí|Yes
 w_no|Нет|Nie|No|No
 w_other|Это…|To…|Es…|It is…

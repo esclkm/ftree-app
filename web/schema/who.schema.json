@@ -81,18 +81,10 @@
           "description": "Что на снимке — из описи.",
           "type": "string"
         },
-        "who": {
-          "description": "Столбец описи «Кто» — как записан.",
-          "type": "string"
-        },
         "when": {
           "type": "string"
         },
         "where": {
-          "type": "string"
-        },
-        "question": {
-          "description": "Что хотят спросить у родни.",
           "type": "string"
         },
         "state": {
@@ -178,10 +170,6 @@
         },
         "name": {
           "description": "Имя словами, если карточки нет.",
-          "type": "string"
-        },
-        "basis": {
-          "description": "На чём держится догадка.",
           "type": "string"
         }
       },

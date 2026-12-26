@@ -6,7 +6,6 @@ import {Icon} from '../../components/Icon'
 import {PersonSearch} from '../../components/PersonSearch'
 import {tree} from '../../data'
 import {nameIn, useLang, useT} from '../i18n'
-import {Md} from '../Md'
 import {useAppDispatch} from '../store'
 import {type Lookup, useLinks} from '../useIndex'
 import {boxAt, type Field, type PhotoAnswer, plainText, type Said, whoActions, type WhoFace, type WhoPhoto} from './answers'
@@ -59,8 +58,6 @@ export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}
       {marking && <p className="who-hint" role="status">{t('w_mark_on')}</p>}
     </div>
     <div className="who-rows" ref={rows}>
-      {p.question && <p className="who-question"><b>{t('w_question')}:</b> <Md text={p.question} /></p>}
-      {p.who && p.people.some(f => f.status !== 'known' && f.status !== 'skip') && <p className="who-text"><b>{t('w_known_text')}:</b> <Md text={p.who} /></p>}
       {p.people.map(f => <Row key={f.n} k={String(f.n)} p={p} face={f} said={a?.people[f.n]} ix={ix} on={cur === String(f.n)} onShow={show}
         onSay={said => dispatch(whoActions.say({id: p.id, n: f.n, said}))} />)}
       {added.map((x, i) => <Row key={`+${i}/${x.box.join()}`} k={`+${i}`} p={p} face={{box: x.box, status: 'unknown'}} said={x.said} ix={ix} on={cur === `+${i}`} onShow={show}
@@ -111,7 +108,6 @@ function Row({k, p, face, said, ix, on, onShow, onSay, onRemove}: RowProps) {
   </>
   else body = <>
     <p className="who-name">{guess ? t('w_is_it', guess) : t('w_who')}</p>
-    {guess && face.basis && <p className="who-basis"><b>{t('w_basis')}:</b> <Md text={face.basis} /></p>}
     <div className="who-btns">
       {guess && <><button type="button" className="who-btn yes" onClick={() => say({answer: 'yes', ...guessed})}>{t('w_yes')}</button>
         <button type="button" className="who-btn" onClick={() => say({answer: 'no', ...guessed})}>{t('w_no')}</button></>}
