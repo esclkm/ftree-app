@@ -90,6 +90,7 @@ def then(text, year):
     if out.count("**") % 2:   # вырезали половину жирного
         out = out.replace("**", "")
     out = re.sub(r"\*\(\s*\)?\*|\(\s*\)|\*\*\s*\*\*", "", out)
+    out = re.sub(r"[;,]?\s+\)", ")", out)
     return re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip(" ;,—–")
 
 

@@ -195,8 +195,10 @@ describe('страница', () => {
   })
   it('карточка открывается и закрывается, даже если прокрутка браузера отвечает обещанием', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => Promise.resolve() as never)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({top: -500} as DOMRect)
     open('?y=1936')
     click(button('Прокоп Ясенев'))
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({block: 'start'})
     expect(box.querySelector('.tm-person')).not.toBeNull()
     click(button('Закрыть'))
     expect(box.querySelector('.tm-person')).toBeNull()
@@ -223,6 +225,7 @@ describe('страница', () => {
   it('надписи на испанском — все переведены', () => {
     open('?y=1936&p=dad-slug', 'me', 'es')
     expect(box.textContent).toContain('Máquina del tiempo')
+    expect(box.textContent).toContain('están en ruso')  // события без перевода остаются русскими — предупреждаем
     expect(box.textContent).not.toMatch(/tm_/)
   })
 })

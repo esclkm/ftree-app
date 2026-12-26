@@ -86,6 +86,7 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
         {!shown.length && <p className="card status">{t('tm_nobody')}</p>}
       </section>
       {nodate.length > 0 && <section className="card tm-nodate"><h2>{t('tm_nodate')}</h2><div className="tm-row">{nodate.map(tile)}</div></section>}
+      {lang !== 'ru' && <p className="note">{t('ru_note')}</p>}
       <Events title={t('tm_events')} rows={familyEvents(shown, file, w, parents)} w={w} ix={ix} names />
     </>}
   </div>
@@ -176,7 +177,10 @@ function Kin({me, id}: {me: Id | null; id: Id}) {
 function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?: State; w: Years; ix: Lookup; file: TimeFile; me: Id | null; close: () => void}) {
   const t = useT(), lang = useLang(), href = useLinks(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote()
   const x = p && ix.people.get(p.id), box = useRef<HTMLElement>(null)
-  useEffect(() => { void box.current?.scrollIntoView({block: 'nearest'}) }, [])  // нажали внизу страницы — карточка вверху
+  useEffect(() => {  // нажали внизу страницы — карточка вверху: прокручиваем к её началу, если его не видно
+    const top = box.current?.getBoundingClientRect().top ?? 0
+    if (top < 0 || top > innerHeight) void box.current?.scrollIntoView({block: 'start'})
+  }, [])
   if (!p || !x) return null
   const shut = <button className="btn tonal small tm-close" onClick={close}>{t('lb_close')}</button>
   const name = <h2><Link to={href.person(x.slug)}>{nameIn(x.names, lang)}</Link></h2>
