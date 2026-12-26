@@ -10,8 +10,8 @@
   - в описи о людях, времени или месте сказано не наверняка: значок 🟡 ❓ ⚪, «вероятно», «возможно», «не узнан»; у подписи — значок;
   - или «когда» и «где» в строке описи пусты (у снимка без строки описи о них не спрашиваем: ждём только имён);
   - или на снимке есть лицо, о котором ничего не известно;
-  - или в столбце «Спросить…» есть вопрос («Чья свадьба?»): он держит снимок, даже если лица узнаны, пока его не уберут или не зачеркнут.
-Все люди узнаны и вопроса нет, а «когда» или «где» пусты, — state = place: такие «Кто на фото?» показывает отдельным отбором, а галерея —
+  - или в столбце «Спросить…» есть вопрос («Чья комната?»), пока его не уберут или не зачеркнут.
+Все люди узнаны (или людей нет), а остались «когда», «где» или вопрос описи, — state = place: такие «Кто на фото?» показывает отдельным отбором, а галерея —
 вместе с разобранными.
 Ясно всё — следующая сборка переносит снимок в «Хронику → Семейные снимки» (state = done). «Случайный человек» (skip) и «уже не узнать»
 (LOST) — тоже ответы: из-за прохожего или забытого года снимок не ждёт вечно.
@@ -456,7 +456,7 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
         out.append({"id": pid, "file": name, "path": f, "twins": others_of, "title": text["what"], "collection": row["collection"] if row else "",
                     "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": question, "ask": ask, "both": joined(row, entry), "people": people, "others": others,
                     "year": photo_info.year(name),
-                    "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "todo" if question else "place"})
+                    "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
     if detect:
         save(reg)
     old: dict[str, list[str]] = {}

@@ -1,6 +1,6 @@
 // «Кто на фото?» (/who, /who/<номер снимка>): снимки, где узнаны не все. У каждого человека на снимке — постоянный номер; посетитель
 // говорит, кто это. Список и номера собирает tools/scripts/photo_who.py → data/who.json, ответы хранит who/answers.ts,
-// Ясно всё — снимок уходит в «Хронику → Семейные снимки» (FamilyPhotos). Люди известны, а место или дата нет (state = place) — он и в
+// Ясно всё — снимок уходит в «Хронику → Семейные снимки» (FamilyPhotos). Люди известны, остались место, дата или вопрос описи (state = place) — он и в
 // галерее, и здесь, но только своим отбором: в «Все» и в счёт не входит. У снимка есть коллекция — чей альбом (?c=<номер>).
 // отправляет SendBox (та же отправка, что у заметок), issue разбирает tools/scripts/photo_answers.py.
 import {useCallback, useEffect, useMemo, useState} from 'react'
@@ -130,11 +130,11 @@ function Solved({p, colls, ix}: {p: WhoPhoto; colls: Colls; ix: Lookup}) {
 }
 
 function Tile({p, a, coll, to}: {p: WhoPhoto; a?: PhotoAnswer; coll: string; to: string}) {
-  const t = useT(), n = answered(p, a), asked = !p.people.length || p.people.some(f => f.status === 'guess' || f.status === 'unknown')  // люди известны, держит вопрос описи
+  const t = useT(), n = answered(p, a)
   return <Link className="who-tile" to={to}>
     <img loading="lazy" src={p.thumb} alt="" />
     <b>{plainText(p.title) || t('w_untitled')}</b>
-    <span>{[p.state === 'done' || p.state === 'place' ? '' : t(asked ? `w_${p.state}` : 'w_question'), p.people.length ? t('w_people_n', p.people.length) : ''].filter(Boolean).join(' · ')}</span>
+    <span>{[p.state === 'done' || p.state === 'place' ? '' : t(`w_${p.state}`), p.people.length ? t('w_people_n', p.people.length) : ''].filter(Boolean).join(' · ')}</span>
     {coll && <span className="who-tile-coll">{coll}</span>}
     {a && <span className="who-done"><Icon name="check" />{isSent(a) ? t('w_sent') : t('w_answered', n)}</span>}
   </Link>

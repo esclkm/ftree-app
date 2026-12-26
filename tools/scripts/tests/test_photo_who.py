@@ -221,14 +221,16 @@ class List(Tree):
         got = self.collect()["трое.jpg"]  # «❓ не узнаны» в описи уже не держит, ждём только место и время
         self.assertEqual((got["state"], got["ask"], {p["status"] for p in got["people"]}), ("place", ["when", "where"], {"skip"}))
 
-    def test_question_of_the_inventory_holds_the_photo(self):
-        """Лица узнаны, место и время есть, а «Чья свадьба?» осталась — снимок ждёт; ответили и зачеркнули — разобран."""
+    def test_question_of_the_inventory_is_not_about_people(self):
+        """Лица узнаны, остался вопрос — снимок не разобран, но и не в основном списке; ответили и зачеркнули — разобран."""
         def state(ask, when="1985, Лесогорск"):
             self.inventory(f"| 1 | Двор | [[Сергей Ясенев]] | {when} | — | {ask} | `известные.jpg` |")
             got = {**self.collect(), **self.collect(done=True)}.get("известные.jpg")
             return got and (got["state"], got["question"])
-        self.assertEqual(state("Чья свадьба?"), ("todo", "Чья свадьба?"))
-        self.assertEqual(state("Как звали щенка?", "—"), ("todo", "Как звали щенка?"))
+        self.assertEqual(state("Чья свадьба?"), ("place", "Чья свадьба?"))
+        self.assertEqual(state("Как звали щенка?", "—"), ("place", "Как звали щенка?"))
+        self.inventory("| 1 | Свадьба | ❓ не узнан | 1985, Лесогорск | — | Чья свадьба? | `известные.jpg` |")
+        self.assertEqual(self.collect()["известные.jpg"]["state"], "todo")  # держит сам «не узнан»
         self.assertEqual(state("—", "—"), ("place", ""))
         for closed in ("—", "~~Чья свадьба?~~", "Чья свадьба? ✅ Акима"):
             self.assertEqual(state(closed), ("done", ""), closed)

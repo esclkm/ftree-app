@@ -1061,7 +1061,7 @@ w_intro|У людей на снимках стоят номера. Открой�
 w_all|Все|Wszystkie|Todas|All
 w_todo|Ещё не узнаны|Jeszcze nierozpoznane|Sin reconocer|Not recognised yet
 w_guess|Есть догадка|Jest przypuszczenie|Hay una suposición|There is a guess
-w_place|Люди известны, нужны место или дата|Osoby są znane, brakuje miejsca lub daty|Personas reconocidas, falta el lugar o la fecha|People known, place or date needed
+w_place|Люди известны, есть вопрос о месте или дате|Osoby są znane, jest pytanie o miejsce lub datę|Personas reconocidas, hay una duda sobre el lugar o la fecha|People known, there is a question about the place or date
 w_search|Найти: имя, место, год…|Szukaj: imię, miejsce, rok…|Buscar: nombre, lugar, año…|Search: name, place, year…
 w_none|Сейчас все снимки разобраны.|Wszystkie zdjęcia są już opisane.|Ahora mismo no queda ninguna foto por reconocer.|All the photos are sorted for now.
 w_untitled|Снимок без подписи|Zdjęcie bez podpisu|Foto sin título|Untitled photo

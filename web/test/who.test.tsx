@@ -551,7 +551,7 @@ describe('отправленный ответ', () => {
   })
 })
 
-describe('люди известны, нужны место или дата', () => {
+describe('люди известны, есть вопрос о месте или дате', () => {
   const known = {...pair.people[0], status: 'known' as const}
   const at = (id: string, title: string): WhoFile['photos'][number] => ({...pair, id, title, old: undefined, state: 'place', people: [known], others: []})
   const titles = () => [...document.querySelectorAll('.who-tile b')].map(x => x.textContent)
@@ -559,7 +559,7 @@ describe('люди известны, нужны место или дата', () 
   it('в «Все» и в счёт не входят; отдельный отбор — последним', async () => {
     await mount('/ru/who')
     expect(titles()).toEqual(['Двое на скамье', 'Снимок без подписи'])
-    expect([...document.querySelectorAll('.who-filter')].map(x => x.textContent)).toEqual(['Все 2', 'Ещё не узнаны 1', 'Есть догадка 1', 'Люди известны, нужны место или дата 2'])
+    expect([...document.querySelectorAll('.who-filter')].map(x => x.textContent)).toEqual(['Все 2', 'Ещё не узнаны 1', 'Есть догадка 1', 'Люди известны, есть вопрос о месте или дате 2'])
     expect(document.querySelector('.who-coll')!.textContent).toContain('Альбом Дубовых (1)')
     await act(async () => [...document.querySelectorAll<HTMLElement>('.who-filter')].at(-1)!.click())
     expect(titles()).toEqual(['Двор', 'Сад'])
@@ -603,10 +603,12 @@ describe('люди известны, нужны место или дата', () 
     await act(async () => document.querySelector<HTMLElement>('[data-mark="3"]')!.click())
     expect(row('3').className).toContain('cur')
   })
-  it('люди узнаны, а вопрос описи остался — снимок в общем списке с пометкой «Вопрос»', async () => {
-    photos = [{...at('44444444', 'Свадьба во дворе'), state: 'todo', question: 'Чья свадьба?'}]
+  it('вопрос описи: в «Все» снимка нет, а на его странице вопрос виден', async () => {
+    photos = [pair, {...at('44444444', 'Комната'), question: 'Чья комната?'}]
     await mount('/ru/who')
-    expect(document.querySelector('.who-tile')!.textContent).toContain('Вопрос · Людей: 1')
+    expect(titles()).toEqual(['Двое на скамье'])
+    await reopen('/ru/who/44444444')
+    expect(document.querySelector('.who-question')!.textContent).toBe('Вопрос: Чья комната?')
   })
 })
 
