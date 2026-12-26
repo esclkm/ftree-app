@@ -42,16 +42,22 @@ def _cells(line: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
 
 
+# чей альбом и кто передал — строкой в шапке описи; нет её — коллекция называется заголовком описи
+COLLECTION = re.compile(r"^\*\*Коллекция:\*\*\s*(\S.*)$")
+
+
 @functools.cache
 def rows() -> list[dict]:
-    """Все строки таблиц описей: {"inv", "title", "section", "header", "cells"}."""
+    """Все строки таблиц описей: {"inv", "line" (номер строки файла, с нуля), "title", "collection", "section", "header", "cells"}."""
     out = []
     invs = [p for base in (paths.SOURCES, paths.TRANSCRIPTS) if base.exists() for p in base.rglob("00_ОПИСЬ*.md")]
     for inv in sorted(invs):
-        title, section, header = inv.stem, "", None
-        for line in N(inv.read_text(encoding="utf-8")).splitlines():
+        title, section, header, coll = inv.stem, "", None, ""
+        for i, line in enumerate(N(inv.read_text(encoding="utf-8")).split("\n")):
             if line.startswith("# "):
                 title = line[2:].strip()
+            if not coll and header is None and (m := COLLECTION.match(line)):
+                coll = m[1].strip()
             if line.startswith("#"):
                 section, header = line.lstrip("#").strip(), None
                 continue
@@ -64,7 +70,7 @@ def rows() -> list[dict]:
             if header is None:
                 header = cells
                 continue
-            out.append({"inv": inv, "title": title, "section": section, "header": header, "cells": cells})
+            out.append({"inv": inv, "line": i, "title": title, "collection": coll or title, "section": section, "header": header, "cells": cells})
     return out
 
 

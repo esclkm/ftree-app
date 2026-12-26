@@ -15,7 +15,7 @@ import {PersonLink} from './PersonPage'
 const TILES = [['nav_tree', 'card_tree', '/tree', 'tree'], ['nav_map', 'card_map', '/map', 'map'],
   ['nav_gallery', 'gal_tabs_intro', '/gallery', 'pics'], ['nav_people', 'card_people', '/people', 'fam'],
   ['nav_lifelines', 'll_compare', '/lifelines', 'event'],
-  ['nav_sources', 'card_sources', '/sources', 'source'], ['news_title', 'news_card', '/news', 'history'],
+  ['w_title', 'w_card', '/who', 'person'], ['nav_sources', 'card_sources', '/sources', 'source'], ['news_title', 'news_card', '/news', 'history'],
   ['stats_title', 'stats_card', '/progress', 'stats']] as const
 
 export function Home() {
