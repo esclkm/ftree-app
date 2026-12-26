@@ -14,6 +14,7 @@ import {NoteScope} from '../src/app/notes/scope'
 import {FixForm} from '../src/app/notes/Send'
 import {type AppStore, makeStore} from '../src/app/store'
 import {provide} from '../src/data'
+import {newStore} from './store'
 
 const savva: Subject = {type: 'person', id: 'aaa-001-aaa-001', name: 'Савва Ясенев', path: '/people/savva-yasenev'}
 const luker: Subject = {type: 'person', id: 'bbb-001-bbb-001', name: 'Лукерья Дубова', path: '/people/lukerya-dubova'}
@@ -53,7 +54,7 @@ const seed = (items: Note[], general = '') => localStorage.setItem('notes', JSON
 async function mount(at: string, what: ReactElement = <NotesPanel />) {
   // язык — из адреса страницы, а его здесь ведёт MemoryRouter: у документа — русский по умолчанию
   localStorage.setItem('lang', 'ru')
-  store = makeStore()
+  store = newStore(makeStore)
   const host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   await act(async () => root.render(<Provider store={store}><MemoryRouter initialEntries={[at]}>{what}</MemoryRouter></Provider>))

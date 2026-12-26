@@ -10,6 +10,7 @@ import {Account} from '../src/app/Account'
 import type {Me} from '../src/app/api'
 import {makeStore} from '../src/app/store'
 import {provide} from '../src/data'
+import {newStore} from './store'
 
 let root: Root | undefined
 const index = {people: [{id: 'aaa-001-aaa-001', slug: 'savva-yasenev', names: {ru: 'Савва Ясенев'}}], places: [], sources: []}
@@ -28,7 +29,7 @@ const show = (me: Partial<Me> | null) => serve(() => answer(me))
 async function serve(notes: () => Response) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/notes' ? notes() : json(index)))
   root = createRoot(document.body.appendChild(document.createElement('div')))
-  await act(async () => root!.render(<Provider store={makeStore()}><MemoryRouter initialEntries={['/ru/people/x?a=1#b']}><Account /><Link id="next" to="/ru/map">дальше</Link></MemoryRouter></Provider>))
+  await act(async () => root!.render(<Provider store={newStore(makeStore)}><MemoryRouter initialEntries={['/ru/people/x?a=1#b']}><Account /><Link id="next" to="/ru/map">дальше</Link></MemoryRouter></Provider>))
   await act(async () => {})
 }
 const back = '?back=%2Fru%2Fpeople%2Fx%3Fa%3D1%23b'

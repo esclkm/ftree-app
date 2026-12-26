@@ -13,6 +13,7 @@ import {Kinship, type Person} from '../src/kin/graph'
 import {ageIn, branches, familyEvents, families, lineage, mainSpouse, periodAt, periods, personEvents, portrait, rootsOf, shotsIn, stateIn, undated, yearsAt} from '../src/app/time/time'
 import {APART, gather} from '../src/app/time/mapGroups'
 import {byPlace, insideOf, kinHome, statesIn, trips, whereabouts} from '../src/app/time/where'
+import {newStore} from './store'
 
 type Row = [id: string, name: string, sex: Sex, parents: string[], spouses: string[]]
 const ROWS: Row[] = [
@@ -263,7 +264,7 @@ const gallery: GalleryFile = {schema: 'gallery/1', albums: [{slug: 'ver', names:
 const Where = () => { where = useLocation().search; return null }
 function open(search: string, me: string | null = 'me', lang: 'ru' | 'es' = 'ru', data = file) {
   if (me) localStorage.setItem('me', me)
-  const store = stores.makeStore()
+  const store = newStore(stores.makeStore)
   store.dispatch(ui.setLang(lang))
   store.dispatch(api.api.util.upsertQueryData('index', undefined, index))
   store.dispatch(api.api.util.upsertQueryData('gallery', index.built, gallery))
@@ -422,7 +423,7 @@ describe('выключатель', () => {
   const at = async (ix: SiteIndex) => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('time.json') ? file : {}), {headers: {'content-type': 'application/json'}})))
     localStorage.setItem('me', 'me')
-    const store = stores.makeStore()
+    const store = newStore(stores.makeStore)
     store.dispatch(api.api.util.upsertQueryData('index', undefined, ix))
     const router = createMemoryRouter(App.routes(ix), {initialEntries: ['/ru/time?y=1936']})
     await act(async () => { root.render(<Provider store={store}><RouterProvider router={router} /></Provider>) })

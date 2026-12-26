@@ -14,6 +14,7 @@ import {toNote} from '../src/app/who/answers'
 import {boxAt, HANDLES, pull, span} from '../src/app/who/box'
 import {provide} from '../src/data'
 import {treeFromIndex} from '../src/app/fromIndex'
+import {newStore} from './store'
 
 const index = inject('sampleIndex'), [anna, ivan, maria] = index.people.filter(p => !p.unknown)
 const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', old: ['77777777'], url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess', collection: 'aaaaaaaa', ask: ['where'],
@@ -24,13 +25,6 @@ const solved: WhoFile['photos'][number] = {id: '22222222', url: '/media/c.jpg', 
   people: [{n: 1, box: [0.1, 0.1, 0.2, 0.2], status: 'known', person: anna.id}, {n: 2, box: [0.5, 0.1, 0.6, 0.2], status: 'skip'}]}
 const collections = [{id: 'aaaaaaaa', title: 'Альбом Дубовых'}, {id: 'bbbbbbbb', title: 'Альбом Ясеневых'}]
 
-// хранилище берёт requestAnimationFrame себе, и отложенный им вызов может прийти, когда окна теста уже нет (так упало на GitHub);
-// без него — обычный таймер, которому окно не нужно
-function newStore(): AppStore {
-  const frame = window.requestAnimationFrame
-  Object.assign(window, {requestAnimationFrame: undefined})
-  try { return makeStore() } finally { window.requestAnimationFrame = frame }
-}
 let photos: WhoFile['photos'], root: Root, posted: Payload[], me: object, store: AppStore, reply: () => Response | Promise<Response>
 const json = (x: object, status = 200) => new Response(JSON.stringify(x), {status, headers: {'content-type': 'application/json'}})
 beforeEach(() => {
@@ -56,7 +50,7 @@ afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ''; vi.un
 
 async function mount(at: string) {
   localStorage.setItem('lang', 'ru')
-  store = newStore()
+  store = newStore(makeStore)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(async () => root.render(<Provider store={store}><MemoryRouter initialEntries={[at]}><Routes>
     <Route path="/ru/who" element={<WhoList />} /><Route path="/ru/who/:id" element={<WhoPage />} /><Route path="/ru/gallery/family" element={<FamilyPhotos />} /></Routes></MemoryRouter></Provider>))
@@ -270,7 +264,7 @@ describe('страница снимка', () => {
   })
   it('нет такого снимка', async () => {
     localStorage.setItem('lang', 'ru')
-    store = newStore()
+    store = newStore(makeStore)
     root = createRoot(document.body.appendChild(document.createElement('div')))
     await act(async () => root.render(<Provider store={store}><MemoryRouter initialEntries={['/ru/who/ffffffff']}><Routes><Route path="/ru/who/:id" element={<WhoPage />} /></Routes></MemoryRouter></Provider>))
     await vi.waitFor(() => expect(document.querySelector('.status')?.textContent).not.toContain('…'))

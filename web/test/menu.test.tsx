@@ -9,6 +9,7 @@ import {LangRoot} from '../src/app/LangRoot'
 import {present, ROW, SECTIONS, sectionOf, SETTINGS} from '../src/app/sections'
 import {makeStore} from '../src/app/store'
 import {provide} from '../src/data'
+import {newStore} from './store'
 
 let root: Root | undefined, router: ReturnType<typeof createMemoryRouter>
 const ui = inject('sampleUi')
@@ -26,7 +27,7 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.in
 async function show(...paths: string[]) {
   router = createMemoryRouter([{path: '/:lang', element: <LangRoot />, children: [{path: '*', element: <p id="page">страница</p>}, {index: true, element: <p id="page">главная</p>}]}], {initialEntries: paths})
   root = createRoot(document.body.appendChild(document.createElement('div')))
-  await act(async () => root!.render(<Provider store={makeStore()}><RouterProvider router={router} /></Provider>))
+  await act(async () => root!.render(<Provider store={newStore(makeStore)}><RouterProvider router={router} /></Provider>))
 }
 const button = () => document.querySelector<HTMLButtonElement>('.menu-btn')!
 const list = () => document.querySelector<HTMLElement>('.menu-list')
