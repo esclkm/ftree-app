@@ -1,5 +1,6 @@
 // «Отправить владельцу сайта»: SendBox — «Посмотреть и отправить», предпросмотр (Preview.tsx) с входом через Google и итог (и в панели
 // заметок, и в форме);
+// useSend — сама отправка: ею пользуется и SendBox, и полоса под снимком «Кто на фото?» (who/Bar.tsx);
 // FixForm — «Заметили ошибку?» на странице человека и места, работает и на телефоне.
 // Отправка не настроена (сервер ответил не «on») — не видно ни того, ни другого.
 import {type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
@@ -9,21 +10,44 @@ import {useLogin} from '../Account'
 import {useSenderQuery} from '../api'
 import {useLang, useT} from '../i18n'
 import {useSubject} from './scope'
-import {type Collected, draftKey, keep, keepStash, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED} from './outbox'
+import {type Collected, draftKey, keep, keepStash, type Outcome, pageOf, type Picks, pick, post, recall, recallStash, rows, selected, type Stash, UNPICKED, type What} from './outbox'
 import {Preview} from './Preview'
 
-const NAME = 'sender-name'
+const NAME = 'sender-name', WAIT = 'send-wait', PAUSE = 15 * 60  // сервер берёт одну отправку в 15 минут (_notes.js)
 
 /** Сколько минут ждать (в конце — 0) и «ждать столько-то секунд»: пересчитывается само */
 function useWait(): [number, (seconds: number) => void] {
-  const [{until, now}, set] = useState({until: 0, now: 0})
+  const [{until, now}, set] = useState(() => ({until: Number(recall(WAIT)) || 0, now: Date.now()}))
   useEffect(() => {
     if (!until) return
     const timer = setInterval(() => set(x => ({...x, now: Date.now()})), 5000)
     return () => clearInterval(timer)
   }, [until])
-  const wait = useCallback((seconds: number) => { const at = Date.now(); set({until: at + seconds * 1000, now: at}) }, [])
+  const wait = useCallback((seconds: number) => { const at = Date.now(), end = at + seconds * 1000; keep(WAIT, String(end)); set({until: end, now: at}) }, [])
   return [Math.max(0, Math.ceil((until - now) / 60_000)), wait]
+}
+
+/** Отправить и узнать итог: send → true, только если сервер подтвердил. minutes — сколько ждать до следующей отправки. */
+export function useSend() {
+  const {data: me, isError, refetch} = useSenderQuery(), login = useLogin().google
+  const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null), [minutes, wait] = useWait()
+  const going = useRef(false)  // второе нажатие, пока идёт первое: кнопка ещё не успела погаснуть
+  const send = useCallback(async (what: What, name = recall(NAME), trap = '') => {
+    if (going.current) return false
+    going.current = true
+    setSending(true)
+    setDone(null)
+    const r = await post({...what, name, leave_empty: trap})
+    going.current = false
+    setSending(false)
+    if (!r) return false
+    setDone(r.kind)
+    if (r.kind === 'limit') wait(r.seconds)
+    if (r.kind === 'sent') wait(PAUSE)
+    if (r.kind === 'login') void refetch()
+    return r.kind === 'sent'
+  }, [refetch, wait])
+  return {me, isError, login, sending, done, setDone, minutes, send}
 }
 
 interface SendBoxProps {
@@ -37,17 +61,16 @@ interface SendBoxProps {
 
 /** Кнопка «Посмотреть и отправить», окно предпросмотра и итог. Отправляет только последняя кнопка в окне. */
 export function SendBox({from, store, all = false, single = false, onComment, onSent}: SendBoxProps) {
-  const t = useT(), lang = useLang(), {data: me, refetch} = useSenderQuery(), loc = useLocation(), page = all ? '' : pageOf(loc.pathname), login = useLogin().google
+  const t = useT(), lang = useLang(), loc = useLocation(), page = all ? '' : pageOf(loc.pathname)
+  const {me, login, sending, done, setDone, minutes, send: ship} = useSend()
   const [{open, picks}, setStash] = useState<Stash>(() => recallStash(store) ?? {open: false, picks: UNPICKED})
   const [name, setName] = useState(() => recall(NAME)), [trap, setTrap] = useState('')
-  const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null)
-  const [minutes, wait] = useWait()
   const opener = useRef<HTMLButtonElement>(null), status = useRef<HTMLParagraphElement>(null)
   const stash = useCallback((x: Stash) => { setStash(x); keepStash(store, x) }, [store])
   const rename = useCallback((e: ChangeEvent<HTMLInputElement>) => { setName(e.target.value); keep(NAME, e.target.value) }, [])
   const caught = useCallback((e: ChangeEvent<HTMLInputElement>) => setTrap(e.target.value), [])
   const change = useCallback((p: Picks) => stash({open: true, picks: p}), [stash])
-  const look = useCallback(() => { setDone(d => d === 'limit' ? d : null); stash({open: true, picks: pick(from, page, picks)}) }, [stash, picks, page, from])
+  const look = useCallback(() => { setDone(d => d === 'limit' ? d : null); stash({open: true, picks: pick(from, page, picks)}) }, [stash, picks, page, from, setDone])
   const back = useCallback(() => stash({open: false, picks}), [stash, picks])
   const list = rows(from, picks, lang), what = selected(from, picks, lang)
   const ready = single ? what.notes.filter(n => n.comment.trim()).length : what.notes.length + (what.general.trim() ? 1 : 0)
@@ -55,19 +78,11 @@ export function SendBox({from, store, all = false, single = false, onComment, on
   const send = useCallback(async () => {
     const out = selected(from, picks, lang)
     const sent: Collected = {general: out.general, items: from.items.filter(n => picks.on.includes(n.key))}
-    setSending(true)
-    setDone(null)
-    const r = await post({...out, name, leave_empty: trap})
-    setSending(false)
-    if (!r) return
-    setDone(r.kind)
-    if (r.kind === 'limit') wait(r.seconds)
-    if (r.kind === 'login') void refetch()
-    if (r.kind !== 'sent') return
+    if (!await ship(out, name, trap)) return
     onSent(sent)
     setStash({open: false, picks: UNPICKED})
     keepStash(store, null)
-  }, [from, picks, lang, name, trap, onSent, refetch, wait, store])
+  }, [from, picks, lang, name, trap, onSent, ship, store])
   // Окно закрылось — курсор на «Отправлено» или обратно на кнопку. Раньше нельзя: под открытым окном браузер фокус не ставит.
   const was = useRef(false)
   useEffect(() => {

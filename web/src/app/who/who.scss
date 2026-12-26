@@ -1,5 +1,5 @@
 // «Кто на фото?» (pages/Who.tsx, who/PhotoForm.tsx). Смотрит и пожилая родня с телефона: буквы не мельче 15 px, кнопки не ниже 48 px.
-.who { font-size: 17px; line-height: 1.45; }
+.who { font-size: 17px; line-height: 1.45; --who-free: 300px; }  // --who-free — сколько высоты экрана у снимка забирают шапка, кнопки под ним и полоса
 .who-intro { margin: 0 4px 12px; }
 .who-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .who-filter, .who-btn {
@@ -36,7 +36,7 @@
 .who-title { font-size: 24px; margin: 12px 4px; }
 .who-form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .who-view { position: sticky; top: 76px; }
-.who-frame { overflow: hidden; border-radius: 12px; background: var(--surface-2); &.zoomed { overflow: auto; max-height: calc(100vh - 190px); } }
+.who-frame { overflow: hidden; border-radius: 12px; background: var(--surface-2); &.zoomed { overflow: auto; max-height: calc(100vh - var(--who-free)); } }
 .who-pic { position: relative; margin: 0 auto; img { display: block; width: 100%; height: auto; }
   &.marking .who-mark { pointer-events: none; opacity: .5; } }
 // слой, на котором рисуют рамку (who/Frame.tsx): под пальцем страница не прокручивается, снимок не тащится и не выделяется
@@ -75,7 +75,18 @@
 .who-crop { display: block; border-radius: 12px; background-color: var(--surface-2); background-repeat: no-repeat; }
 .who-name { font-weight: 500; font-size: 18px; }
 .who-basis { font-size: 15px; color: var(--muted); }
-.who-said { display: flex; gap: 6px; font-weight: 500; color: var(--primary); }
+.who-taken { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; p { margin: 0; font-size: 18px; } }
+// принятый ответ: белая галочка в зелёном круге видна на светлом и тёмном
+.who-ok { display: flex; align-items: center; gap: 8px; font-weight: 500; min-width: 0; svg { flex: none; width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: #2c7d40; color: #fff; fill: currentColor; } }
+
+// полоса внизу экрана: стоит в конце страницы и прилипает к низу, пока страницу листают, — последнее поле она не закрывает
+.who-dock { position: sticky; bottom: 0; z-index: 30; margin-top: 16px; }
+html:has(.who-bar) { scroll-padding-bottom: 190px; }  // поле, в которое перешли с клавиатуры, не прячется под полосой
+.who-bar { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; background: var(--card); box-shadow: 0 -2px 12px rgba(0, 0, 0, .28); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 16px;
+  > div:first-child, > p { flex: 1 1 260px; } p { margin: 0; } .send-status { font-size: 15px; } }
+.who-bar-say { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-size: 16px; b { font-weight: 500; } &:empty { flex: 0; } }
+.who-bar-hint { font-size: 14px; line-height: 1.3; color: var(--muted); }
+.who-bar-do { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; .who-btn { &:hover { text-decoration: none; } } .who-prev { margin-right: auto; } }
 .who-remove { min-height: 44px; font-size: 15px; }
 .who-say { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; > p { margin: 0; } .who-remove { align-self: flex-start; } }
 .who-btn.name { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
@@ -92,13 +103,17 @@
 .preview-who { margin: 4px 0; padding-left: 1.2em; }
 
 @media (max-width: 800px) {
+  .who { --who-free: 190px; }
+  .who-dock { margin-inline: -6px; }
+  .who-bar-do { flex: 1 1 100%; &:has(> :nth-child(3)) > .yes { flex-basis: 100%; order: -1; } }
+  .who-bar-do .who-btn { flex: 1 1 auto; padding: 8px 12px; &.who-prev { flex: 0 1 auto; margin: 0; } }
   .who-form { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .who-view { position: static; }
   .who-frame.zoomed { max-height: 70vh; }
   // лицо и вопрос рядом, а кнопки — под ними во всю ширину: имён в ряд больше, строка ниже
   .who-row { grid-template-rows: auto minmax(0, auto); column-gap: 14px; row-gap: 8px; }
   .who-face { grid-row: 1 / span 2; }
-  .who-say { display: contents; > p { grid-column: 2; align-self: center; } > .who-btns, > .who-ask, > .who-remove { grid-column: 1 / -1; justify-self: stretch; } > .who-remove { justify-self: start; } }
+  .who-say { display: contents; > .who-taken { grid-column: 2; align-self: center; } > p { grid-column: 2; align-self: center; } > .who-btns, > .who-ask, > .who-remove { grid-column: 1 / -1; justify-self: stretch; } > .who-remove { justify-self: start; } }
   .who-row .who-btn { padding: 8px 12px; }
   .who-title { font-size: 21px; }
   .who-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

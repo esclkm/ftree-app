@@ -2,7 +2,7 @@
 // говорит, кто это. Список и номера собирает tools/scripts/photo_who.py → data/who.json, ответы хранит who/answers.ts,
 // Ясно всё — снимок уходит в «Хронику → Семейные снимки» (FamilyPhotos). У снимка есть коллекция — чей альбом (?c=<номер>).
 // отправляет SendBox (та же отправка, что у заметок), issue разбирает tools/scripts/photo_answers.py.
-import {useCallback, useEffect, useMemo} from 'react'
+import {useCallback, useEffect, useMemo, useState} from 'react'
 import {Link, Navigate, useParams, useSearchParams} from 'react-router'
 import type {WhoFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
@@ -17,6 +17,7 @@ import {SendBox} from '../notes/Send'
 import {useAppDispatch, useAppSelector} from '../store'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
 import {answered, plainText, type PhotoAnswer, toNote, whoActions, type WhoPhoto, type WhoState} from '../who/answers'
+import {Bar} from '../who/Bar'
 import {PhotoForm} from '../who/PhotoForm'
 import {GalleryTabs, SearchBox} from './Gallery'
 
@@ -133,7 +134,7 @@ function Tile({p, a, coll, to}: {p: WhoPhoto; a?: PhotoAnswer; coll: string; to:
 
 export function WhoPage() {
   const t = useT(), href = useLinks(), {id} = useParams(), {photos, done, colls, ix, isError} = useWho(), answers = useAppSelector(s => s.who)
-  const {shown, query} = useFilter(photos, ix)
+  const {shown, query} = useFilter(photos, ix), [marking, setMarking] = useState(false)
   const solved = done?.find(x => x.id === id), p = photos?.find(x => x.id === id) ?? solved, title = p && (plainText(p.title) || t('w_untitled'))
   useEffect(() => { if (title) document.title = `${title} — ${t('w_title')} — ${t('site')}` }, [title, t])
   if (isError) return <Status state="error" />
@@ -153,16 +154,14 @@ export function WhoPage() {
       <span className="life">{i + 1} / {list.length}</span></nav>
     {caption}
     {coll && <p className="who-from"><b>{t('w_coll')}:</b> <Link to={`${href.at('/who')}?c=${p.collection}`}>{coll}</Link></p>}
-    <PhotoForm key={p.id} p={p} a={answers[p.id]} ix={ix} />
-    <SendAnswers photos={photos} done={done} colls={colls} answers={answers} />
-    <nav className="who-nav">
-      {prev ? <Link className="btn tonal" to={at(prev)}><Icon name="prev" />{t('w_prev')}</Link> : <span />}
-      {next && <Link className="btn" to={at(next)}>{t('w_next')}<Icon name="next" /></Link>}
-    </nav>
+    <PhotoForm key={p.id} p={p} a={answers[p.id]} ix={ix} marking={marking} onMarking={setMarking} />
+    {/* обводят человека — главная кнопка тогда «Готово» у снимка, и полоса уступает ей место */}
+    <div hidden={marking} className="who-dock"><Bar p={p} a={answers[p.id]} coll={coll} prev={prev && at(prev)} next={next && {id: next.id, to: at(next)}} all={href.at('/who') + query}
+      waiting={[...photos, ...(done ?? [])].filter(x => { const a = answers[x.id]; return x.id !== p.id && a && toNote(x, a, 'ru') }).length} /></div>
   </div>
 }
 
-/** Отправка всех отвеченных снимков разом. Ничего не отвечено — блока нет; отправка на сайте не настроена — так и сказано. */
+/** На списке — отправка всех отвеченных снимков разом (один снимок отправляет полоса под ним, who/Bar.tsx). Ничего не отвечено — блока нет; отправка на сайте не настроена — так и сказано. */
 function SendAnswers({photos, done, colls, answers}: {photos: WhoPhoto[]; done?: WhoPhoto[]; colls: Colls; answers: WhoState}) {
   const t = useT(), lang = useLang(), dispatch = useAppDispatch(), {data: me, isError} = useSenderQuery()
   const {from, was} = useMemo(() => {

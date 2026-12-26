@@ -20,9 +20,9 @@ const ZOOMS = [1, 1.6, 2.5, 4]
 const pct = (v: number) => `${v * 100}%`
 const place = (b: number[]): CSSProperties => ({left: pct(b[0]), top: pct(b[1]), width: pct(b[2] - b[0]), height: pct(b[3] - b[1])})
 
-export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}) {
+export function PhotoForm({p, a, ix, marking, onMarking}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup; marking: boolean; onMarking: (on: boolean) => void}) {
   const t = useT(), lang = useLang(), dispatch = useAppDispatch()
-  const [zoom, setZoom] = useState(0), [marking, setMarking] = useState(false), [box, setBox] = useState<Box | null>(null), [cur, setCur] = useState<string | null>(null)
+  const [zoom, setZoom] = useState(0), [box, setBox] = useState<Box | null>(null), [cur, setCur] = useState<string | null>(null)
   const frame = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null)
   const added = a?.added ?? [], last = useRef(added.length)
   const go = useCallback((k: string) => {
@@ -37,7 +37,8 @@ export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}
     if (added.length > last.current) go(`+${added.length - 1}`)
     last.current = added.length
   }, [added.length, go])
-  const stop = () => { setMarking(false); setBox(null) }
+  useEffect(() => () => onMarking(false), [onMarking])  // ушли со снимка посреди рамки
+  const stop = () => { onMarking(false); setBox(null) }
   const done = () => { if (box) dispatch(whoActions.mark({id: p.id, box: round(box)})); stop() }
   const names = useMemo(() => namesOn(p, a, ix, lang), [p, a, ix, lang])
   const marks = [...p.people.map(f => ({k: String(f.n), label: String(f.n), box: f.box as number[], done: !!a?.people[f.n], known: f.status === 'known' || f.status === 'skip'})),
@@ -45,21 +46,21 @@ export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}
   return <div className="who-form">
     <div className="who-view">
       <div className={`who-frame${zoom ? ' zoomed' : ''}`} ref={frame}>
-        <div className={`who-pic${marking ? ' marking' : ''}`} style={{width: `calc(min(100%, (100vh - 190px) * ${p.w / p.h}) * ${ZOOMS[zoom]})`}}>
+        <div className={`who-pic${marking ? ' marking' : ''}`} style={{width: `calc(min(100%, (100vh - var(--who-free)) * ${p.w / p.h}) * ${ZOOMS[zoom]})`}}>
           <img src={p.url} width={p.w} height={p.h} alt={plainText(p.title)} draggable={false} />
           {marks.map(m => <button key={m.k} type="button" data-mark={m.k} style={place(m.box)} tabIndex={marking ? -1 : 0}
             className={`who-mark${m.done ? ' done' : m.known ? ' known' : ''}${cur === m.k ? ' cur' : ''}`} onClick={marking ? undefined : () => go(m.k)}><b>{m.label}</b></button>)}
           {marking && <Frame p={p} box={box} onBox={setBox} onDone={done} onCancel={stop} />}
         </div>
       </div>
+      {marking && <p className="who-hint" role="status">{t(box ? 'w_mark_fit' : 'w_mark_on')}</p>}
       <div className="who-tools">
         <button type="button" className="who-btn" disabled={!zoom} onClick={() => setZoom(zoom - 1)}>− {t('w_smaller')}</button>
         <button type="button" className="who-btn" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)}>+ {t('w_bigger')}</button>
         {marking ? <><button type="button" className="who-btn" onClick={stop}><Icon name="close" />{t('w_cancel')}</button>
           <button type="button" className="who-btn yes" disabled={!box} onClick={done}><Icon name="check" />{t('w_ok')}</button></>
-          : <button type="button" className="who-btn wide" onClick={() => setMarking(true)}><Icon name="add" />{t('w_mark')}</button>}
+          : <button type="button" className="who-btn wide" onClick={() => onMarking(true)}><Icon name="add" />{t('w_mark')}</button>}
       </div>
-      {marking && <p className="who-hint" role="status">{t(box ? 'w_mark_fit' : 'w_mark_on')}</p>}
     </div>
     <div className="who-rows" ref={rows}>
       {p.question && <p className="who-question"><b>{t('w_question')}:</b> <Md text={p.question} /></p>}
@@ -113,9 +114,9 @@ function Row({k, p, face, said, ix, names, on, onShow, onSay, onRemove}: RowProp
     <button type="button" className="who-btn" onClick={() => say({answer: 'skip'})}>{t('w_skip')}</button></>
   let body: ReactNode
   if (said) body = <>
-    <p className="who-said"><Icon name="check" />{t(`w_out_${said.answer}`, saidName ?? '')}</p>
+    <div className="who-taken"><p className="who-ok"><Icon name="check" />{(said.answer === 'yes' || said.answer === 'is') && saidName ? saidName : t(`w_out_${said.answer}`, saidName ?? '')}</p>
+      <button type="button" className="who-btn" onClick={() => say(null)}>{t('w_change')}</button></div>
     {said.answer === 'no' && ask()}
-    <div className="who-btns"><button type="button" className="who-btn" onClick={() => say(null)}>{t('w_change')}</button></div>
   </>
   else if (face.status === 'known') body = <>
     <p className="who-name">{card ? <Link to={href.person(card.slug)}>{guess}</Link> : guess}</p>

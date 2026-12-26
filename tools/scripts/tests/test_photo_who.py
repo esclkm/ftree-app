@@ -418,6 +418,16 @@ class Answers(Tree):
         self.run_(mine)  # issue ещё открыта (GitHub не ответил на закрытие) — второй раз ничего не меняется
         self.assertEqual(self.snapshot(), done)
 
+    def test_yes_to_a_guess_makes_the_person_known(self):
+        """«Да» на догадку — человек узнан, хоть в описи и осталось «вероятно»."""
+        def face(n):
+            return next((p["status"], p["person"]) for x in [*self.collect().values(), *self.collect(done=True).values()] if x["id"] == self.pair for p in x["people"] if p["n"] == n)
+        self.assertEqual(face(2), ("guess", NATALIA))
+        self.run_(issue(7, OWNER_MAIL, block(self.pair, (2, RIGHT, "yes", NATALIA, "Наталья Ясенева"))))
+        self.assertEqual(face(2), ("known", NATALIA))
+        self.assertIn("вероятно", self.row(1)[2])  # прежняя запись цела
+        self.assertIn("🟢 2 — [[Наталья Ясенева]]", self.row(1)[2])
+
     def test_nobody_to_wait_for(self):
         mine = issue(7, OWNER_MAIL, block(self.three, (1, LEFT, "skip", None, ""), (2, MID, "skip", None, ""), (3, RIGHT, "is", SERGEY, ""), what="Свадьба", lost=["when", "where"]))
         self.assertIn("случайный человек", self.run_(mine))

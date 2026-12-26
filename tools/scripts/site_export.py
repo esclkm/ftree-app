@@ -1068,12 +1068,11 @@ w_answered|Ваших ответов: {0}|Twoich odpowiedzi: {0}|Sus respuestas:
 w_people_n|Людей: {0}|Osób: {0}|Personas: {0}|People: {0}
 w_back|Все снимки|Wszystkie zdjęcia|Todas las fotos|All photos
 w_prev|Предыдущий|Poprzednie|Anterior|Previous
-w_next|Следующий снимок|Następne zdjęcie|Foto siguiente|Next photo
 w_bigger|Крупнее|Powiększ|Ampliar|Larger
 w_smaller|Мельче|Pomniejsz|Reducir|Smaller
 w_mark|Отметить ещё одного человека|Zaznacz jeszcze jedną osobę|Marcar a otra persona|Mark one more person
 w_mark_on|Нажмите на снимок и протяните — обведите человека|Naciśnij zdjęcie i przeciągnij — obrysuj osobę|Pulse la foto y arrastre para encuadrar a la persona|Press the photo and drag to frame the person
-w_mark_fit|Потяните за углы, чтобы изменить рамку, или сдвиньте её. Потом — «Готово».|Pociągnij za rogi, aby zmienić ramkę, albo ją przesuń. Potem — „Gotowe”.|Tire de las esquinas para ajustar el marco o muévalo. Después, «Listo».|Pull the corners to resize the frame, or move it. Then press Done.
+w_mark_fit|Рамку можно двигать и растягивать за углы. Потом нажмите «Готово».|Ramkę można przesuwać i rozciągać za rogi. Potem naciśnij „Gotowe”.|El marco se puede mover y estirar por las esquinas. Después pulse «Listo».|You can move the frame and stretch it by the corners. Then press Done.
 w_mark_keys|Рамка вокруг человека. Стрелки двигают, Shift и стрелки меняют размер, Enter — готово, Esc — отмена|Ramka wokół osoby. Strzałki przesuwają, Shift i strzałki zmieniają rozmiar, Enter — gotowe, Esc — anuluj|Marco de la persona. Las flechas lo mueven, Mayús y flechas cambian el tamaño, Intro: listo, Esc: cancelar|Frame around the person. Arrows move it, Shift and arrows resize it, Enter to finish, Esc to cancel
 w_cancel|Отмена|Anuluj|Cancelar|Cancel
 w_known_text|По описанию снимка|Według opisu zdjęcia|Según la descripción de la foto|From the photo description
@@ -1118,6 +1117,18 @@ w_where_ph|Например: у бабушки во дворе|Na przykład: na 
 w_saved|Ответы сохраняются на этом устройстве. Ответьте на несколько снимков и отправьте всё сразу: отправлять можно раз в 15 минут.|Odpowiedzi zapisują się na tym urządzeniu. Odpowiedz przy kilku zdjęciach i wyślij wszystko naraz: wysyłać można raz na 15 minut.|Las respuestas se guardan en este dispositivo. Responda sobre varias fotos y envíe todo junto: se puede enviar una vez cada 15 minutos.|Your answers are saved on this device. Answer for several photos and send them together: you can send once every 15 minutes.
 w_off|Отправка сейчас не работает. Ответы сохранены на этом устройстве.|Wysyłanie teraz nie działa. Odpowiedzi są zapisane na tym urządzeniu.|Ahora no se puede enviar. Las respuestas están guardadas en este dispositivo.|Sending does not work right now. Your answers are saved on this device.
 w_ready|Готово к отправке. Снимков: {0}|Gotowe do wysłania. Zdjęć: {0}|Listo para enviar. Fotos: {0}|Ready to send. Photos: {0}
+w_skip_photo|Пропустить снимок|Pomiń zdjęcie|Saltar esta foto|Skip this photo
+w_count|Отмечено {0} из {1} · сохранено на этом устройстве|Zaznaczono {0} z {1} · zapisane na tym urządzeniu|Marcado {0} de {1} · guardado en este dispositivo|Marked {0} of {1} · saved on this device
+w_kept|Сохранено на этом устройстве|Zapisane na tym urządzeniu|Guardado en este dispositivo|Saved on this device
+w_send_next|Отправить и дальше|Wyślij i dalej|Enviar y seguir|Send and continue
+w_later|Дальше, отправлю потом|Dalej, wyślę później|Seguir, enviaré luego|Continue, send later
+w_onward|Дальше|Dalej|Seguir|Continue
+w_to_all|Ко всем снимкам|Do wszystkich zdjęć|A todas las fotos|To all photos
+w_thanks|Отправлено. Спасибо!|Wysłano. Dziękujemy!|Enviado. ¡Gracias!|Sent. Thank you!
+w_login_send|Войти и отправить|Zaloguj się i wyślij|Entrar y enviar|Log in and send
+w_unsent|Ещё не отправлено снимков: {0}|Jeszcze niewysłane zdjęcia: {0}|Fotos sin enviar todavía: {0}|Photos not sent yet: {0}
+w_wait|Следующая отправка — через {0} мин. Отвечайте дальше: потом отправите всё разом со списка снимков.|Następna wysyłka za {0} min. Odpowiadaj dalej: potem wyślesz wszystko naraz z listy zdjęć.|Próximo envío en {0} min. Siga respondiendo: luego lo enviará todo junto desde la lista de fotos.|You can send again in {0} min. Keep answering: later you can send everything at once from the photo list.
+w_name_box|Скажите, кто в новой рамке, — тогда можно отправить.|Powiedz, kto jest w nowej ramce — wtedy można wysłać.|Diga quién está en el marco nuevo y podrá enviarlo.|Say who is in the new frame, then you can send.
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward
