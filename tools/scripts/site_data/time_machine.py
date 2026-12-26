@@ -11,6 +11,7 @@
   Живых (нет смерти и нет 90 лет) это не касается;
 - свадьба: год из факта или события (card); нет — «не позже» рождения первого общего ребёнка (child); нет и его — none;
 - в тексте события нет того, что было позже него: куски с более поздним годом вырезаются (then).
+Где был и куда переезжал — whereabouts.py.
 Личное: всё проходит через ту же очистку, что файлы людей (Export.text), закрытые паролем снимки сюда не попадают вовсе.
 """
 import datetime
@@ -22,6 +23,7 @@ from cards.notes import as_list, link_target
 from . import eras
 from .family_dates import BIRTH, DEATH, WEDDING
 from .privacy import social_only
+from .whereabouts import Whereabouts
 
 GENERATION, OLD = 25, 90
 FILE = "time.json"
@@ -136,7 +138,7 @@ class TimeMachine:
         self.ex, self.tree, self.people = ex, ex.tree, ex.tree.people
         self.today = today or datetime.date.today().year
         self.states, self.state_no = [], {}
-        self.pairs = self._pairs()
+        self.pairs, self.where = self._pairs(), Whereabouts(ex.tree)
         self.wed = {}
         for w in self.pairs:
             if w["basis"] == "card":
@@ -208,11 +210,15 @@ class TimeMachine:
         out["tr"] = {lang: _brief(t) for lang, x in tr.items() if (t := then(x, first))} or None
         return {k: v for k, v in out.items() if v is not None}
 
+    def _lines(self, p):
+        """«Линия жизни»: строки, как в биографии, и они же после очистки личного."""
+        bio = self.ex.extras.biography(p.id)
+        return (bio["lifeline"], self.ex.lifeline(bio["lifeline"])) if bio else ([], [])
+
     def events(self, p):
         """Что с ним было: «Линия жизни», а у кого её нет — факты с датой. Рождение и смерть — отдельно (born, died)."""
         out, clean = [], self.ex.text
-        bio = self.ex.extras.biography(p.id)
-        lines = self.ex.lifeline(bio["lifeline"]) if bio else []
+        bio, (_, lines) = self.ex.extras.biography(p.id), self._lines(p)
         if lines:
             tr = {lang: rows for lang, x in bio["tr"].items() if len(rows := self.ex.lifeline(x[3], ru=False)) == len(lines)}
             for i, row in enumerate(lines):
@@ -241,7 +247,29 @@ class TimeMachine:
                 e.pop("kind")
         return sorted(out, key=lambda e: dates.parse_card(e["date"]).first.key())
 
-    # ---------- где жил ----------
+    # ---------- где был ----------
+
+    def whereabouts(self, p):
+        """(places, moves) человека — whereabouts.py; колонка «Где» и слова строки — после той же очистки личного, что и события."""
+        rows = []
+        for (when, *_), row in zip(*self._lines(p)):
+            try:
+                rows.append((dates.parse_ru(when), row.get("where", ""), row["text"]))
+            except dates.DateError:
+                continue
+        return self.where.of(p, rows, _late)
+
+    def eras(self, people):
+        """Государства мест, которые названы у людей: {место: [[с какого года, номер в states]]}."""
+        spots = [s for p in people for s in p.get("places", []) + [s for m in p.get("moves", []) for s in (m["a"], m["b"])]]
+        first = min((s["from"] for p in people for s in p.get("places", [])), default=self.today)
+        out = {}
+        for place in sorted({s["place"] for s in spots if "place" in s}):
+            for y in range(first, self.today + 1):
+                n, rows = self._state(place, y), out.setdefault(place, [])
+                if n is not None and (not rows or rows[-1][1] != n):
+                    rows.append([y, n])
+        return {k: v for k, v in out.items() if v}
 
     def _state(self, place, y):
         era = self.ex.extras.state_at(place, y)
@@ -252,28 +280,12 @@ class TimeMachine:
             self.states.append(eras.translate(self.ex.text.clean(era)))
         return self.state_no[era]
 
-    def stays(self, p):
-        """Места по годам — те же, что «Места и эпохи» и «Дома» на странице человека; states — [с какого года, номер государства]."""
-        rows = [(y0, y1, ev, place) for y0, y1, ev, place, _ in self.ex.extras.stays(p.id)]
-        for house, folk in self.tree.residents.items():
-            rows += [(r.date.first_year, r.date.last_year, "ev_residence", house) for r in folk
-                     if r.person == p.id and r.date and r.date.first and r.date.kind not in ("BEF", "TO", "AFT")]
-        out = []
-        for y0, y1, ev, place in sorted(dict.fromkeys(rows)):
-            states = []
-            for y in range(y0, min(y1, self.today) + 1):
-                if (n := self._state(place, y)) is not None and (not states or states[-1][1] != n):
-                    states.append([y, n])
-            out.append({"from": y0, **({"to": y1} if y1 != y0 else {}), "place": place, "event": ev, **({"states": states} if states else {})})
-        return out
-
     # ---------- человек ----------
 
     def person(self, p):
-        events, stays = self.events(p), self.stays(p)
+        events, (places, moves) = self.events(p), self.whereabouts(p)
         seen = [y for e in events if not e.get("low") for y in (e["from"], e.get("to", e["from"]))]
-        # место «до последнего известного» — вывод; точные годы — начала событий и концы записанных промежутков
-        seen += [s["from"] for s in stays if s["event"] not in ("ev_death", "ev_burial")]
+        seen += [y for s in places if s["basis"] != "ev_death" for y in (s["from"], s["from"] if s.get("approx") else s.get("to", s["from"]))]
         seen += self.wed.get(p.id, [])
         kids = [y for c in p.children if (y := _born_card(self.people[c]))]
         seen += kids
@@ -309,8 +321,8 @@ class TimeMachine:
             out["seen"] = [min(seen), max(seen)]
         photos = [{"url": u, **({"year": y} if y else {}), **({"approx": True} if y and rough else {}), **({"box": box} if box else {})}
                   for u, y, rough, box in self.ex.extras.portraits(p.id)]
-        return {**out, **{k: v for k, v in (("stays", stays), ("events", events), ("photos", photos)) if v}}
+        return {**out, **{k: v for k, v in (("places", places), ("moves", moves), ("events", events), ("photos", photos)) if v}}
 
     def collect(self):
         people = [self.person(p) for p in self.people.values()]
-        return {"schema": "time/1", "people": people, "pairs": self.pairs, "states": self.states}
+        return {"schema": "time/1", "people": people, "pairs": self.pairs, "eras": self.eras(people), "states": self.states}

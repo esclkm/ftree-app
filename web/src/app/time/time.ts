@@ -1,6 +1,6 @@
 // «Машина времени»: расчёт без страницы — кто на экране в выбранные годы, какой снимок ему подходит, кто с кем семья, что тогда было.
 // Правило одно на всё: ничего из более позднего, чем конец выбранных лет. Проверяют тесты (test/time.test.ts).
-import type {Id, TimeEvent, TimeFile, TimePair, TimePerson, TimePhoto, TimeStay} from '../../data/schema.gen'
+import type {Id, TimeEvent, TimeFile, TimePair, TimePerson, TimePhoto} from '../../data/schema.gen'
 import type {Kinship} from '../../kin/graph'
 
 export const STEP = 5
@@ -135,23 +135,6 @@ export const eventText = (e: TimeEvent, w: Years, lang: string): string =>
   (lang !== 'ru' && e.tr?.[lang as 'pl' | 'es' | 'en']) || ((e.to ?? e.from) <= w.to && e.whole) || e.text
 /** Промежуток ещё идёт: вместо даты — «с … года», чтобы не выдать его конец */
 export const ongoing = (e: TimeEvent, w: Years): boolean => (e.to ?? e.from) > w.to
-
-export interface Lived { place: Id; from: number; to?: number; open: boolean; states: number[] }
-/** Где жил за эти годы; ничего — последнее известное место до них (before). open — конец ещё впереди */
-export function lived(p: TimePerson, w: Years): {now: Lived[]; before?: Lived} {
-  const known = (p.stays ?? []).filter(s => s.from <= w.to && s.event !== 'ev_death' && s.event !== 'ev_burial')
-  const show = (s: TimeStay, from: number): Lived => {
-    const all = (s.states ?? []).filter(([y]) => y <= w.to)
-    const states = all.filter(([y], i) => y >= from || (all[i + 1]?.[0] ?? Infinity) > from).map(([, n]) => n)
-    const end = s.to ?? s.from
-    return {place: s.place, from: s.from, ...(end <= w.to && end !== s.from && {to: end}), open: end > w.to, states}
-  }
-  const now = known.filter(s => overlaps(s, w)).map(s => show(s, Math.max(s.from, w.from)))
-  const unique = now.filter((s, i) => i === now.findIndex(x => x.place === s.place))
-  if (now.length) return {now: unique}
-  const last = [...known].sort((a, b) => (b.to ?? b.from) - (a.to ?? a.from))[0]
-  return {now: [], ...(last && {before: show(last, last.to ?? last.from)})}
-}
 
 export interface Told { year: number; id: Id; kind: 'born' | 'died' | 'wedding' | 'event'; event?: TimeEvent; pair?: TimePair; date?: string; approx?: true }
 /** Рождения, смерти и свадьбы из карточек — отдельно от рассказов; год-оценка сюда не идёт */

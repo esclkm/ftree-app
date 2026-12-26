@@ -1015,7 +1015,17 @@ tm_work|Чем занимался|Czym się zajmował|A qué se dedicaba|What th
 tm_now|Что случилось за эти годы|Co się wydarzyło w tych latach|Qué ocurrió en estos años|What happened in these years
 tm_before|Что было раньше: {0}|Co było wcześniej: {0}|Qué hubo antes: {0}|What came before: {0}
 tm_since|с {0}|od {0}|desde {0}|since {0}
-tm_last_known|последнее известное место: {0}|ostatnie znane miejsce: {0}|último lugar conocido: {0}|last known place: {0}
+tm_where|Кто где был|Kto gdzie był|Quién estaba dónde|Who was where
+tm_places|Места|Miejsca|Lugares|Places
+tm_moves|Переезды и отъезды|Przeprowadzki i wyjazdy|Mudanzas y viajes|Moves and departures
+tm_move_move|переезд|przeprowadzka|mudanza|move
+tm_move_temp|временный отъезд|wyjazd czasowy|partida temporal|temporary departure
+tm_move_back|возвращение|powrót|regreso|return
+tm_temp|временно|czasowo|temporalmente|temporarily
+tm_presumed|предположительно|przypuszczalnie|probablemente|presumably
+tm_carried|предположительно: последняя запись — {0}|przypuszczalnie: ostatni zapis — {0}|probablemente: último registro, {0}|presumably: last record — {0}
+tm_where_unknown|Где был, неизвестно|Nie wiadomo, gdzie byli|No se sabe dónde estaban|Not known where they were
+tm_map_legend|Число — сколько наших там было; белый кружок — предположительно. Линия — переезд, пунктир — временный отъезд. Места без точных координат — только в списке|Liczba — ilu naszych tam było; białe kółko — przypuszczalnie. Linia — przeprowadzka, przerywana — wyjazd czasowy. Miejsca bez współrzędnych — tylko na liście|El número indica cuántos de los nuestros estaban allí; círculo blanco: probablemente. Línea: mudanza; discontinua: partida temporal. Los lugares sin coordenadas aparecen solo en la lista|The number shows how many of ours were there; white circle — presumably. Line — move, dashed — temporary departure. Places without coordinates are only in the list
 tm_unknown|Неизвестно|Nie wiadomo|No se sabe|Not known
 tm_more|Показать ещё {0}|Pokaż jeszcze {0}|Mostrar {0} más|Show {0} more
 tm_find|Имя человека|Imię i nazwisko|Nombre de la persona|Person's name

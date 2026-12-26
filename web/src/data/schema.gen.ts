@@ -1422,7 +1422,13 @@ export interface TimeFile {
    */
   pairs: TimePair[];
   /**
-   * Государства; stays ссылаются на них номером в этом списке.
+   * Чьё было место: { cr_id места: [[с какого года, номер в states]] }.
+   */
+  eras: {
+    [k: string]: [number, number][];
+  };
+  /**
+   * Государства; eras ссылаются на них номером в этом списке.
    */
   states: LangText[];
 }
@@ -1464,7 +1470,14 @@ export interface TimePerson {
    * @maxItems 2
    */
   seen?: [Year, Year];
-  stays?: TimeStay[];
+  /**
+   * Где был, по порядку лет. Каждая запись — только свои годы; на соседние её переносит страница, с пометкой.
+   */
+  places?: TimePlace[];
+  /**
+   * Переезды и отъезды, только с ясным порядком.
+   */
+  moves?: TimeMove[];
   /**
    * По порядку лет: «Линия жизни», а нет её — факты с датой. Рождения и смерти самого человека здесь нет.
    */
@@ -1474,18 +1487,58 @@ export interface TimePerson {
    */
   photos?: TimePhoto[];
 }
-export interface TimeStay {
+export interface TimePlace {
   from: Year;
   to?: Year;
-  place: Id;
+  place?: Id;
+  at?: Id;
   /**
-   * Ключ надписи: ev_residence, ev_birth …
+   * Места нет среди карточек — только слово из «Линии жизни»; на карту не ставится.
    */
-  event: string;
+  name?: string;
   /**
-   * [с какого года, номер в states]
+   * home — жил; was — был; temp — отъезд: служба, фронт, работа, учёба, эвакуация.
    */
-  states?: [number, number][];
+  kind: "home" | "was" | "temp";
+  /**
+   * На чём держится: ev_… — вид записи в карточке; line — «Линия жизни».
+   */
+  basis: string;
+  /**
+   * Год примерный.
+   */
+  approx?: true;
+  /**
+   * Место под вопросом; у отца — место рождения его ребёнка.
+   */
+  unsure?: true;
+}
+export interface TimeMove {
+  from: Year;
+  to?: Year;
+  a: TimeSpot;
+  b: TimeSpot;
+  /**
+   * move — переезд; temp — временный отъезд; back — вернулся.
+   */
+  kind: "move" | "temp" | "back";
+  /**
+   * line — «Линия жизни»; ev_residence — начался записанный срок жизни в новом месте.
+   */
+  basis: "line" | "ev_residence";
+  /**
+   * Год примерный.
+   */
+  approx?: true;
+  /**
+   * Место под вопросом.
+   */
+  unsure?: true;
+}
+export interface TimeSpot {
+  place?: Id;
+  at?: Id;
+  name?: string;
 }
 export interface TimeEvent {
   from: Year;

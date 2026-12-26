@@ -1,5 +1,5 @@
 // «Машина времени», /<язык>/time: пять лет жизни рода — кто жил, сколько ему было, где он жил и что случилось. Что показать, решает time.ts;
-// годы, род и выбранный человек — в адресе: y, of=me|spouse|both|<человек>, sib=1, p. Пункта в меню нет, вход по ссылке.
+// годы, род и выбранный человек — в адресе: y, of=me|spouse|both|<человек>, sib=1, p — человек или at — место. Пункта в меню нет, вход по ссылке.
 import {type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState} from 'react'
 import {Link, useSearchParams} from 'react-router'
 import {Icon} from '../../components/Icon'
@@ -15,9 +15,11 @@ import {nameIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
 import {Md} from '../Md'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
-import {ageIn, eventText, families, familyEvents, isApprox, lineage, lived, type Lived, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
+import {ageIn, eventText, families, familyEvents, isApprox, lineage, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
   type State, stateIn, STEP, type Told, type Years, yearsAt} from './time'
 import './time.scss'
+import {insideOf, statesIn, type Was, whereabouts} from './where'
+import {useWasNote, WherePart} from './WherePart'
 
 const parents = (id: Id): Id[] => kin.P[id]?.p ?? []
 const SHORT = 12, THIS_YEAR = new Date().getFullYear()
@@ -50,7 +52,9 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
     for (const [k, v] of Object.entries(patch)) if (v === null) old.delete(k); else old.set(k, v)
     return old
   }, {replace: true, preventScrollReset: true})
-  const pick = (id: Id) => { const slug = kin.P[id].x.slug; set({p: slug === picked ? null : slug}) }
+  const pick = (id: Id) => { const slug = kin.P[id].x.slug; set({p: slug === picked ? null : slug, at: null}) }
+  const spot = ix.placeBySlug.get(params.get('at') ?? '')?.id
+  const pickPlace = (id: Id) => set({at: id === spot ? null : ix.places.get(id)!.slug, p: null})
 
   const states = new Map([...line].flatMap(id => { const p = by.get(id); return p ? [[id, stateIn(p, w)] as const] : [] }))
   const shown = [...states].filter(([, s]) => s === 'alive' || s === 'unknown').map(([id]) => id)
@@ -59,7 +63,8 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
   const person = picked ? by.get(kin.bySlug[picked] ?? '') : undefined
   // сначала те, о ком знаем, что живы; семьи, где у всех судьба неизвестна, — в конце
   const homes = families(shown, file, by, w, parents), known = [true, false].flatMap(sure => homes.filter(f => sure === [...f.adults, ...f.children].some(id => states.get(id) === 'alive')))
-  const tile = (id: Id) => <Tile key={id} p={by.get(id)!} state={states.get(id)!} w={w} ix={ix} me={me} on={id === person?.id} onPick={pick} />
+  const here = (id: Id) => spot !== undefined && states.get(id) === 'alive' && whereabouts(by.get(id)!, w, insideOf(ix.places)).some(x => x.place === spot)
+  const tile = (id: Id) => <Tile key={id} p={by.get(id)!} state={states.get(id)!} w={w} ix={ix} me={me} on={id === person?.id} here={here(id)} onPick={pick} />
 
   return <div className="tm" key={lang}>
     <h1 className="page-title">{t('tm_title')}</h1>
@@ -77,6 +82,8 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
         <span className="life">{t('tm_count', alive)}{shown.some(id => states.get(id) === 'unknown' || isApprox(by.get(id)!)) && ` · ${t('tm_dashed')}`}</span>
       </section>
       {picked && <PersonCard key={picked} p={person} state={person && stateIn(person, w)} w={w} ix={ix} file={file} me={me} close={() => set({p: null})} />}
+      {alive > 0 && <WherePart people={shown.filter(id => states.get(id) === 'alive').map(id => by.get(id)!)} w={w} ix={ix} file={file}
+        person={person?.id} place={spot} onPerson={pick} onPlace={pickPlace} />}
       <section className="tm-families">
         {known.map(f => <div key={f.key} className="card tm-family">
           {f.adults.length > 0 && <div className="tm-row">{f.adults.map(tile)}</div>}
@@ -155,11 +162,11 @@ function usePhotoNote() {
     : got.note === 'undated' ? t('tm_photo_undated') : t('tm_photo_year', (got.photo.approx ? '≈ ' : '') + got.photo.year)
 }
 
-interface TileProps { p: TimePerson; state: State; w: Years; ix: Lookup; me: Id | null; on: boolean; onPick: (id: Id) => void }
-function Tile({p, state, w, ix, me, on, onPick}: TileProps) {
+interface TileProps { p: TimePerson; state: State; w: Years; ix: Lookup; me: Id | null; on: boolean; here: boolean; onPick: (id: Id) => void }
+function Tile({p, state, w, ix, me, on, here, onPick}: TileProps) {
   const t = useT(), lang = useLang(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote(), got = state === 'nodate' ? null : portrait(p, w)
   const lines = [state === 'nodate' ? null : age(p, w), ...(state === 'nodate' ? [] : notes(p, w)), state === 'unknown' ? t('tm_fate') : null].filter(Boolean)
-  return <button className={`tm-tile${isApprox(p) ? ' approx' : ''}${state === 'unknown' ? ' faint' : ''}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onPick(p.id)}>
+  return <button className={`tm-tile${isApprox(p) ? ' approx' : ''}${state === 'unknown' ? ' faint' : ''}${on ? ' on' : ''}${here ? ' here' : ''}`} aria-pressed={on} onClick={() => onPick(p.id)}>
     <Portrait photo={got?.photo} id={p.id} ix={ix} />
     <span className="tm-text"><b>{nameIn(ix.people.get(p.id)!.names, lang)}</b>
       <Kin me={me} id={p.id} />
@@ -186,7 +193,7 @@ function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?:
   const name = <h2><Link to={href.person(x.slug)}>{nameIn(x.names, lang)}</Link></h2>
   if (state !== 'alive' && state !== 'unknown')  // не говорим, почему: «ещё не родился» и «уже умер» — тоже сведения из других лет
     return <section className="card tm-person" ref={box}>{shut}<div>{name}<p className="life">{t('tm_not_here')}</p></div></section>
-  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = lived(p, w)
+  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = whereabouts(p, w, insideOf(ix.places))
   return <section className="card tm-person" ref={box}>
     {shut}
     <div className="tm-head"><Portrait photo={got?.photo} id={p.id} ix={ix} />
@@ -194,8 +201,7 @@ function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?:
         <span>{[age(p, w), ...notes(p, w), state === 'unknown' ? t('tm_fate') : null].filter(Boolean).join(' · ')}</span>
         {isApprox(p) && <small>{t(!p.born ? 'tm_basis_none' : p.born.basis === 'card' ? 'tm_basis_card' : 'tm_basis_kin')}</small>}
         {got?.note && <small>{photoNote(got)}</small>}</div></div>
-    <Part title={t('tm_lived')}>{home.now.length > 0 ? <ul>{home.now.map(s => <Home key={`${s.place} ${s.from}`} s={s} ix={ix} file={file} />)}</ul>
-      : home.before ? <ul><Home s={home.before} ix={ix} file={file} last /></ul> : <p className="life">{t('tm_unknown')}</p>}</Part>
+    <Part title={t('tm_lived')}>{home.length > 0 ? <ul>{home.map(x => <Home key={x.key} x={x} w={w} ix={ix} file={file} />)}</ul> : <p className="life">{t('tm_unknown')}</p>}</Part>
     <Part title={t('tm_work')}>{work.length > 0 ? <EventList rows={work} w={w} /> : <p className="life">{t('tm_unknown')}</p>}</Part>
     <Events title={t('tm_now')} rows={now} w={w} ix={ix} />
     {before.length > 0 && <details><summary>{t('tm_before', before.length)}</summary><EventList rows={before} w={w} /></details>}
@@ -204,12 +210,11 @@ function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?:
 
 const Part = ({title, children}: {title: string; children: ReactNode}) => <div className="tm-part"><h3>{title}</h3>{children}</div>
 
-function Home({s, ix, file, last}: {s: Lived; ix: Lookup; file: TimeFile; last?: boolean}) {
-  const t = useT(), lang = useLang(), href = useLinks(), place = ix.places.get(s.place)
-  if (!place) return null
-  const years = s.open ? t('tm_since', s.from) : s.to ? `${s.from}–${s.to}` : String(s.from)
-  return <li><Link to={href.place(place.slug)}>{nameIn(place.names, lang)}</Link>{' '}
-    <span className="life">{last ? t('tm_last_known', years) : years}{s.states.length > 0 && ` · ${s.states.map(n => nameIn(file.states[n], lang)).join(' → ')}`}</span></li>
+function Home({x, w, ix, file}: {x: Was; w: Years; ix: Lookup; file: TimeFile}) {
+  const lang = useLang(), href = useLinks(), note = useWasNote(), states = x.place ? statesIn(file, x.place, w) : []
+  const link = (id: Id) => { const p = ix.places.get(id); return p && <Link key={id} to={href.place(p.slug)}>{nameIn(p.names, lang)}</Link> }
+  return <li>{x.place ? link(x.place) : x.name}{x.at.map(id => <span key={id}> · {link(id)}</span>)}{' '}
+    <span className="life">{note(x)}{states.length > 0 && ` · ${states.map(n => nameIn(file.states[n], lang)).join(' → ')}`}</span></li>
 }
 
 function When({e, w}: {e: TimeEvent; w: Years}) {

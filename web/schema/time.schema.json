@@ -8,13 +8,18 @@
     "schema": {"const": "time/1"},
     "people": {"description": "Все люди дерева. Ни born, ни died, ни seen — «когда жил, неизвестно».", "type": "array", "items": {"$ref": "#/$defs/TimePerson"}},
     "pairs": {"description": "Супруги, одна строка на пару.", "type": "array", "items": {"$ref": "#/$defs/TimePair"}},
+    "eras": {
+      "description": "Чьё было место: { cr_id места: [[с какого года, номер в states]] }.",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}}
+    },
     "states": {
-      "description": "Государства; stays ссылаются на них номером в этом списке.",
+      "description": "Государства; eras ссылаются на них номером в этом списке.",
       "type": "array",
       "items": {"$ref": "common.schema.json#/$defs/LangText"}
     }
   },
-  "required": ["schema", "people", "pairs", "states"],
+  "required": ["schema", "people", "pairs", "eras", "states"],
   "additionalProperties": false,
   "$defs": {
     "Year": {"type": "integer", "minimum": 1000, "maximum": 2200},
@@ -60,7 +65,8 @@
           "minItems": 2,
           "maxItems": 2
         },
-        "stays": {"type": "array", "items": {"$ref": "#/$defs/TimeStay"}},
+        "places": {"description": "Где был, по порядку лет. Каждая запись — только свои годы; на соседние её переносит страница, с пометкой.", "type": "array", "items": {"$ref": "#/$defs/TimePlace"}},
+        "moves": {"description": "Переезды и отъезды, только с ясным порядком.", "type": "array", "items": {"$ref": "#/$defs/TimeMove"}},
         "events": {
           "description": "По порядку лет: «Линия жизни», а нет её — факты с датой. Рождения и смерти самого человека здесь нет.",
           "type": "array",
@@ -93,20 +99,44 @@
       "required": ["a", "b", "basis"],
       "additionalProperties": false
     },
-    "TimeStay": {
+    "TimePlace": {
       "type": "object",
       "properties": {
         "from": {"$ref": "#/$defs/Year"},
         "to": {"description": "Нет — только год from.", "$ref": "#/$defs/Year"},
-        "place": {"$ref": "common.schema.json#/$defs/Id"},
-        "event": {"description": "Ключ надписи: ev_residence, ev_birth …", "type": "string", "pattern": "^ev_"},
-        "states": {
-          "description": "[с какого года, номер в states]",
-          "type": "array",
-          "items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
-        }
+        "place": {"description": "Населённый пункт; дом, улица или больница — в at.", "$ref": "common.schema.json#/$defs/Id"},
+        "at": {"description": "Точнее: дом, улица, больница внутри place.", "$ref": "common.schema.json#/$defs/Id"},
+        "name": {"description": "Места нет среди карточек — только слово из «Линии жизни»; на карту не ставится.", "type": "string", "minLength": 1},
+        "kind": {"description": "home — жил; was — был; temp — отъезд: служба, фронт, работа, учёба, эвакуация.", "enum": ["home", "was", "temp"]},
+        "basis": {"description": "На чём держится: ev_… — вид записи в карточке; line — «Линия жизни».", "type": "string", "pattern": "^(ev_[a-z]+|line)$"},
+        "approx": {"description": "Год примерный.", "const": true},
+        "unsure": {"description": "Место под вопросом; у отца — место рождения его ребёнка.", "const": true}
       },
-      "required": ["from", "place", "event"],
+      "required": ["from", "kind", "basis"],
+      "additionalProperties": false
+    },
+    "TimeSpot": {
+      "type": "object",
+      "properties": {
+        "place": {"$ref": "common.schema.json#/$defs/Id"},
+        "at": {"$ref": "common.schema.json#/$defs/Id"},
+        "name": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "TimeMove": {
+      "type": "object",
+      "properties": {
+        "from": {"$ref": "#/$defs/Year"},
+        "to": {"description": "Когда именно, неизвестно: между from и to.", "$ref": "#/$defs/Year"},
+        "a": {"description": "Откуда.", "$ref": "#/$defs/TimeSpot"},
+        "b": {"description": "Куда.", "$ref": "#/$defs/TimeSpot"},
+        "kind": {"description": "move — переезд; temp — временный отъезд; back — вернулся.", "enum": ["move", "temp", "back"]},
+        "basis": {"description": "line — «Линия жизни»; ev_residence — начался записанный срок жизни в новом месте.", "enum": ["line", "ev_residence"]},
+        "approx": {"description": "Год примерный.", "const": true},
+        "unsure": {"description": "Место под вопросом.", "const": true}
+      },
+      "required": ["from", "a", "b", "kind", "basis"],
       "additionalProperties": false
     },
     "TimeEvent": {

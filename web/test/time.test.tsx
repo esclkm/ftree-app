@@ -10,7 +10,8 @@ import type {Sex, TreePerson} from '../src/data'
 import {provide} from '../src/data'
 import type {SiteIndex, TimeFile, TimePerson} from '../src/data/schema.gen'
 import {Kinship, type Person} from '../src/kin/graph'
-import {ageIn, familyEvents, families, lineage, lived, mainSpouse, personEvents, portrait, rootsOf, stateIn, yearsAt} from '../src/app/time/time'
+import {ageIn, familyEvents, families, lineage, mainSpouse, personEvents, portrait, rootsOf, stateIn, yearsAt} from '../src/app/time/time'
+import {byPlace, insideOf, statesIn, trips, whereabouts} from '../src/app/time/where'
 
 type Row = [id: string, name: string, sex: Sex, parents: string[], spouses: string[]]
 const ROWS: Row[] = [
@@ -21,12 +22,14 @@ const ROWS: Row[] = [
 ]
 const kin = new Kinship(ROWS.map(([id, ru, g, p, s]): Person => ({id, g, p, s, x: {slug: `${id}-slug`, url: '', ru, en: ru, pl: ru}})), {'ex|me': '2005'})
 const born = (year: number, more: object = {}) => ({born: {year, basis: 'card' as const, date: String(year), ...more}})
-const file: TimeFile = {schema: 'time/1', states: [{ru: 'Польша'}, {ru: 'СССР'}],
+const file: TimeFile = {schema: 'time/1', eras: {ver: [[1930, 0], [1939, 1]]}, states: [{ru: 'Польша'}, {ru: 'СССР'}],
   people: [
     {id: 'me', ...born(1980), living: true}, {id: 'ex', ...born(1981), living: true}, {id: 'wife', ...born(1982), living: true},
     {id: 'wdad', ...born(1933), living: true},
     {id: 'dad', ...born(1930), last: 1980, until: 2020, photos: [{url: '/media/dad-1955.jpg', year: 1955}],
-      stays: [{from: 1930, to: 1950, place: 'ver', event: 'ev_residence', states: [[1930, 0], [1939, 1]]}],
+      places: [{from: 1930, to: 1941, place: 'ver', kind: 'home', basis: 'ev_residence'}, {from: 1935, place: 'ver', kind: 'was', basis: 'line'},
+        {from: 1941, to: 1950, place: 'dub', kind: 'home', basis: 'ev_residence'}, {from: 1944, name: 'Заморск', kind: 'temp', basis: 'ev_war'}],
+      moves: [{from: 1941, a: {place: 'ver'}, b: {place: 'dub'}, kind: 'move', basis: 'ev_residence'}],
       events: [{from: 1937, date: '1937', text: 'Пошёл в школу', kind: 'work'}, {from: 1952, date: '1952', text: 'Уехал на целину'}]},
     {id: 'mum', ...born(1941), last: 1980, until: 2031},
     {id: 'aunt', ...born(1937), last: 1960, until: 2027},
@@ -119,8 +122,6 @@ describe('семьи и события', () => {
     const got = personEvents(get('dad'), file, yearsAt(1936), parents)
     expect(JSON.stringify(got)).toContain('Пошёл в школу')
     expect(JSON.stringify(got)).not.toContain('целину')
-    expect(lived(get('dad'), yearsAt(1936)).now).toEqual([{place: 'ver', from: 1930, open: true, states: [0, 1]}])
-    expect(lived(get('dad'), yearsAt(1931)).now[0].states).toEqual([0])
   })
   it('рождение сына — одной строкой: из карточки сына, а не ещё раз из рассказа отца', () =>
     expect(familyEvents(['grandpa', 'grandma'], file, yearsAt(1926), parents).map(r => [r.kind, r.id])).toEqual([['born', 'dad']]))
@@ -128,9 +129,42 @@ describe('семьи и события', () => {
     expect(familyEvents(['grandpa'], file, yearsAt(1926), parents).some(r => r.kind === 'wedding')).toBe(false))
 })
 
+describe('кто где был', () => {
+  const at = (id: string, y: number) => whereabouts(get(id), yearsAt(y)).map(x => [x.place, x.spans, x.carried ?? false])
+  it('повтор места — одна строка; конец, который впереди, не назван', () =>
+    expect(at('dad', 1932)).toEqual([['ver', [{from: 1930, open: true}], false]]))
+  it('места из более поздних лет нет: ни рядом с записью, ни когда записей ещё не было', () => {
+    expect(JSON.stringify(at('dad', 1936))).not.toMatch(/dub|Заморск|19[4-9]\d/)
+    expect(at('dad', 1925)).toEqual([])
+  })
+  it('переезд виден только в свои годы', () => {
+    const n = (y: number) => trips([get('dad')], yearsAt(y)).map(m => [m.a.place, m.b.place, m.when])
+    expect([n(1936), n(1941), n(1946)]).toEqual([[], [['ver', 'dub', {from: 1941}]], []])
+  })
+  it('в год переезда — оба места, отъезд — отдельно', () => expect(at('dad', 1941).map(x => x[0])).toEqual(['ver', 'dub', undefined]))
+  it('записи нет — прежнее жильё с пометкой; отъезд на соседние годы не переносим', () => {
+    expect(at('dad', 1956)).toEqual([['dub', [{from: 1950}], true]])
+    const p: TimePerson = {id: 'x', places: [{from: 1944, place: 'far', kind: 'temp', basis: 'ev_war'}]}
+    expect(whereabouts(p, yearsAt(1946))).toEqual([])
+    expect(byPlace([p], yearsAt(1946))).toEqual({places: [], unknown: ['x']})
+  })
+  it('страна не нужна, если известен город в ней', () => {
+    const p: TimePerson = {id: 'x', places: ['land', 'ver'].map(place => ({from: 1937, place, kind: 'was', basis: 'line'}))}
+    expect(whereabouts(p, yearsAt(1936), insideOf(new Map([['ver', {parent: 'land'}], ['land', {type: 'country'}]]))).map(x => x.place)).toEqual(['ver'])
+    // деревня записана внутри города — это два разных места
+    expect(whereabouts(p, yearsAt(1936), insideOf(new Map([['ver', {parent: 'land'}], ['land', {type: 'city'}]]))).map(x => x.place)).toEqual(['land', 'ver'])
+  })
+  it('ехали вместе — одна строка', () => {
+    const m = get('dad').moves!, both = [{id: 'a', moves: m.map(x => ({...x, unsure: true as const}))}, {id: 'b', moves: m}]
+    expect(trips(both, yearsAt(1941))).toMatchObject([{people: ['a', 'b']}])
+    expect(trips(both, yearsAt(1941))[0].unsure).toBeUndefined()
+  })
+  it('государства — только за эти годы', () => expect([1931, 1936].map(y => statesIn(file, 'ver', yearsAt(y)))).toEqual([[0], [0, 1]]))
+})
+
 // ---------- страница ----------
 const index: SiteIndex = {schema: 'index/1', built: '2026-12-01T12:00:00+00:00', start: 'me', divorces: {}, branches: [], sources: [],
-  places: [{id: 'ver', slug: 'verbichi', names: {ru: 'Вербичи', es: 'Werbicze'}, people: 1}],
+  places: [{id: 'ver', slug: 'verbichi', names: {ru: 'Вербичи', es: 'Werbicze'}, people: 1, lat: 53, lng: 27}, {id: 'dub', slug: 'zarechinsk', names: {ru: 'Заречинск'}, people: 1}],
   people: ROWS.map(([id, ru, sex, p, s]) => ({id, slug: `${id}-slug`, names: {ru}, sex, life: '1900–1999', parents: p as [], spouses: s, children: [], initials: {ru: 'ЯЯ'}}))}
 let Page: typeof import('../src/app/time/TimePage'), App: typeof import('../src/app/App'), stores: typeof import('../src/app/store')
 let useIx: typeof import('../src/app/useIndex'), api: typeof import('../src/app/api'), ui: typeof import('../src/app/ui')
@@ -171,8 +205,9 @@ describe('страница', () => {
     expect(box.querySelector('.tm-guess')!.textContent).toBe('Женаты не позже 1930 года')
     expect(box.querySelector('.tm-families')!.textContent).toContain('умер в 1938')
     expect(box.querySelector('.tm-nodate')!.textContent).toContain('Велимир Ясенев')
-    expect(button('Ульяна Клён').className).toContain('approx')
-    expect(button('Прокоп Ясенев').textContent).toMatch(/отец.*6–10 лет/)
+    const tile = (name: string) => [...box.querySelectorAll('.tm-tile')].find(b => b.textContent!.includes(name))!
+    expect(tile('Ульяна Клён').className).toContain('approx')
+    expect(tile('Прокоп Ясенев').textContent).toMatch(/отец.*6–10 лет/)
     expect(box.querySelector('.tm-families img')).toBeNull()  // снимок 1955 года десятилетнему не подходит
   })
   it('шаг в годах, братья и сёстры и человек попадают в адрес', () => {
@@ -203,6 +238,26 @@ describe('страница', () => {
     click(button('Закрыть'))
     expect(box.querySelector('.tm-person')).toBeNull()
     expect(tiles()).toHaveLength(3)
+  })
+  it('кто где был: место без координат — в списке; стрелка словами; кого нет — «неизвестно»', () => {
+    open('?y=1941')
+    const part = box.querySelector('.tm-where')!.textContent!
+    expect(part).toContain('Вербичи → Заречинск · переезд')
+    expect(part).toMatch(/Заречинск.*Прокоп Ясенев.*с 1941/)
+    expect(part).toMatch(/Заморск.*1944 · временно · фронтовые перевозки/)
+    act(() => root.unmount()); root = createRoot(box)
+    open('?y=1936')
+    expect(box.querySelector('.tm-where')!.textContent).toMatch(/Где был, неизвестно:.*Игнат Ясенев/)
+    expect(box.querySelector('.tm-where')!.textContent).not.toMatch(/Заречинск|переезд ·|Заморск/)
+  })
+  it('место и человек — один выбор: место отмечает своих, человек — своё место', () => {
+    open('?y=1936')
+    click([...box.querySelectorAll<HTMLElement>('.tm-place button')].find(b => b.textContent === 'Вербичи')!)
+    expect(where).toContain('at=verbichi')
+    expect([...box.querySelectorAll('.tm-tile.here b')].map(b => b.textContent)).toEqual(['Прокоп Ясенев'])
+    click(button('Прокоп Ясенев'))
+    expect(where).not.toContain('at=')
+    expect(box.querySelector('.tm-places > li.on')!.textContent).toContain('Вербичи')
   })
   it('выбранный ещё не родился — не говорим, когда родится', () => {
     open('?y=1936&p=mum-slug')

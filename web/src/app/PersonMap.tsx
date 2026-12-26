@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import {useEffect, useRef} from 'react'
 import {useNavigate} from 'react-router'
 import {nameIn, useLang} from './i18n'
+import {mapTiles} from './mapTiles'
 import {type Lookup, useLinks} from './useIndex'
 
 export function PersonMap({placeIds, ix}: {placeIds: string[]; ix: Lookup}) {
@@ -17,8 +18,7 @@ export function PersonMap({placeIds, ix}: {placeIds: string[]; ix: Lookup}) {
   useEffect(() => {
     if (!box.current || !pts.length) return
     const map = L.map(box.current, {scrollWheelZoom: false})
-    // адрес сайта картинкам карты — как на прежней карте: без него OpenStreetMap отвечает «Access blocked»
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap', referrerPolicy: 'strict-origin'}).addTo(map)
+    mapTiles().addTo(map)
     for (const p of pts) {
       L.circleMarker([p.lat, p.lng], {radius: 8, color: '#fff', weight: 2, fillColor: '#8c4f2b', fillOpacity: .9})
         .bindTooltip(nameIn(p.names, lang)).on('click', () => navigate(href.place(p.slug))).addTo(map)
