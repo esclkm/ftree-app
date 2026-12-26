@@ -17,6 +17,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import phone as ph  # noqa: E402
 from PIL import Image as ph_image  # noqa: E402
 
+
+def setUpModule():
+    """Настоящие отметки тесты не трогают: на время модуля они во временной папке."""
+    folder = Path(tempfile.mkdtemp(prefix="phone-marks-"))
+    unittest.addModuleCleanup(shutil.rmtree, folder, ignore_errors=True)
+    unittest.addModuleCleanup(setattr, ph, "MARKS", ph.MARKS)
+    ph.MARKS = folder / "phone_read.json"
+
+
+def forget():
+    ph.MARKS.unlink(missing_ok=True)
+
+
 ANNA, TEXT = "Анна Ясенева", "Добрый день!\nКак дела?"
 
 
@@ -373,6 +386,8 @@ class AttachMenu(unittest.TestCase):
 
 
 class ChatAndDraft(unittest.TestCase):
+    setUp = staticmethod(forget)
+
     def test_empty_whatsapp_field(self):
         nodes, a = ph.parse(chat(typed="Сообщение")), ph.APPS["whatsapp"]
         self.assertEqual(ph.typed_text(nodes, a, ph.by_id(nodes, a, a.entry)[0]), "")
@@ -435,6 +450,44 @@ class ChatAndDraft(unittest.TestCase):
     def test_read_joins_screens(self):
         p = FakePhone(chat(lines=("в", "г")), chat(lines=("а", "б", "в")))
         self.assertEqual(run(p, "read", "1").split(), ["а", "б", "в", "г"])
+
+    DAY1 = ("Как дела", "10:15")
+    MIDDLE, DAY2 = ("Да", "11:00"), ("Приеду", "12:30")
+
+    def test_read_stops_at_mark(self):
+        run(FakePhone(chat(lines=self.DAY1)), "read")
+        saved = ph.MARKS.read_text(encoding="utf-8")
+        self.assertIn("10:15", saved)
+        self.assertNotIn("Как дела", saved)                   # самой переписки в отметке нет
+        screens = [chat(lines=x) for x in (self.DAY2, self.DAY1 + self.MIDDLE, ("старое", "09:00") + self.DAY1)]
+        p = FakePhone(*screens)
+        out = run(p, "read", "5")
+        self.assertIn("прочитано до сообщения 10:15", out)
+        self.assertIn("выше уже прочитано", out)
+        self.assertNotIn("старое", out)
+        self.assertEqual(len(p.screens), 2)                   # прокрутили один раз, а не пять
+        out = run(FakePhone(*screens), "read", "2", "--all")
+        self.assertIn("старое", out)
+        self.assertNotIn("выше уже прочитано", out)
+
+    def test_read_mark_waits_until_everything_between_is_read(self):
+        """Прочли только низ, до отметки не дошли: отметка на месте, иначе середина потерялась бы молча."""
+        run(FakePhone(chat(lines=self.DAY1)), "read")
+        screens = [chat(lines=x) for x in (self.DAY2, self.MIDDLE, self.DAY1)]
+        self.assertIn("не дошли", run(FakePhone(*screens), "read"))
+        out = run(FakePhone(*screens), "read", "5")
+        self.assertIn("Да", out)
+        self.assertIn("выше уже прочитано", out)
+        self.assertIn("прочитано до сообщения 12:30", run(FakePhone(*screens), "read"))
+
+    def test_read_mark_needs_same_time_and_chat(self):
+        run(FakePhone(chat(lines=("Да", "10:15"))), "read")
+        self.assertIn("не дошли", run(FakePhone(chat(lines=("Да", "11:00"))), "read"))
+        self.assertNotIn("прочитано до", run(FakePhone(chat(name="Пётр Дубняк", lines=("Да", "10:15"))), "read"))
+
+    def test_broken_marks_file_is_no_marks(self):
+        ph.MARKS.write_text("{", encoding="utf-8")
+        self.assertNotIn("прочитано до", run(FakePhone(chat(lines=self.DAY1)), "read"))
 
     def test_plus_splits_commands(self):
         self.assertEqual(ph.split_commands(["open", "viber", "+", "screen"]), [["open", "viber"], ["screen"]])
@@ -651,12 +704,14 @@ class Photos(unittest.TestCase):
             ("photo", "слева", "", "10:06"), ("text", "справа", "спасибо", "10:07")]
 
     def setUp(self):
+        forget()
         self.out = Path(tempfile.mkdtemp(prefix="phone-photos-"))
         self.addCleanup(shutil.rmtree, self.out, ignore_errors=True)
 
-    def go(self, p, last, ok=True):
+    def go(self, p, last=None, ok=True, more=()):
         text = io.StringIO()
-        a = ph.parser().parse_args(["photos", "viber", ANNA, "--last", str(last), "--out", str(self.out)])
+        a = ph.parser().parse_args(["photos", "viber", ANNA, *(["--last", str(last)] if last else []),
+                                    "--out", str(self.out), *more])
         with contextlib.redirect_stdout(text), unittest.mock.patch.object(ph.time, "sleep"):
             if ok:
                 a.run(p, a)
@@ -697,6 +752,7 @@ class Photos(unittest.TestCase):
         """Боком — прямая кнопка и мало места; вертикально просмотр под меню может быть не виден."""
         for p in (FakeViber(self.FEED, sideways=True), FakeViber(self.FEED, menu_hides=False)):
             shutil.rmtree(self.out)
+            forget()
             text = self.go(p, 3)
             self.assertEqual(sorted(x.name for x in self.out.iterdir()), [f"IMG-{i}-V.jpg" for i in (1, 3, 7)])
             self.assertEqual("toolbar_overflow_button" in p.taps, not p.sideways)
@@ -726,12 +782,85 @@ class Photos(unittest.TestCase):
         return str(e.exception)
 
     def test_already_saved_photo_is_named(self):
-        """Viber убирает «Save to gallery» у снимка из галереи: сказать это, показать последние файлы и идти дальше."""
+        """Viber убирает «Save to gallery» у снимка из галереи: сказать это, показать последние файлы и с --all идти дальше."""
         p = FakeViber(self.FEED, in_gallery=[7])
-        text = self.go(p, 2, ok=False)
+        text = self.go(p, 2, ok=False, more=["--all"])
         self.assertIn("уже сохраняли", text)
         self.assertIn("IMG-old-V.jpg", text)
         self.assertEqual([x.name for x in self.out.iterdir()], ["IMG-3-V.jpg"])
+
+    LONG = [("photo", "слева", "", f"10:{i:02}") for i in range(10)]
+
+    def names(self):
+        return sorted(int(x.name.split("-")[1]) for x in self.out.iterdir())
+
+    @staticmethod
+    def seen(p):
+        """Какие снимки открывали, по порядку; снимок, оставшийся на экране после прокрутки, открывается ещё раз."""
+        return list(dict.fromkeys(p.opened))
+
+    def again(self, p, new=0):
+        """Следующий запуск: забранное раньше уже в галерее, пришло new новых снимков."""
+        return FakeViber(p.feed + [("photo", "слева", "", f"11:{i:02}") for i in range(new)],
+                         in_gallery=[*p.in_gallery, *self.names()])
+
+    def test_stops_at_border(self):
+        """Дошли до уже сохранённого — конец: старше не открываем, и это не ошибка, сколько бы ни просили."""
+        for last in (None, 30):
+            forget()
+            p = FakeViber(self.LONG, in_gallery=range(7))
+            text = self.go(p, last)
+            self.assertEqual((self.seen(p), self.names()), ([9, 8, 7, 6], [7, 8, 9]))
+            self.assertIn("дальше уже забрано раньше — остановились", text)
+        p = self.again(p, new=2)
+        self.assertIn("прочитано до снимка №10, 10:09", self.go(p))
+        self.assertEqual(self.seen(p), [11, 10, 9])
+        p = self.again(p)
+        self.assertIn("сохранено 0", self.go(p))              # нового нет — один снимок открыли и ушли
+        self.assertEqual(self.seen(p), [11])
+
+    def test_all_goes_past_border(self):
+        p = FakeViber(self.LONG, in_gallery=[8])
+        self.go(p, more=["--all"])
+        self.assertEqual(self.names(), [0, 1, 2, 3, 4, 5, 6, 7, 9])
+
+    def test_unfinished_run_is_no_border(self):
+        """Прошлый раз забрали не всё новое (--last, сбой снимка, обрыв) — пропущенное добирается, старое не трогаем."""
+        def cable(p):
+            def pull(path, to, real=p.pull):
+                if "IMG-7" in path:
+                    raise OSError("кабель")
+                real(path, to)
+            p.pull = pull
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(OSError):
+                run(p, "photos", "viber", ANNA, "--out", str(self.out))
+        for name, first in (("last", lambda p: self.go(p, 2)), ("обрыв", cable)):
+            with self.subTest(name):
+                shutil.rmtree(self.out)
+                forget()
+                self.go(FakeViber(self.LONG[:5], in_gallery=range(4)))       # была отметка: №5
+                p = FakeViber(self.LONG, in_gallery=range(5))
+                first(p)
+                p = FakeViber(self.LONG, in_gallery=[*range(5), 9, 8])
+                self.assertIn("забрали не всё", self.go(p))
+                self.assertEqual(self.seen(p), [9, 8, 7, 6, 5, 4])
+                p = FakeViber(self.LONG, in_gallery=range(10))
+                self.go(p)
+                self.assertEqual(self.seen(p), [9])
+
+    def test_failed_photo_is_tried_again(self):
+        with unittest.mock.patch.multiple(ph, SAVE_SECONDS=0, LOAD_SECONDS=0):
+            self.go(FakeViber(self.LONG, in_gallery=range(7), stale=[8]), ok=False)
+        p = FakeViber(self.LONG, in_gallery=[*range(7), 7, 9])
+        self.go(p)
+        self.assertEqual((self.seen(p), 8 in self.names()), ([9, 8, 7], True))
+
+    def test_default_limit(self):
+        with unittest.mock.patch.object(ph, "PHOTOS_AT_ONCE", 4):
+            self.assertIn("старше не смотрели", self.go(FakeViber(self.LONG)))
+            p = FakeViber(self.LONG, in_gallery=range(6, 10))
+            self.go(p)
+        self.assertEqual(self.names(), list(range(2, 10)))    # второй запуск взял следующие четыре, а не те же
 
     def test_gaps(self):
         self.assertEqual((ph.gaps([7, 5, 4]), ph.gaps([3, 2]), ph.gaps([])), ([6], [], []))

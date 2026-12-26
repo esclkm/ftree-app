@@ -6,8 +6,10 @@
   rodo phone open viber|whatsapp          открыть приложение
   rodo phone chats viber|whatsapp         список чатов на экране (чаты не открывает)
   rodo phone chat viber|whatsapp "Имя"    найти чат по точному имени и открыть (сообщения станут прочитанными!)
-  rodo phone read [N]                     переписка на экране; N — прокрутить назад ещё на N экранов
-  rodo phone photos viber "Имя" --last N --out папка   забрать N последних присланных снимков (свои пропускает) на Mac с соседними подписями
+  rodo phone read [N]                     переписка на экране; N — прокрутить назад ещё на N экранов, но не выше прочитанного раньше
+  rodo phone photos viber "Имя" --out папка   забрать новые присланные снимки (свои пропускает) на Mac с соседними подписями;
+                                          --last N — только N последних
+                                          read и photos останавливаются там, где закончили прошлый раз; --all — идти дальше
   rodo phone draft "Текст" --to "Имя"     вставить черновик в поле, НЕ отправляя (--file путь — текст из файла)
   rodo phone clear                        стереть черновик
   rodo phone send --to "Имя" --text "Текст" --yes-send         отправить то, что в поле
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -33,8 +36,10 @@ import sys
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+import paths
 
 U2_APK = "/data/local/tmp/u2.apk"
 SERVER_LIFE = 120                    # с: дольше программа на телефоне не живёт, даже если выдернули кабель
@@ -115,6 +120,9 @@ SMALL = 1000                               # длинная сторона ме�
 SCROLL_PART = 0.55                         # на какую часть переписки тянуть за раз: остальное — запас на разгон
 MESSAGE_HITS = ("search_message_list_result",)
 MESSAGE_TEXT = (CHAT_TEXT, "message_text")  # текст сообщения в Viber и WhatsApp
+CLOCK = re.compile(r"\d{1,2}:\d{2}(?:\s*[AP]M)?", re.I)
+PHOTOS_AT_ONCE = 60                        # без --last: столько новых снимков за один запуск, не больше
+MARKS = paths.CACHE / "phone_read.json"    # докуда прочитан каждый чат; самой переписки здесь нет, в git не попадает
 
 
 # ---------- разбор экрана (без телефона) ----------
@@ -284,6 +292,43 @@ def join_back(older: list[str], newer: list[str]) -> list[str]:
                 break
     size, skip = best
     return older + newer[skip + size:] if size else older + ["…"] + newer
+
+
+def message_marks(nodes: list[Node], app: App) -> list[dict]:
+    """Сообщения на экране сверху вниз как отметки: время и короткий отпечаток текста, без самого текста. Время не видно —
+    сообщение пропускаем: одинаковых «да» в чате много, по одному тексту границу не узнать."""
+    top, bottom = chat_body(nodes, app)
+    body = [n for n in nodes if n.package == app.package and top <= n.center[1] < bottom]
+    out = []
+    for n in sorted(by_id(body, app, MESSAGE_TEXT), key=lambda n: n.box[1]):
+        clock = next((t.text.strip() for t in sorted(body, key=lambda t: t.box[1]) if CLOCK.fullmatch(t.text.strip())
+                      and t is not n and n.box[1] <= t.center[1] <= n.box[3] + 60), "")
+        if clock and n.text.strip():
+            out.append({"time": clock, "text": hashlib.sha256(norm_text(n.text).encode()).hexdigest()[:12]})
+    return out
+
+
+def all_marks() -> dict:
+    try:
+        return json.loads(MARKS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def chat_key(app: App, name: str) -> str:
+    return f"{app.title}: {norm_name(name)}"
+
+
+def get_mark(app: App, name: str, what: str) -> dict:
+    """Прошлая отметка чата; what — read (сообщения) или photos (снимки). Отдельно: снимки забирают, не читая переписку."""
+    return all_marks().get(chat_key(app, name), {}).get(what, {})
+
+
+def put_mark(app: App, name: str, what: str, mark: dict) -> None:
+    marks = all_marks()
+    marks.setdefault(chat_key(app, name), {})[what] = {"when": time.strftime("%d.%m.%Y %H:%M"), **mark}
+    MARKS.parent.mkdir(parents=True, exist_ok=True)
+    MARKS.write_text(json.dumps(marks, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 # Не нажимаем никогда, ни одной командой: звонки (в Viber они в шапке чата, прямо под «Save to gallery» просмотра) и
@@ -737,17 +782,34 @@ def cmd_read(phone, a) -> None:
     app = current_app(nodes)
     if chat_title(nodes, app) is None:
         raise Refused("открыт не чат")
+    name = chat_title(nodes, app)
+    old = get_mark(app, name, "read")
+    if old:
+        print(f"прочитано до сообщения {old['time']} (читали {old['when']})")
+
+    def met(ns) -> bool:
+        return any(m == {k: old.get(k) for k in m} for m in message_marks(ns, app))
+    newest, reached = message_marks(nodes, app)[-1:], met(nodes)
     lines = messages(nodes, app)
     for _ in range(a.back):
+        if reached and not a.all:
+            print(f"выше уже прочитано {old['when']} — остановились; листать дальше — с --all")
+            break
         phone.scroll_back()
         nodes = phone.nodes()
         if chat_title(nodes, app) is None:
             raise WrongScreen("чат закрылся — остановились")
         older = messages(nodes, app)
         if older == lines[:len(older)]:
+            reached = True
             break                                             # дальше не крутится — начало переписки
+        reached = reached or met(nodes)
         lines = join_back(older, lines)
     print("\n".join(lines))
+    if old and not reached and not a.all:                     # между экранами и отметкой осталось непрочитанное
+        print("⚠ до прошлой отметки не дошли, она остаётся прежней: между ними есть непрочитанное — read с большим N")
+    elif newest:
+        put_mark(app, name, "read", newest[0])
 
 
 def settle(phone) -> list[Node]:
@@ -821,7 +883,11 @@ def save_photo(phone, app: App, out: Path) -> str:
             names, after = wait_file(phone, before, SAVE_SECONDS)
             end = time.monotonic() + LOAD_SECONDS
             while not names:
-                press_save(phone, app)
+                try:
+                    press_save(phone, app)
+                except AlreadySaved:                          # первое нажатие всё-таки сработало: снимок новый, не граница
+                    names, after = wait_file(phone, before, SAVE_SECONDS)
+                    break
                 names, after = wait_file(phone, before, SAVE_SECONDS)
                 if time.monotonic() >= end:
                     break
@@ -854,12 +920,53 @@ def pixels(file: Path) -> str:
         return "не картинка (видео?)"
 
 
+@dataclass
+class Walk:
+    """Проход по снимкам чата от новых к старым. Граница — снимок, который уже сохраняли: старше всё забрано.
+    Кроме одного случая: прошлый проход оборвался, не дойдя до границы. Тогда в отметке стоит below — номер, старше
+    которого не смотрели; сохранённые снимки не старше него границей не считаются."""
+    old: dict                        # прошлая отметка
+    last: int | None                 # --last; None — все новые
+    all: bool = False
+    tried: int = 0
+    saved: int = 0
+    fine: list[int] = field(default_factory=list)       # номера, с которыми всё в порядке: забраны сейчас или раньше
+    failed: list[int] = field(default_factory=list)
+    border: bool = False             # встретили границу
+    start: bool = False              # дошли до начала чата
+    newest: str = ""                 # время самого нового снимка
+
+    @property
+    def full(self) -> bool:
+        return self.tried >= self.last if self.last else self.saved + len(self.failed) >= PHOTOS_AT_ONCE
+
+    def seen_before(self, number: int) -> None:
+        self.border = self.border or number < self.old.get("below", number + 1)
+
+    @property
+    def stop(self) -> bool:
+        return self.full or self.start or self.border and not self.all
+
+    def mark(self) -> dict:
+        """Новая отметка; below — только если осталось незабранное. Первую глубину (--last без отметки) выбрал человек:
+        то, что старше, долгом не считаем."""
+        out = {"time": self.newest, "number": max(self.fine)}
+        left = [x + 1 for x in self.failed]
+        if not (self.border or self.start or self.last and self.full and not self.old):
+            left += [min(self.fine), self.old.get("below", min(self.fine))]
+        return out | ({"below": min(left)} if left else {})
+
+
 def cmd_photos(phone, a) -> None:
     app = APPS[a.app]
     if a.app != "viber":
         raise Refused(f"снимки из {app.title} не умеем: не на чем было проверить, а наугад нажимать нельзя")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    walk = Walk(get_mark(app, a.name, "photos"), a.last, a.all)
+    if walk.old:
+        print(f"прочитано до снимка №{walk.old['number']}, {walk.old['time'] or 'время не видно'} (забирали {walk.old['when']})"
+              + ("; прошлый раз забрали не всё, дойдём до пропущенного" if "below" in walk.old else ""))
     cmd_chat(phone, a)
     nodes = settle(phone)
     if max((n.box[2] for n in nodes), default=0) > max((n.box[3] for n in nodes), default=0):
@@ -871,31 +978,37 @@ def cmd_photos(phone, a) -> None:
             break
     taken: list[Taken] = []                                   # от новых к старым
     try:
-        tried, saved = take_photos(phone, app, a, out, nodes, taken)
+        take_photos(phone, app, a, out, nodes, taken, walk)
     finally:                                                  # сорвалось посередине — уже забранное всё равно показать
+        if walk.fine:
+            put_mark(app, a.name, "photos", walk.mark())
         fill_captions(taken)
         for t in taken:
             print(f"\n{t.head}")
             for where, x in (("выше", t.up), ("ниже", t.down)):
                 print(f"  {where}: " + (f"({x.side}, {x.time or '—'}) {x.text}" if x else "текста рядом на экране нет"))
     if any(t.old for t in taken):
-        newest = sorted(phone.files(PHOTOS_DIR).items(), key=lambda x: -x[1][1])[:a.last + 3]
+        newest = sorted(phone.files(PHOTOS_DIR).items(), key=lambda x: -x[1][1])[:sum(t.old for t in taken) + 3]
         print(f"\nуже сохранённые — среди последних файлов {PHOTOS_DIR} (забрать: adb pull -a <файл>):")
         for name, (size, when) in newest:
             print(f"  {time.strftime('%d.%m.%Y %H:%M', time.localtime(when))}  {size} байт  {name}")
-    print(f"\nсохранено {saved} из {a.last}, от новых к старым; какая подпись к какому снимку — решает человек")
-    if saved < a.last:
-        raise Refused("забраны не все снимки — причины выше" if tried >= a.last else
-                      f"присланных снимков в чате нашлось {tried}, просили {a.last}")
+    print(f"\nсохранено {walk.saved}" + (f" из {a.last}" if a.last else "")
+          + ", от новых к старым; какая подпись к какому снимку — решает человек")
+    stopped = walk.border and not a.all
+    if stopped:
+        print("дальше уже забрано раньше — остановились; идти дальше — с --all")
+    elif walk.full and not walk.start:
+        print("старше не смотрели")
+    if walk.failed or a.last and walk.saved < a.last and not stopped:
+        raise Refused("забраны не все снимки — причины выше" if walk.failed or walk.full else
+                      f"присланных снимков в чате нашлось {walk.tried}, просили {a.last}")
 
 
-def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Taken]) -> tuple[int, int]:
-    """Снизу вверх по чату: открыть снимок, сохранить, записать в taken. Вернуть (открыто, сохранено)."""
+def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Taken], walk: Walk) -> None:
+    """Снизу вверх по чату до границы прочитанного: открыть снимок, сохранить, записать в taken и walk."""
     done: set[str] = set()                                    # счётчики просмотра: снимок остаётся на экране после прокрутки
-    saved = tried = 0
-    first = False                                             # дошли до снимка №1: старше нет, дальше не листаем
     waited, below = False, None                               # отложенный снимок и подпись под ним с прошлого экрана
-    while tried < a.last and not first:
+    while not walk.stop:
         items = chat_items(nodes, app)
         put_off = shifted = False
         top, bottom = chat_body(nodes, app)
@@ -916,16 +1029,18 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                 continue
             state = wait_for(phone, lambda ns: viewer_number(ns, app), 1.5) or "1/1"      # единственный снимок — без счётчика
             number = state.split("/")[0]                      # «3/3» станет «3/4», если пришлют ещё снимок
-            first = first or number == "1"
+            walk.start = walk.start or number == "1"          # старше нет, дальше не листаем
             if number in done:
                 back_to_chat(phone, app, a.name)
                 continue
             done.add(number)
-            tried += 1
+            walk.tried += 1
+            walk.newest = walk.newest or " ".join(x for x in (photo.day, photo.time) if x)
             started, old = time.monotonic(), False
             try:
                 result = save_photo(phone, app, out)
-                saved += 1
+                walk.saved += 1
+                walk.fine.append(int(number))
             except WrongScreen:
                 raise                                         # не то окно — конец всей цепочке
             except Refused as e:
@@ -933,14 +1048,17 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
                 if not is_viewer(ns, app) and not save_menu(ns, app):
                     raise WrongScreen(f"просмотр снимка закрылся сам ({e}) — остановились") from e
                 result, old = f"✋ {e}", isinstance(e, AlreadySaved)
+                (walk.fine if old else walk.failed).append(int(number))
+                if old:
+                    walk.seen_before(int(number))
             took = time.monotonic() - started
             taken.append(Taken(f"[{state}] {result}\n  прислал: «{a.name}» ({photo.side}), "
                                f"{' '.join(x for x in (photo.day, photo.time) if x) or 'время не видно'}; {took:.1f} с",
                                up, down or (below if waited else None), old))
             back_to_chat(phone, app, a.name)
-            if tried >= a.last or first:
+            if walk.stop:
                 break
-        if tried >= a.last or first:
+        if walk.stop:
             break
         if shifted:
             nodes = settle(phone)
@@ -954,12 +1072,12 @@ def take_photos(phone, app: App, a, out: Path, nodes: list[Node], taken: list[Ta
             left = min((int(x) for x in done), default=1) - 1
             if left:
                 print(f"⚠ начало чата, а в просмотре есть ещё старше: {left} — в чате их не видно (свои, видео или удалённое сообщение)")
+            walk.start = True
             break                                             # начало переписки
         waited = put_off
     missed = gaps([int(x) for x in done])
     if missed:
         print(f"⚠ по счётчику просмотра пропущены №{', №'.join(map(str, missed))}: свои, видео или проскочили при прокрутке")
-    return tried, saved
 
 
 def the_field(phone) -> tuple[list[Node], App, Node]:
@@ -1125,9 +1243,12 @@ def parser() -> argparse.ArgumentParser:
     ph = add("photos", cmd_photos)
     ph.add_argument("app", choices=sorted(APPS))
     ph.add_argument("name")
-    ph.add_argument("--last", type=int, default=1)
+    ph.add_argument("--last", type=int, help=f"только N последних; без числа — все новые, до {PHOTOS_AT_ONCE} за раз")
     ph.add_argument("--out", required=True)
-    add("read", cmd_read).add_argument("back", type=int, nargs="?", default=0)
+    rd = add("read", cmd_read)
+    rd.add_argument("back", type=int, nargs="?", default=0)
+    for x in (ph, rd):
+        x.add_argument("--all", action="store_true", help="не останавливаться на прочитанном раньше")
     add("bench", cmd_bench).add_argument("times", type=int, nargs="?", default=5)
     d = add("draft", cmd_draft)
     d.add_argument("text", nargs="?")
