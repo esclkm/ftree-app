@@ -13,7 +13,8 @@
 Ясно всё — следующая сборка переносит снимок в «Хронику → Семейные снимки» (state = done). «Случайный человек» (skip) и «уже не узнать»
 (LOST) — тоже ответы: из-за прохожего или забытого года снимок не ждёт вечно.
 Один кадр — один снимок. Оригинал и копия из одной строки описи, пара, о которой решили «один кадр» (rodo photo-same decide), одинаковые
-файлы, реставрация и раскраска рядом с оригиналом — на странице стоит один: тот, что выбрали, иначе тот, что в карточках (twins). Номер
+файлы, реставрация и раскраска рядом с оригиналом — на странице стоит один: сведённый из двух, иначе копия из
+карточек, иначе тот, что выбрали (twins). Вырезка одного лица общий снимок не заменяет. Номер
 спрятанного остаётся в списке с пометкой same — его адрес ведёт на оставшийся.
 Документы, могилы, повторы («как на № 13») и снимки не из семьи (1_sources/found, others_trees) — нет.
 
@@ -69,6 +70,7 @@ PAPER = re.compile(r"паспорт|свидетельств|аттестат|у
                    r"прописк|домов\w*[- ]книг|справк|анкет", re.I)
 # тот же кадр, но обработанный — по словам в имени файла; откуда снимок взят, у оригинала и обработки пишут по-разному
 VERSION = re.compile(r"[_-](?:было-стало|реставрация|раскраска(?:-ИИ)?|сведено-из-[^_]+)(?=[_.(]|$)", re.I)
+CUTOUT = re.compile(r"_портрет_из-", re.I)  # одно лицо, вырезанное из общего снимка
 ORIGIN = re.compile(r"_(?:присылка|архив)-.*$", re.I)
 PORTRAIT = re.compile(r"фото[- ](?:на|из|с|для)[- ]", re.I)
 
@@ -273,12 +275,12 @@ def twins(todo: list[tuple[str, dict | None]], where: dict[str, Path], owners: d
         join([n, key])
     for names in same.values():
         join(names)
-    chosen = set()
+    chosen, merged = set(), set()
     for (a, b), (answer, file, *_) in decided.load().items():
         if answer == decided.DIFFERENT:
             continue
         result = same.get(("файл", N(file)), [])
-        chosen.update(result)
+        (merged if answer == decided.MERGED else chosen).update(result)
         join([k for k in (a, b) if k in up] + result)
     bases: dict[str, tuple[list[str], list[str]]] = {}
     for n, _ in todo:
@@ -291,9 +293,12 @@ def twins(todo: list[tuple[str, dict | None]], where: dict[str, Path], owners: d
     for n, _ in todo:
         groups.setdefault(top(n), []).append(n)
     out = {}
-    for names in groups.values():  # «было — стало» — два лица на человека: такой снимок показываем, только если другого в карточках нет
-        best = max(names, key=lambda n: (n in chosen, n in owners, "было-стало" not in n, where[n].is_relative_to(paths.PHOTOS_PROCESSED),
-                                         bool(VERSION.search(n)), len(owners.get(n, ()))))
+    made = {n for n, _ in todo if where[n].is_relative_to(paths.PHOTOS_PROCESSED)}
+    whole = {n for n, _ in todo if "было-стало" not in n and not CUTOUT.search(n)}  # «было — стало» — два лица на человека
+    for names in groups.values():
+        copy = any(n in made and n in owners and n in whole for n in names)  # выбирали часто между оригиналами, а подписаны лица на копии
+        best = max(names, key=lambda n: (n in merged, not CUTOUT.search(n), n in chosen and (n in made or not copy), n in owners, n in whole,
+                                         n in made, bool(VERSION.search(n)), len(owners.get(n, ()))))
         out |= {n: best for n in names if n != best}
     return out
 

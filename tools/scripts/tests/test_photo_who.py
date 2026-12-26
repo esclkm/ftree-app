@@ -280,6 +280,37 @@ class List(Tree):
             decided.decide([a, b], answer, result)
             self.assertEqual(hidden("в.jpg", "г.jpg", cards=("г.jpg",)), want, answer)
 
+    def test_which_of_the_twins_is_shown(self):
+        """Выбор между оригиналами не отменяет копию из карточек; сведённый файл важнее всех; вырезка общего снимка не заменяет."""
+        raw, other, copy, cut = "IMG-1.jpg", "IMG-2.jpg", "Ясеневы_свадьба-11.jpg", "Аким-Ясенев_портрет_из-свадьбы.jpg"
+        for n in (raw, other):
+            self.photo(n, [], self.folder)
+        for n in (copy, cut, "Ясеневы_сведено.jpg"):
+            self.photo(n, [])
+        row = {"inv": self.folder}
+
+        def shown(*names, cards):
+            hidden = pw.twins([(n, row) for n in names], pw.disk(), {n: {"Аким Ясенев"} for n in cards})
+            return (set(names) - set(hidden)).pop()
+        pair = [self.folder / raw, self.folder / other]
+        decided.decide(pair, decided.ONE, pair[1])
+        self.assertEqual(shown(raw, other, copy, cards=(copy,)), copy)
+        self.assertEqual(shown(raw, other, copy, cards=(copy, other)), copy)
+        self.assertEqual(shown(raw, other, copy, cards=()), other)  # копия не из карточек — выбор в силе
+        self.assertEqual(shown(raw, other, cut, cards=(cut,)), other)
+        self.assertEqual(shown(copy, cut, cards=(cut,)), copy)
+        decided.decide([pair[0], self.work / copy], decided.ONE, self.work / copy)  # выбрана сама копия
+        self.assertEqual(shown(raw, copy, "Ясеневы_сведено.jpg", cards=("Ясеневы_сведено.jpg",)), copy)
+        decided.decide(pair, decided.MERGED, self.work / "Ясеневы_сведено.jpg")
+        self.assertEqual(shown(raw, other, copy, "Ясеневы_сведено.jpg", cards=(copy,)), "Ясеневы_сведено.jpg")
+
+    def test_brackets_in_a_file_name(self):
+        self.inventory("| 1 | А | ❓ | — | — | — | `Зося(предп)_с-детьми-7.jpg` |", "| 2 | Б | ❓ | — | — | — | оригинал (двор.jpg), (см. река(низ).jpg) |",
+                       "| 3 | В | ❓ | — | — | — | `Зося(предп)_в-центре_…-28.jpg` |")
+        got = {n: (photo_info.row_for(n) or {"cells": [None]})["cells"][0] for n in
+               ("Зося(предп)_с-детьми-7.jpg", "двор.jpg", "река(низ).jpg", "Зося(предп)_в-центре_летом-28.jpg", "_с-детьми-7.jpg")}
+        self.assertEqual(list(got.values()), ["1", "2", "2", "3", None], got)
+
     def test_media_mv_keeps_numbers(self):
         self.collect()
         pid = pw.resolve(pw.load(), "пара.jpg")
