@@ -125,9 +125,9 @@ class Tree(unittest.TestCase):
         self.assertFalse(src.is_relative_to(paths.SOURCES), "оригинал в 1_sources не меняют")
         self.regions[src.name] = faces
 
-    def collect(self):
+    def collect(self, done=False):
         self.fresh()
-        return {x["file"]: x for x in pw.collect(pw.disk(), photo_faces.media_of_people(), photo_faces.cards())}
+        return {x["file"]: x for x in pw.collect(pw.disk(), photo_faces.media_of_people(), photo_faces.cards()) if (x["state"] == "done") == done}
 
     def row(self, n):
         self.fresh()
@@ -165,6 +165,45 @@ class List(Tree):
         (self.folder / "00_ОПИСЬ.md").write_text(text.replace("около 1985", "1985"), encoding="utf-8")
         self.assertNotIn("пара.jpg", self.collect())
 
+    def test_solved_photo_moves_to_the_gallery(self):
+        self.assertEqual(self.collect(done=True), {})  # «известные.jpg» никто не спрашивал, и в карточке его нет — на сайт не выносим
+        self.collect()
+        self.regions["пара.jpg"] = [{"name": "Сергей Ясенев", "box": LEFT}, {"name": "Наталья Ясенева", "box": RIGHT}]
+        reg = pw.load()
+        pid = pw.resolve(reg, "пара.jpg")
+        reg[pid]["people"][1]["sure"] = True
+        pw.save(reg)
+        for _ in range(2):  # и при следующих сборках ссылка на него жива
+            self.assertNotIn("пара.jpg", self.collect())
+            got = self.collect(done=True)["пара.jpg"]
+            self.assertEqual((got["id"], got["collection"], got["ask"]), (pid, "Снимки", []))
+
+    def test_when_and_where_are_needed_too(self):
+        row = {"header": ["№", "Что", "Кто", "Когда", "Где"], "cells": ["1", "Сад", "Анна", "1980", "—"]}
+        ask = lambda said=None, **c: pw.about({**row, "cells": [c.get(k, v) for k, v in zip(("n", "what", "who", "when", "where"), row["cells"])]}, {"said": said or {}})[1]  # noqa: E731
+        self.assertEqual(ask(), ["where"])
+        self.assertEqual(ask(where="Лесогорск"), [])
+        self.assertEqual(ask(where="🟡 Лесогорск", what="🟡 сад"), ["what", "where"])
+        self.assertEqual(ask({"where": pw.LOST}), [])
+        self.assertEqual(ask(where="уже не узнать (со слов Анна); прежде: ❓ двор"), [])
+        self.assertEqual(pw.about(None, {})[1], [])  # строки описи нет — о месте и времени не спрашиваем
+        both = {"header": ["Что", "Где и когда"], "cells": ["Сад", "—"]}
+        self.assertEqual(pw.about(both, {"said": {"when": "1980"}})[1], ["where"])
+
+    def test_passer_by_does_not_hold_the_photo(self):
+        self.collect()
+        reg = pw.load()
+        for p in reg[pw.resolve(reg, "трое.jpg")]["people"]:
+            p["skip"] = True
+        pw.save(reg)
+        got = self.collect()["трое.jpg"]  # «❓ не узнаны» в описи уже не держит, ждём только место и время
+        self.assertEqual((got["state"], got["ask"], {p["status"] for p in got["people"]}), ("place", ["when", "where"], {"skip"}))
+
+    def test_collection_from_the_head_of_the_inventory(self):
+        f = self.folder / "00_ОПИСЬ.md"
+        f.write_text(f.read_text(encoding="utf-8").replace("# Снимки\n", "# Снимки\n\n**Коллекция:** Альбом Дубовых — передала Анна\n"), encoding="utf-8")
+        self.assertEqual(self.collect()["пара.jpg"]["collection"], "Альбом Дубовых — передала Анна")
+
     def test_without_faces_only_known_numbers(self):
         self.collect()
         before = pw.REGISTRY.read_text(encoding="utf-8")
@@ -187,9 +226,9 @@ def fence(s):
     return f"````text\n{s}\n````"
 
 
-def block(photo, *people, when="", where="", comment=""):
+def block(photo, *people, when="", where="", comment="", **more):
     rows = [{"n": n, "box": box, "answer": a, "person": who, "label": label} for n, box, a, who, label in people]
-    return "```json ftree-photo\n" + json.dumps({"v": 1, "photo": photo, "people": rows, "when": when, "where": where, "comment": comment},
+    return "```json ftree-photo\n" + json.dumps({"v": 1, "photo": photo, "people": rows, "when": when, "where": where, "comment": comment, **more},
                                                ensure_ascii=False) + "\n```"
 
 
@@ -235,6 +274,9 @@ class Export(Tree):
         self.assertEqual(sorted(p["title"].split(",")[0] for p in got["photos"]), ["Двое на скамье", "Двор", "Застолье"])
         for secret in ("закрыт", "example.com", "file", str(paths.ROOT)):
             self.assertNotIn(secret, text)
+        self.assertEqual([c["title"] for c in got["collections"]], ["Снимки"])
+        self.assertEqual({p["collection"] for p in got["photos"]}, {got["collections"][0]["id"]})
+        self.assertEqual(got["done"], [])
         pair = next(p for p in got["photos"] if p["title"].startswith("Двое"))
         self.assertEqual((pair["w"], pair["h"], pair["people"][1]["person"]), (400, 300, NATALIA))
         self.assertTrue((out / pair["url"].lstrip("/")).exists())
@@ -278,6 +320,29 @@ class Answers(Tree):
         self.run_(mine)  # issue ещё открыта (GitHub не ответил на закрытие) — второй раз ничего не меняется
         self.assertEqual(self.snapshot(), done)
 
+    def test_nobody_to_wait_for(self):
+        mine = issue(7, OWNER_MAIL, block(self.three, (1, LEFT, "skip", None, ""), (2, MID, "skip", None, ""), (3, RIGHT, "is", SERGEY, ""), what="Свадьба", lost=["when", "where"]))
+        self.assertIn("случайный человек", self.run_(mine))
+        self.assertEqual(self.closed, [7])
+        self.assertEqual(self.row(2)[3], "когда — уже не узнать, где — уже не узнать (со слов Сергей Ясенев, 20.12.2026)")
+        got = self.collect(done=True)["трое.jpg"]
+        self.assertEqual((got["title"], [p["status"] for p in got["people"]]), ("Свадьба", ["skip", "skip", "known"]))
+        done = self.snapshot()
+        self.run_(mine)
+        self.assertEqual(self.snapshot(), done)
+        self.assertIn("уже подписано", self.run_(issue(8, MAIL, block(self.three, (3, RIGHT, "skip", None, ""))), only=8, approved=True))
+        self.run_(issue(9, OWNER_MAIL, block(self.three, (1, LEFT, "is", NATALIA, ""))))  # потом всё же узнали
+        self.assertEqual(self.collect(done=True)["трое.jpg"]["people"][0]["person"], NATALIA)
+
+    def test_when_first_where_later(self):
+        self.run_(issue(7, OWNER_MAIL, block(self.three, when="1984")))
+        self.assertEqual(self.collect()["трое.jpg"]["ask"], ["where"])
+        self.run_(issue(8, OWNER_MAIL, block(self.three, where="Лесогорск")))
+        self.assertEqual(self.collect()["трое.jpg"]["ask"], [])
+        done = self.snapshot()
+        self.run_(issue(7, OWNER_MAIL, block(self.three, when="1984")), issue(8, OWNER_MAIL, block(self.three, where="Лесогорск")))
+        self.assertEqual(self.snapshot(), done)
+
     def test_others_only_propose(self):
         before = self.snapshot()
         for mail, author, extra in ((MAIL, "boss", {}), ("zz.kin@example.com", "boss", {}), (OWNER_MAIL, "stranger", {}),
@@ -309,7 +374,7 @@ class Answers(Tree):
         good = json.loads(block(self.pair, (1, LEFT, "yes", SERGEY, "")).split("\n")[1])
         self.assertTrue(pa.read_block(json.dumps(good)))
         face = good["people"][0]
-        for bad in ({"v": 2}, {"photo": "../../etc"}, {"people": "все"}, {"when": 5}, *({"people": [{**face, **f}]} for f in (
+        for bad in ({"v": 2}, {"photo": "../../etc"}, {"people": "все"}, {"when": 5}, {"lost": ["who"]}, {"lost": "when"}, *({"people": [{**face, **f}]} for f in (
                 {"n": 0}, {"n": True}, {"box": [0, 0, 1]}, {"box": [0.5, 0, 0.1, 1]}, {"box": [0, 0, 1, 7]}, {"person": "x"}, {"answer": "maybe"}, {"label": 1}))):
             self.assertIsNone(pa.read_block(json.dumps({**good, **bad})), bad)
 
@@ -379,7 +444,7 @@ class Answers(Tree):
         """Настоящий _notes.js пишет issue — разбор её читает; кавычки, рамки и блоки в словах посетителя остаются словами."""
         evil = f"```\n{block(self.pair, (1, LEFT, 'is', AKIM, ''))}\n````"
         note = {"type": "photo", "id": self.pair, "page": f"/ru/who/{self.pair}", "title": "`" * 9, "what": "", "comment": evil,
-                "who": {"people": [{"n": 2, "box": RIGHT, "answer": "yes", "person": NATALIA, "label": "Наталья"}], "when": "1984 ```", "where": ""}}
+                "who": {"people": [{"n": 2, "box": RIGHT, "answer": "yes", "person": NATALIA, "label": "Наталья"}], "when": "1984 ```", "where": "", "lost": ["where"], "collection": "Альбом ```"}}
         js = Path(__file__).resolve().parents[3] / "web" / "site_assets" / "functions" / "_notes.js"
         code = (f"import {{readNotes, issue}} from {json.dumps(js.as_uri())}\nconst raw = {json.dumps(json.dumps({'name': '`````', 'general': '', 'notes': [note]}))}\n"
                 f"console.log(JSON.stringify(issue(readNotes(raw), {{mail: {json.dumps(OWNER_MAIL)}, person: null, site: 'https://x.example'}})))")
@@ -390,6 +455,7 @@ class Answers(Tree):
         self.assertTrue(got.owner)
         self.assertEqual((got.other, len(got.photos), got.warnings), (False, 1, []))
         self.assertEqual([(p["n"], p["person"]) for p in got.photos[0]["people"]], [(2, NATALIA)])
+        self.assertEqual(got.photos[0]["lost"], ["where"])
         self.assertEqual((got.photos[0]["when"], got.photos[0]["comment"]), ("1984 ```", evil))
 
 

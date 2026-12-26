@@ -526,6 +526,7 @@ no_branch|Прочие люди|Inne osoby|Otras personas|Other people
 nav_gallery|Хроника|Kronika|Crónica|Chronicle
 gal_intro|Старые снимки мест, где жили предки, и времени, в котором они жили. Это иллюстрации «как там было», а не фото наших родных — если в подписи не сказано иное.|Stare zdjęcia miejsc, w których żyli przodkowie, i czasów, w których żyli. To ilustracje „jak tam było”, a nie zdjęcia naszych krewnych — chyba że podpis mówi inaczej.|Fotos antiguas de los lugares donde vivieron los antepasados y de su época. Son ilustraciones de «cómo era», no fotos de nuestros familiares, salvo que el pie de foto diga lo contrario.|Old photos of the places where our ancestors lived and of their times. They show “what it was like” — they are not photos of our relatives unless the caption says so.
 gal_places|Места|Miejsca|Lugares|Places
+gal_family|Семейные снимки|Zdjęcia rodzinne|Fotos de la familia|Family photos
 gal_events|События|Wydarzenia|Eventos|Events
 gal_tabs_intro|Места, где жила семья, её дома и события её времени — каждое своей страницей.|Miejsca, w których żyła rodzina, jej domy i wydarzenia jej czasów — każde na osobnej stronie.|Los lugares donde vivió la familia, sus casas y los acontecimientos de su época, cada uno en su propia página.|The places where the family lived, its homes and the events of its time — each on its own page.
 gal_themes|Время и события|Czasy i wydarzenia|Épocas y acontecimientos|Times and events
@@ -1067,6 +1068,17 @@ w_basis|Почему так думаем|Dlaczego tak sądzimy|Por qué lo creem
 w_yes|Да|Tak|Sí|Yes
 w_no|Нет|Nie|No|No
 w_other|Это…|To…|Es…|It is…
+w_skip|Случайный человек|Przypadkowa osoba|Persona ajena|A passer-by
+w_out_skip|случайный человек, его не узнать|przypadkowa osoba, nie do rozpoznania|persona ajena, no se sabrá quién es|a passer-by, cannot be identified
+w_lost|Уже не узнать|Już się nie dowiemy|Ya no se sabrá|No way to know now
+w_what|Что на снимке|Co jest na zdjęciu|Qué se ve en la foto|What is in the photo
+w_what_ph|Например: свадьба, во дворе|Na przykład: wesele, na podwórku|Por ejemplo: una boda, en el patio|For example: a wedding, in the yard
+w_coll|Коллекция|Kolekcja|Colección|Collection
+w_coll_all|Все коллекции|Wszystkie kolekcje|Todas las colecciones|All collections
+w_coll_none|Без описи|Bez opisu|Sin inventario|No inventory
+w_coll_done|В этой коллекции все снимки разобраны.|W tej kolekcji wszystkie zdjęcia są już opisane.|En esta colección ya están reconocidas todas las fotos.|Every photo in this collection is sorted.
+w_done|Снимок распознан: известно, кто на нём.|Zdjęcie rozpoznane: wiadomo, kto na nim jest.|Foto reconocida: se sabe quién aparece.|Photo recognised: we know who is in it.
+w_to_gallery|Семейные снимки в галерее|Zdjęcia rodzinne w galerii|Fotos de la familia en la galería|Family photos in the gallery
 w_dunno|Не знаю|Nie wiem|No lo sé|I do not know
 w_maybe|Может быть, это|Może to|Tal vez sea|Maybe it is
 w_wrong|Это не он(а)|To ktoś inny|No es esta persona|This is someone else
@@ -1899,7 +1911,8 @@ class SiteExtras(export.Extras):
         for x in photo_who.collect(media_index, owners, {stem: d["id"] for stem, d in people.items()}, detect=not DATA_ONLY):
             if x["file"] in closed:  # скан документа живого — только по паролю: ни снимка, ни подписи
                 continue
-            url = thumb(x["path"])
+            # разобранный снимок уже есть на страницах людей — та же копия
+            url = photo(x["file"]) if x["state"] == "done" else thumb(x["path"])
             with Image.open(OUT / url) as im:
                 w, h = im.size
             out.append({**x, "url": "/" + url, "thumb": "/" + thumb(x["path"], small=True), "w": w, "h": h})

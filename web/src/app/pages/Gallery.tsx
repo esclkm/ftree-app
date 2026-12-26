@@ -113,11 +113,12 @@ function albumHits(a: Album, words: string[], ix: Lookup | undefined, lang: Retu
 type Tab = 'places' | 'houses' | 'events'
 const TABS = [['places', '', 'place', 'gal_places'], ['houses', '/houses', 'home', 'map_tab_houses'], ['events', '/events', 'event', 'gal_events']] as const
 
-/** Вкладки «Хроники»; четвёртая — «Кто на фото?» (Who.tsx), у неё свой адрес и свой поиск */
+/** Вкладки «Хроники»; «Семейные снимки» и «Кто на фото?» — в Who.tsx, у них свой поиск */
 export function GalleryTabs({query = ''}: {query?: string}) {
   const t = useT(), href = useLinks()
   return <nav className="chips gal-tabs">{TABS.map(([k, path, ic, key]) =>
     <NavLink key={k} end className="chip" to={href.at(`/gallery${path}`) + query}><Icon name={ic} />{t(key)}</NavLink>)}
+    <NavLink end className="chip" to={href.at('/gallery/family')}><Icon name="pics" />{t('gal_family')}</NavLink>
     <NavLink end className="chip" to={href.at('/who')}><Icon name="person" />{t('w_title')}</NavLink></nav>
 }
 

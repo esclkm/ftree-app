@@ -18,8 +18,8 @@
 
 Что вносится: имя на лице внутри jpg (photo_faces.py), снимок в `media` карточки, в строку описи — «со слов …», подтверждение в
 список номеров (3_research/tree_data/photo_people.json). Снимок из 1_sources не трогаем: подписывается копия в
-2_transcripts/photos_processed/family_archive. Уже внесённое второй раз не вносится. Заметку словами и ответы «когда / где» без
-строки описи разбирает человек: issue остаётся открытой.
+2_transcripts/photos_processed/family_archive. «Что», «когда» и «где» — туда же, а «когда» и «где» ещё и в опись, если
+такой столбец есть. Уже внесённое второй раз не вносится. Заметку словами разбирает человек: issue остаётся открытой.
 
     rodo photo-answers                                  # что пришло и что изменится; ничего не меняет
     rodo photo-answers --apply                          # внести ответы владельца; внеслось всё — закрыть issue
@@ -51,7 +51,7 @@ MAIL_LINE = re.compile(r"^\*\*Почта отправителя \(подтвер
 HEADING = re.compile(r"^## (?:\d+\. )?(\S+)")
 PHOTO_ID = re.compile(r"[0-9a-f]{8}")
 CR_ID = re.compile(r"[a-z]{3}-\d{3}-[a-z]{3}-\d{3}")
-ANSWERS = ("yes", "no", "is", "unknown")
+ANSWERS = ("yes", "no", "is", "unknown", "skip")
 ARCHIVE = paths.PHOTOS_PROCESSED / "family_archive"
 QUERY = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){
 issues(states:OPEN,first:50,after:$after,orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor}
@@ -141,7 +141,9 @@ def read_block(text: str) -> dict | None:
         return None
     if not isinstance(x, dict) or x.get("v") != 1 or not PHOTO_ID.fullmatch(str(x.get("photo"))) or not isinstance(x.get("people"), list):
         return None
-    if not all(isinstance(x.get(k, ""), str) for k in ("when", "where", "comment")):
+    if not all(isinstance(x.get(k, ""), str) for k in ("what", "when", "where", "comment", "collection")):
+        return None
+    if not isinstance(x.get("lost", []), list) or not all(k in photo_who.ASKS for k in x.get("lost", [])):
         return None
     for p in x["people"]:
         if not isinstance(p, dict) or p.get("answer") not in ANSWERS:
@@ -153,7 +155,7 @@ def read_block(text: str) -> dict | None:
             return None
         if who is not None and not (isinstance(who, str) and CR_ID.fullmatch(who)) or not isinstance(label or "", str):
             return None
-    return {k: x.get(k, "") for k in ("photo", "people", "when", "where", "comment")}
+    return {**{k: x.get(k, "") for k in ("photo", "people", "what", "when", "where", "comment")}, "lost": x.get("lost", [])}
 
 
 def parse(raw: dict, linked: dict[str, str], owner_person: str | None, repo_owner: str) -> Issue | None:
@@ -215,6 +217,8 @@ class Plan:
     file: str = ""
     names: list[tuple[dict, str | None, str]] = field(default_factory=list)  # (ответ, cr_id или None, имя в снимке)
     nots: list[tuple[int, str, str]] = field(default_factory=list)           # (номер, cr_id или имя, имя для описи)
+    skips: list[dict] = field(default_factory=list)                          # случайные люди: (ответ с рамкой и номером)
+    said: dict[str, str] = field(default_factory=dict)                       # что, когда, где — в список номеров
     media: list[str] = field(default_factory=list)                           # карточки, куда вписать снимок
     cells: list[tuple[int, str, str]] = field(default_factory=list)          # (столбец, было, станет)
     row: dict | None = None
@@ -223,7 +227,7 @@ class Plan:
 
     @property
     def empty(self) -> bool:
-        return not (self.names or self.nots or self.media or self.cells)
+        return not (self.names or self.nots or self.skips or self.said or self.media or self.cells)
 
 
 @dataclass
@@ -257,7 +261,7 @@ def plan(x: dict, issue: Issue, st: State, clash: dict[tuple, str] | None = None
     row = photo_info.row_for(out.file)
     out.row = row = None if row and row["inv"].is_relative_to(paths.FOUND) else row
     told = f"со слов {teller(issue, st.tree)}"
-    when = photo_who.cell(row, "где и когда", "когда и где") or photo_who.cell(row, "когда", "год", "дата")
+    when = photo_who.cell(row, "где и когда", "когда и где") or photo_who.cell(row, *photo_who.WHEN)
     y = photo_info.year(out.file)
     span = years_of(x["when"]) or years_of(when) or ((y - 5, y + 5) if y else None)
     who_col, notes, seen = photo_who.column(row, "кто"), [], {}
@@ -272,6 +276,12 @@ def plan(x: dict, issue: Issue, st: State, clash: dict[tuple, str] | None = None
             continue
         box = old["box"] if old else a["box"]
         if a["answer"] == "unknown":
+            continue
+        if a["answer"] == "skip":
+            if here := next((r["name"] for r in regions if photo_who.same_place(r["box"], box)), None):
+                out.problems.append(f"{tag}: «случайный человек», а лицо уже подписано — {here}")
+            elif not old or not old.get("skip"):
+                out.skips.append({"box": box, "n": old["n"] if old else None})
             continue
         card = st.tree.people.get(a["person"]) if a.get("person") else None
         if a.get("person") and not card:
@@ -321,7 +331,9 @@ def plan(x: dict, issue: Issue, st: State, clash: dict[tuple, str] | None = None
         add_people(out, row, who_col, notes)
     elif notes:
         out.manual.append("в описи нет строки или столбца «Кто» — записать туда некуда, имя останется в снимке и карточке")
-    dates(out, row, words(x["when"]), words(x["where"]), told)
+    said = {k: words(x[k]) or (photo_who.LOST if k in x["lost"] else "") for k in photo_who.ASKS}
+    out.said = {k: v for k, v in said.items() if v and e.get("said", {}).get(k) != v}
+    dates(out, row, told)
     if x["comment"].strip():
         out.manual.append(f"заметка словами: «{words(x['comment'])}»")
     return out
@@ -342,21 +354,20 @@ def add_people(out: Plan, row: dict, col: int, notes: list[str]) -> None:
         out.cells.append((col, old, new))
 
 
-def dates(out: Plan, row: dict | None, when: str, where: str, told: str) -> None:
-    """«Когда» и «где»: ответ — первым, прежняя запись — следом. Столбец один на двоих — пишем вместе."""
+def dates(out: Plan, row: dict | None, told: str) -> None:
+    """«Когда» и «где» (out.said) — ещё и в опись, если столбец есть: ответ — первым, прежняя запись — следом. Столбец один на двоих — пишем вместе."""
+    when, where = out.said.get("when", ""), out.said.get("where", "")
     both = photo_who.column(row, "где и когда", "когда и где")
-    todo = [(both, ", ".join(filter(None, (when, where))), bool(when and where))] if both is not None else [
-        (photo_who.column(row, "когда", "год", "дата"), when, True), (photo_who.column(row, "где"), where, True)]
+    one = [f"{k} — {v}" if v == photo_who.LOST else v for k, v in (("когда", when), ("где", where)) if v]
+    todo = [(both, ", ".join(one), bool(when and where))] if both is not None else [
+        (photo_who.column(row, *photo_who.WHEN), when, True), (photo_who.column(row, "где"), where, True)]
     for col, text, whole in todo:
-        if not text:
-            continue
-        if col is None:
-            out.manual.append(f"в описи нет столбца для «{text}» — записать руками")
+        if not text or col is None:
             continue
         old = row["cells"][col] if col < len(row["cells"]) else ""
         if old.startswith(f"{text} (со слов "):
             continue
-        rest = "" if old.strip() in ("", "—", "-") else (photo_who.BEFORE if whole else "; ещё в описи: ") + old
+        rest = "" if old.strip() in ("", "—", "-") else (photo_who.BEFORE if whole else photo_who.ALSO) + old
         out.cells.append((col, old, f"{text} ({told}){rest}"))
 
 
@@ -449,6 +460,11 @@ def apply(p: Plan, st: State) -> None:
         if not old:
             old = photo_who.number(e, [a["box"]])[-1]
         old["sure"] = True
+    for a in p.skips:
+        face = next((x for x in e["people"] if x["n"] == a["n"]), None) or photo_who.number(e, [a["box"]])[-1]
+        face["skip"] = True
+    if p.said:
+        e["said"] = {**e.get("said", {}), **p.said}
     for n, key, _ in p.nots:
         face = next(x for x in e["people"] if x["n"] == n)
         face["not"] = [*face.get("not", []), key]
@@ -463,6 +479,10 @@ def show(p: Plan) -> None:
         print(f"    + {'№ ' + str(a['n']) if a['n'] else 'новое лицо'}: имя в снимок — {name}")
     for n, _, name in p.nots:
         print(f"    + № {n}: запомнить, что это не {name}")
+    for a in p.skips:
+        print(f"    + {'№ ' + str(a['n']) if a['n'] else 'новое лицо'}: случайный человек, больше не спрашивать")
+    for k, v in p.said.items():
+        print(f"    + {({'what': 'что на снимке', 'when': 'когда', 'where': 'где'})[k]}: {v}")
     for stem in p.media:
         print(f"    + карточка «{stem}»: снимок в media")
     for _, _, new in p.cells:

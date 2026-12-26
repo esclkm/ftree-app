@@ -1604,11 +1604,22 @@ export interface TimePair {
   to?: Year;
 }
 /**
- * Снимки, где не все люди узнаны, и номера людей на них. Собирает tools/scripts/photo_who.py; ответы приходят заметкой (functions/_notes.js), их читает tools/scripts/photo_answers.py. Закрытых паролем снимков и имён файлов здесь нет.
+ * Снимки семьи: photos — где ясно не всё (кто, что, когда, где), done — где ясно всё; номера людей на них. Собирает tools/scripts/photo_who.py; ответы приходят заметкой (functions/_notes.js), их читает tools/scripts/photo_answers.py. Закрытых паролем снимков и имён файлов здесь нет.
  */
 export interface WhoFile {
   schema: "who/1";
   photos: Photo1[];
+  /**
+   * Снимки, о которых известно всё: «Хроника → Семейные снимки».
+   */
+  done: Photo1[];
+  /**
+   * Чей альбом и кто передал — из шапки описи.
+   */
+  collections: {
+    id: string;
+    title: string;
+  }[];
 }
 export interface Photo1 {
   /**
@@ -1637,14 +1648,22 @@ export interface Photo1 {
    */
   question?: string;
   /**
-   * todo — кто-то не узнан и догадки нет, guess — есть догадка, place — люди известны, неясно когда и где.
+   * todo — кто-то не узнан и догадки нет, guess — есть догадка, place — люди известны, неясно что, когда или где; done — известно всё.
    */
-  state: "todo" | "guess" | "place";
+  state: "todo" | "guess" | "place" | "done";
   people: Face[];
   /**
    * Кто ещё на снимке по описи или карточкам, но под каким номером — неизвестно.
    */
   others?: Id[];
+  /**
+   * О чём ещё спросить, кроме людей.
+   */
+  ask?: ("what" | "when" | "where")[];
+  /**
+   * Номер из collections; нет — снимок не описан.
+   */
+  collection?: string;
 }
 export interface Face {
   /**
@@ -1658,7 +1677,10 @@ export interface Face {
    * @maxItems 4
    */
   box: [number, number, number, number];
-  status: "known" | "guess" | "unknown";
+  /**
+   * skip — случайный человек, его не узнать.
+   */
+  status: "known" | "guess" | "unknown" | "skip";
   person?: Id;
   /**
    * Имя словами, если карточки нет.

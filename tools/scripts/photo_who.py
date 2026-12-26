@@ -6,10 +6,12 @@
 Список собирает выгрузка сайта (site_export.py) из того, что уже есть: описи 00_ОПИСЬ*.md (photo_info.py), имена на
 лицах внутри jpg (photo_faces.py) и лица, которые нашло распознавание macOS (faces.swift).
 
-Снимок попадает в список, если
-  - в описи о людях сказано не наверняка: значок 🟡 ❓ ⚪, «вероятно», «возможно», «не узнан»;
-  - или так же сказано о месте и времени, или в описи есть вопрос («Спросить…»);
+Снимок остаётся в списке, пока не ясно всё — кто, что, когда и где:
+  - в описи о людях, времени или месте сказано не наверняка: значок 🟡 ❓ ⚪, «вероятно», «возможно», «не узнан»; у подписи — значок;
+  - или «когда» и «где» в строке описи пусты (у снимка без строки описи о них не спрашиваем: ждём только имён);
   - или на снимке есть лицо, о котором ничего не известно.
+Ясно всё — следующая сборка переносит снимок в «Хронику → Семейные снимки» (state = done). «Случайный человек» (skip) и «уже не узнать»
+(LOST) — тоже ответы: из-за прохожего или забытого года снимок не ждёт вечно.
 Документы, могилы, повторы («как на № 13») и снимки не из семьи (1_sources/found, others_trees) — нет.
 
 Кто под номером — по порядку: имя на лице в самом jpg (узнан) → запись описи с номером «3 — [[Имя]]» → записи описи
@@ -22,6 +24,7 @@
     rodo photo-who list                    # что будет на странице: снимки, номера, догадки
     rodo photo-who show "<файл или номер снимка>"   # снимок с постоянными номерами → путь к картинке
     rodo photo-who drop <номер снимка> N   # под номером N не человек (пятно, рисунок) — больше не спрашивать
+    rodo photo-who skip <номер снимка> N   # под номером N случайный человек, его не узнать — снимок из-за него не ждёт
 """
 from __future__ import annotations
 
@@ -45,11 +48,15 @@ FOUND = photo_faces.CACHE / "found.json"
 IMG = (".jpg", ".jpeg", ".png", ".webp")
 
 MARKS = "🟢🟡❓⚪"
-DOUBT = re.compile(r"[🟡❓⚪]|вероятно|возможно|не\s+узна|неизвест|\?", re.I)
+DOUBT = re.compile(r"[🟡❓⚪]|вероятно|возможно|не\s+узна(?!ть)|неизвест|\?", re.I)
 NOBODY = re.compile(r"не\s+(?:о?по|у)зна|неизвест|не\s+назва|не\s+сказан", re.I)
 NOT_HIM = re.compile(r"^не \[\[")  # «5 — не [[Имя]] (со слов …)» — так photo_answers.py пишет ответ «нет»: это не догадка
 BEFORE = "; прежде: "              # дальше в ячейке — что было записано до ответа (photo_answers.py)
+ALSO = "; ещё в описи: "           # ответ был только «когда» или только «где» — дальше прежняя запись общего столбца
+LOST = "уже не узнать"             # ответ «когда» или «где», после которого больше не спрашиваем
+ASKS = ("what", "when", "where")
 REPEAT = re.compile(r"^\W*как на (?:№|снимк|\d)", re.I)
+WHEN = ("когда", "год", "дата", "датировка")
 LINK = re.compile(r"\[\[([^\]|\\]+)(?:\\?\|([^\]]*))?\]\]")
 NUMBER = re.compile(r"^(?:№\s*)?(\d{1,3})\s*[—–:]\s+")
 # документ, а не люди: паспорт, метрика, прописка. «Фото на документ» — люди.
@@ -239,8 +246,30 @@ def candidates(where: dict[str, Path], owners: dict[str, set[str]]) -> list[tupl
             if not is_paper(n, cell(r, "что", "подпись")) and not REPEAT.search(cell(r, "кто"))]
 
 
+def about(row: dict | None, entry: dict) -> tuple[dict[str, str], list[str]]:
+    """→ ({"what", "when", "where"}, о чём из этого ещё спросить). Ответ родни (said в списке номеров) важнее записи в описи; столбец «Где и когда»
+    один на двоих и стоит в when."""
+    said, both = entry.get("said", {}), column(row, "где и когда", "когда и где")
+    now = {"what": cell(row, "что", "подпись") or (photo_info.from_row(row)["caption"] if row else ""),
+           "when": cell(row, *WHEN), "where": "" if both is not None else cell(row, "где")}
+    if both is not None:
+        now["when"] = cell(row, "где и когда", "когда и где")
+    ask = []
+    if row:
+        ask += ["what"] if "what" not in said and re.search(f"[{MARKS[1:]}]", now["what"]) else []
+        for k in ("when", "where"):
+            text, other = now["when" if both is not None else k].split(BEFORE)[0], said.get("where" if k == "when" else "when")
+            if both is not None and other and other in text:  # ответили только на половину столбца — о второй говорит прежняя запись
+                text = text.partition(ALSO)[2]
+            ask += [k] if k not in said and (not text or DOUBT.search(text)) else []
+    for k, text in said.items():
+        if k == "what" and text != LOST or not now[k] and (both is None or k == "when"):
+            now[k] = text
+    return {**now, "what": PATH.sub("…", now["what"])}, ask
+
+
 def people_on(entry: dict, regions: list[dict], segs: list[dict], ids: dict[str, str], owners: set[str], basis: str) -> tuple[list[dict], list[str]]:
-    """→ (номера с тем, что о них известно, кого ещё предложить кнопками). status: known — узнан, guess — догадка, unknown."""
+    """→ (номера с тем, что о них известно, кого ещё предложить кнопками). status: known — узнан, guess — догадка, unknown, skip — случайный человек."""
     live = [p for p in entry["people"] if not p.get("drop")]
     labels = [s["label"] for s in segs]
     out, used = {}, set()
@@ -267,6 +296,9 @@ def people_on(entry: dict, regions: list[dict], segs: list[dict], ids: dict[str,
             else:
                 put(p, "known", ids.get(name), "" if name in ids else name)
             used.add(name)
+    for p in live:
+        if p.get("skip") and p["n"] not in out:
+            put(p, "skip")
     for s in segs:
         p = next((p for p in live if p["n"] == s["n"]), None)
         if p and p["n"] not in out:
@@ -294,7 +326,8 @@ def people_on(entry: dict, regions: list[dict], segs: list[dict], ids: dict[str,
 
 def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, str], detect: bool = True) -> list[dict]:
     """Снимки для страницы. where — имя → файл, owners — снимок → карточки, у кого он в media, ids — карточка → cr_id. detect — искать лица и
-    выдавать номера; без него (проверки на GitHub: там вместо фото пустышки) — только то, что уже в списке номеров."""
+    выдавать номера; без него (проверки на GitHub: там вместо фото пустышки) — только то, что уже в списке номеров.
+    Разобранные — тоже здесь, state = done: те, что стоят в карточках или раньше были на странице."""
     reg = load()
     todo = candidates(where, owners)
     files = [where[n] for n, _ in todo]
@@ -312,39 +345,37 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
             number(entry, [r["box"] for r in tagged] + faces[f])
         segs = segments(cell(row, "кто"))
         people, others = people_on(entry, tagged, segs, ids, owners.get(name, set()), cell(row, "на чём"))
-        done = {p["person"] for p in people if p["status"] == "known"} | {None}
-        doubt = any(s["doubt"] and not (s["links"] and all(ids.get(x) in done for x in s["links"])) for s in segs)
-        if doubt and people and all(p["status"] == "known" for p in people):
+        sure = {p["person"] for p in people if p["status"] == "known"} | {None}
+        doubt = any(s["doubt"] and not (s["links"] and all(ids.get(x) in sure for x in s["links"])) for s in segs)
+        if doubt and people and all(p["status"] in ("known", "skip") for p in people):
             doubt = False  # все лица уже названы, а запись «вероятно» осталась в описи как история
         faceless = any(p["status"] == "unknown" for p in people)
         # «слева [[А]], справа [[Б]]», обе записи твёрдые: номера розданы по порядку, но спрашивать тут нечего
         guess = any(p["status"] == "guess" for p in people) and (doubt or not segs)
-        when, place, both = cell(row, "когда", "год", "дата"), cell(row, "где"), cell(row, "где и когда", "когда и где")
-        place = "" if both else place
-        when = both or when
-        question = cell(row, "спросить", "вопрос")
-        if not (doubt or faceless or guess or question or DOUBT.search(when.split(BEFORE)[0] + place.split(BEFORE)[0])):
-            if not entry["people"] or name not in known_files:
-                reg.pop(pid, None)  # не показан никому — номера не храним
-            continue
-        out.append({"id": pid, "file": name, "path": f, "title": PATH.sub("…", cell(row, "что", "подпись") or photo_info.from_row(row)["caption"]) if row else "",
-                    "who": cell(row, "кто"), "when": when, "where": place, "question": question, "people": people, "others": others,
+        text, ask = about(row, entry)
+        done = not (doubt or faceless or guess or ask)
+        if done and name not in known_files:
+            reg.pop(pid, None)  # не спрашивали — номера не храним
+            if not owners.get(name):
+                continue
+        out.append({"id": pid, "file": name, "path": f, "title": text["what"], "collection": row["collection"] if row else "",
+                    "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": "" if done else cell(row, "спросить", "вопрос"), "ask": ask, "people": people, "others": others,
                     "year": photo_info.year(name),
-                    "state": "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
+                    "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
     if detect:
         save(reg)
-    return sorted(out, key=lambda x: ({"todo": 0, "guess": 0, "place": 1}[x["state"]], x["file"]))
+    return sorted(out, key=lambda x: ({"todo": 0, "guess": 0, "place": 1, "done": 2}[x["state"]], x["file"]))
 
 
 # ---------- команды ----------
 
 def cmd_list() -> None:
-    photos = collect(disk(), photo_faces.media_of_people(), photo_faces.cards())
+    photos = [x for x in collect(disk(), photo_faces.media_of_people(), photo_faces.cards()) if x["state"] != "done"]
     names = {v: k for k, v in photo_faces.cards().items()}
     for x in photos:
         print(f"{x['id']}  {x['file']}  [{ {'todo': 'не все узнаны', 'guess': 'есть догадка', 'place': 'когда и где'}[x['state']]}]")
         for p in x["people"]:
-            print(f"   {p['n']}: {names.get(p['person']) or p['name'] or '—'}" + {"known": "", "guess": " ?", "unknown": ""}[p["status"]])
+            print(f"   {p['n']}: {names.get(p['person']) or p['name'] or '—'}" + {"known": "", "guess": " ?", "unknown": "", "skip": " случайный человек"}[p["status"]])
     print(f"\nснимков: {len(photos)}, номеров: {sum(len(x['people']) for x in photos)}")
 
 
@@ -375,14 +406,14 @@ def cmd_show(key: str) -> None:
     print(out)
 
 
-def cmd_drop(key: str, n: int) -> None:
+def cmd_flag(key: str, n: int, flag: str) -> None:
     reg = load()
     p = next((p for p in reg[resolve(reg, key)]["people"] if p["n"] == n), None)
     if not p:
         raise SystemExit(f"на снимке {key} нет номера {n}")
-    p["drop"] = True
+    p[flag] = True
     save(reg)
-    print(f"{key}: номер {n} — не человек, на странице его больше нет")
+    print(f"{key}: номер {n} — " + ("не человек, на странице его больше нет" if flag == "drop" else "случайный человек, о нём больше не спрашиваем"))
 
 
 def main() -> None:
@@ -390,16 +421,17 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     sub.add_parser("show").add_argument("photo")
-    d = sub.add_parser("drop")
-    d.add_argument("photo")
-    d.add_argument("n", type=int)
+    for cmd in ("drop", "skip"):
+        d = sub.add_parser(cmd)
+        d.add_argument("photo")
+        d.add_argument("n", type=int)
     a = ap.parse_args()
     if a.cmd == "list":
         cmd_list()
     elif a.cmd == "show":
         cmd_show(a.photo)
     else:
-        cmd_drop(a.photo, a.n)
+        cmd_flag(a.photo, a.n, a.cmd)
 
 
 if __name__ == "__main__":

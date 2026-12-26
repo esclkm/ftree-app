@@ -23,7 +23,7 @@ import {MapPage} from './pages/MapPage'
 import {PersonPage} from './pages/PersonPage'
 import {NewsPage, ProgressPage} from './pages/Progress'
 import {Settings} from './pages/Settings'
-import {WhoList, WhoPage} from './pages/Who'
+import {FamilyPhotos, WhoList, WhoPage} from './pages/Who'
 import {makeStore} from './store'
 import {Review} from './notes/Review'
 
@@ -45,6 +45,7 @@ export const routes = (index: SiteIndex): RouteObject[] => [
     {path: 'gallery', element: <GalleryIndex />},  // «Хроника»: вкладки Места / Дома / События
     {path: 'gallery/houses', element: <GalleryIndex tab="houses" />},  // до gallery/:slug
     {path: 'gallery/events', element: <GalleryIndex tab="events" />},
+    {path: 'gallery/family', element: <FamilyPhotos />},  // разобранные снимки семьи, по коллекциям (Who.tsx)
     {path: 'gallery/:slug', element: <AlbumPage />},
     {path: 'tree', element: <TreePage />},
     {path: 'map', element: <MapPage />},

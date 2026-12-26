@@ -92,8 +92,8 @@ npm run app        # сервер разработки на данных выг�
   базе — отпечаток аккаунта и время, старше суток стирается. Таблица создаётся сама.
 - **GitHub ответил ошибкой 5xx или молчал 12 секунд** — человеку говорим «не отправлено», текст остаётся. Изредка issue при этом всё же
   создана, и повтор даст вторую такую же.
-- **«Кто на фото?»** (`/<язык>/who`) отправляет так же: заметка вида `photo` с полем `who` — `{people: [{n, box, answer, person, label}], when, where}`.
-  `n` — номер на снимке (`null` — лицо отметил посетитель), `box` — рамка в долях снимка, `answer` — `yes`, `no`, `is`, `unknown`, `person` — `cr_id`,
+- **«Кто на фото?»** (`/<язык>/who`) отправляет так же: заметка вида `photo` с полем `who` — `{people: [{n, box, answer, person, label}], what, when, where, lost, collection}`.
+  `n` — номер на снимке (`null` — лицо отметил посетитель), `box` — рамка в долях снимка, `answer` — `yes`, `no`, `is`, `unknown`, `skip` (случайный человек), `lost` — о чём «уже не узнать» (`what`, `when`, `where`), `person` — `cr_id`,
   `label` — имя словами. В issue это записано дважды: словами и блоком данных с пометкой `json ftree-photo`. Пометку ставит только сервер (рамки
   посетителя — `text`), поэтому `rodo photo-answers` (`tools/scripts/photo_answers.py`) читает только её. Меняешь форму — меняй обе стороны; их
   сверяет `tools/scripts/tests/test_photo_who.py`, `test_same_format_as_the_server`. Чей ответ вносится без вопросов — `[site] owner_person` в `ftree.toml`.

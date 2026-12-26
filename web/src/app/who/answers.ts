@@ -3,7 +3,7 @@
 // превращается в заметку (toNote).
 import {createSlice, type PayloadAction} from '@reduxjs/toolkit'
 import type {Lang, WhoFile} from '../../data/schema.gen'
-import type {Note, WhoOut, WhoSaid} from '../notes/model'
+import type {Note, WhoAsk, WhoOut, WhoSaid} from '../notes/model'
 
 export type WhoPhoto = WhoFile['photos'][number]
 export type WhoFace = WhoPhoto['people'][number]
@@ -12,19 +12,19 @@ export type WhoFace = WhoPhoto['people'][number]
 export interface Said { answer: WhoSaid; person?: string; label?: string }
 /** Лицо, которое отметил сам посетитель: номера у него ещё нет */
 export interface Added { box: number[]; said?: Said }
-export interface PhotoAnswer { people: Record<string, Said>; added: Added[]; when: string; where: string; comment: string; at: number }
+export interface PhotoAnswer { people: Record<string, Said>; added: Added[]; what: string; when: string; where: string; lost: WhoAsk[]; comment: string; at: number }
 export type WhoState = Record<string, PhotoAnswer>
-export type Field = 'when' | 'where' | 'comment'
+export type Field = WhoAsk | 'comment'
 
 const STORE = 'who-answers'
-const EMPTY: PhotoAnswer = {people: {}, added: [], when: '', where: '', comment: '', at: 0}
-const blank = (a: PhotoAnswer) => !Object.keys(a.people).length && !a.added.length && !a.when.trim() && !a.where.trim() && !a.comment.trim()
+const EMPTY: PhotoAnswer = {people: {}, added: [], what: '', when: '', where: '', lost: [], comment: '', at: 0}
+const blank = (a: PhotoAnswer) => !Object.keys(a.people).length && !a.added.length && !a.lost.length && !a.what.trim() && !a.when.trim() && !a.where.trim() && !a.comment.trim()
 
 function saved(): WhoState {
   try {
     const x = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Record<string, Partial<PhotoAnswer>>
     return Object.fromEntries(Object.entries(x).flatMap(([id, a]) =>
-      a && typeof a.people === 'object' && Array.isArray(a.added) ? [[id, {...EMPTY, ...a}]] : []))
+      a && typeof a.people === 'object' && Array.isArray(a.added) ? [[id, {...EMPTY, ...a, lost: Array.isArray(a.lost) ? a.lost : []}]] : []))
   } catch { return {} }
 }
 export function persistWho(s: WhoState): void { try { localStorage.setItem(STORE, JSON.stringify(s)) } catch { /* памяти нет — ответы живут до закрытия */ } }
@@ -55,6 +55,14 @@ export const who = createSlice({
     write(s, {payload: {id, field, text}}: PayloadAction<{id: string; field: Field; text: string}>) {
       const a = (s[id] ??= {...EMPTY, people: {}, added: [], at: Date.now()})
       a[field] = text
+      if (text.trim()) a.lost = a.lost.filter(k => k !== field)
+      if (blank(a)) delete s[id]
+    },
+    /** «Уже не узнать» — вместо слов; ещё раз — снять */
+    lose(s, {payload: {id, ask}}: PayloadAction<{id: string; ask: WhoAsk}>) {
+      const a = (s[id] ??= {...EMPTY, people: {}, added: [], at: Date.now()})
+      if (a.lost.includes(ask)) a.lost = a.lost.filter(k => k !== ask)
+      else { a.lost = [...a.lost, ask]; a[ask] = '' }
       if (blank(a)) delete s[id]
     },
     /** Отправлено: убрать; снимок, где за время отправки что-то поменяли, остаётся целиком */
@@ -67,15 +75,15 @@ export const whoActions = who.actions
 
 const one = (n: number | null, box: number[], said: Said) => ({n, box, answer: said.answer, person: said.person, label: said.label})
 /** Ответы о снимке → то, что уходит владельцу; отвечать нечего — null. Отметка без имени не уходит. */
-export function whoOut(p: WhoPhoto, a: PhotoAnswer): WhoOut | null {
+export function whoOut(p: WhoPhoto, a: PhotoAnswer, collection = ''): WhoOut | null {
   const people = [...p.people.flatMap(f => a.people[f.n] ? [one(f.n, f.box, a.people[f.n])] : []),
     ...a.added.flatMap(x => x.said ? [one(null, x.box, x.said)] : [])]
-  return people.length || a.when.trim() || a.where.trim() || a.comment.trim() ? {people, when: a.when, where: a.where} : null
+  return people.length || a.lost.length || a.what.trim() || a.when.trim() || a.where.trim() || a.comment.trim() ? {people, what: a.what, when: a.when, where: a.where, lost: a.lost, collection: collection.slice(0, 200)} : null
 }
 
 /** Снимок с ответами → заметка для отправки (Send.tsx, outbox.ts). Подпись — по-русски, как в данных: читает владелец. */
-export function toNote(p: WhoPhoto, a: PhotoAnswer, lang: Lang): Note | null {
-  const out = whoOut(p, a)
+export function toNote(p: WhoPhoto, a: PhotoAnswer, lang: Lang, collection = ''): Note | null {
+  const out = whoOut(p, a, collection)
   return out && {key: `photo:${p.id}`, subject: {type: 'photo', id: p.id, name: plainText(p.title) || p.id, path: `/who/${p.id}`},
     kind: 'who', lang, comment: a.comment, who: out, at: a.at}
 }

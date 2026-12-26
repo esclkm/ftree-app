@@ -8,15 +8,19 @@ import {MemoryRouter, Route, Routes} from 'react-router'
 import {afterEach, beforeEach, describe, expect, inject, it, vi} from 'vitest'
 import type {WhoFile} from '../src/data/schema.gen'
 import type {Payload} from '../src/app/notes/outbox'
-import {WhoList, WhoPage} from '../src/app/pages/Who'
+import {FamilyPhotos, WhoList, WhoPage} from '../src/app/pages/Who'
 import {type AppStore, makeStore} from '../src/app/store'
 import {boxAt, toNote} from '../src/app/who/answers'
 import {provide} from '../src/data'
 
 const index = inject('sampleIndex'), [anna, ivan] = index.people.filter(p => !p.unknown)
-const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess',
+const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess', collection: 'aaaaaaaa', ask: ['where'],
   people: [{n: 1, box: [0.1, 0.2, 0.2, 0.4], status: 'guess', person: anna.id, basis: 'по платью'}, {n: 2, box: [0.6, 0.2, 0.7, 0.4], status: 'unknown'}], others: [ivan.id]}
 const crowd: WhoFile['photos'][number] = {id: '11111111', url: '/media/l/b.jpg', thumb: '/media/s/b.jpg', w: 800, h: 600, state: 'todo', people: [{n: 1, box: [0.1, 0.1, 0.2, 0.2], status: 'unknown'}]}
+
+const solved: WhoFile['photos'][number] = {id: '22222222', url: '/media/c.jpg', thumb: '/media/s/c.jpg', w: 800, h: 600, state: 'done', title: 'Свадьба', when: '1970', collection: 'bbbbbbbb',
+  people: [{n: 1, box: [0.1, 0.1, 0.2, 0.2], status: 'known', person: anna.id}, {n: 2, box: [0.5, 0.1, 0.6, 0.2], status: 'skip'}]}
+const collections = [{id: 'aaaaaaaa', title: 'Альбом Дубовых'}, {id: 'bbbbbbbb', title: 'Альбом Ясеневых'}]
 
 let root: Root, posted: Payload[], me: object, store: AppStore
 const json = (x: object, status = 200) => new Response(JSON.stringify(x), {status, headers: {'content-type': 'application/json'}})
@@ -30,7 +34,7 @@ beforeEach(() => {
   me = {on: true, google: true, who: 'linked', mail: 'anna@example.com'}
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/data/index.json')) return json(index)
-    if (url.startsWith('/data/who.json')) return json({schema: 'who/1', photos: [pair, crowd]})
+    if (url.startsWith('/data/who.json')) return json({schema: 'who/1', collections, photos: [pair, crowd], done: [solved]})
     if (url !== '/api/notes') return json({}, 404)
     if (init?.method !== 'POST') return json(me)
     posted.push(JSON.parse(String(init.body)))
@@ -44,7 +48,7 @@ async function mount(at: string) {
   store = makeStore()
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(async () => root.render(<Provider store={store}><MemoryRouter initialEntries={[at]}><Routes>
-    <Route path="/ru/who" element={<WhoList />} /><Route path="/ru/who/:id" element={<WhoPage />} /></Routes></MemoryRouter></Provider>))
+    <Route path="/ru/who" element={<WhoList />} /><Route path="/ru/who/:id" element={<WhoPage />} /><Route path="/ru/gallery/family" element={<FamilyPhotos />} /></Routes></MemoryRouter></Provider>))
   await vi.waitFor(() => expect(document.querySelector('.who')).toBeTruthy())
 }
 const reopen = async (at: string) => { act(() => root.unmount()); document.body.innerHTML = ''; await mount(at) }
@@ -103,6 +107,24 @@ describe('страница снимка', () => {
     await press(row('+0'), 'Убрать отметку')
     expect(store.getState().who).toEqual({})
   })
+  it('случайный человек и «уже не узнать»: слова вместо «не узнать» снимают его', async () => {
+    await mount(PAGE)
+    await press(row('2'), 'Случайный человек')
+    const lost = [...document.querySelectorAll('.who-about button')]
+    expect(lost.map(x => x.textContent)).toEqual(['Уже не узнать'])  // спрашиваем только «где»: «когда» известно
+    await press(document.querySelector('.who-about')!, 'Уже не узнать')
+    const out = () => toNote(pair, store.getState().who[pair.id], 'ru', 'Альбом Дубовых')!.who!
+    expect(out()).toMatchObject({people: [{n: 2, answer: 'skip'}], lost: ['where'], where: '', collection: 'Альбом Дубовых'})
+    await type(document.querySelectorAll('.who-about textarea')[1], 'в саду')
+    expect(out()).toMatchObject({lost: [], where: 'в саду'})
+  })
+  it('разобранный снимок: ссылка не ведёт в пустоту — кто на нём и дорога в галерею', async () => {
+    await mount('/ru/who/22222222')
+    expect(document.querySelector('.who-form')).toBeNull()
+    expect(document.querySelector('.who')!.textContent).toContain('Снимок распознан')
+    expect(document.querySelector('.who-solved ul')!.textContent).toBe(anna.names.ru)
+    expect(document.querySelector('.who-solved a.btn')!.getAttribute('href')).toBe('/ru/gallery/family?c=bbbbbbbb')
+  })
   it('рамка отметки не выходит за край', () => {
     for (const [x, y] of [[0, 0], [1, 1], [0.5, 0.99]]) {
       const b = boxAt({people: [], w: 400, h: 3000}, x, y)
@@ -127,6 +149,18 @@ describe('список и отправка', () => {
     expect([...document.querySelectorAll('.who-tile b')].map(x => x.textContent)).toEqual(['Двое на скамье'])
     await reopen('/ru/who')
     expect(document.querySelectorAll('.who-tile')).toHaveLength(2)
+  })
+  it('коллекция: отбор по ссылке; разобранные — в галерее по коллекциям, а в списке их нет', async () => {
+    const titles = () => [...document.querySelectorAll('.who-tile b')].map(x => x.textContent)
+    await mount('/ru/who?c=aaaaaaaa')
+    expect(titles()).toEqual(['Двое на скамье'])
+    expect(document.querySelector('.who-tile-coll')!.textContent).toBe('Альбом Дубовых')
+    await reopen('/ru/who?c=bbbbbbbb')
+    expect(titles()).toEqual([])
+    expect(document.querySelector('.who')!.textContent).toContain('В этой коллекции все снимки разобраны')
+    await reopen('/ru/gallery/family')
+    expect(titles()).toEqual(['Свадьба'])
+    expect(document.querySelector('.who-group')!.textContent).toBe('Альбом Ясеневых')
   })
   it('уходят все отвеченные снимки разом — ровно то, что в предпросмотре; потом память чистая', async () => {
     await mount(PAGE)

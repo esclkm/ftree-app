@@ -40,8 +40,10 @@ export interface NotePhoto {
 }
 
 /** Ответ «Кто на фото?» о снимке (who/answers.ts): n — номер на снимке, null — человека отметил сам посетитель; box — лицо в долях */
-export type WhoSaid = 'yes' | 'no' | 'is' | 'unknown'
-export interface WhoOut { people: {n: number | null; box: number[]; answer: WhoSaid; person?: string; label?: string}[]; when: string; where: string }
+export type WhoSaid = 'yes' | 'no' | 'is' | 'unknown' | 'skip'
+/** О самом снимке: что, когда, где; lost — «уже не узнать» */
+export type WhoAsk = 'what' | 'when' | 'where'
+export interface WhoOut { people: {n: number | null; box: number[]; answer: WhoSaid; person?: string; label?: string}[]; what: string; when: string; where: string; lost: WhoAsk[]; collection: string }
 
 export interface Note {
   key: string

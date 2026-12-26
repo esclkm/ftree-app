@@ -6,12 +6,13 @@
 // выполняет запросы по одному, и «проверить и занять место» здесь — одна команда. В базе — отпечаток аккаунта с ключом
 // SESSION_SECRET и время; почт, текстов и адресов нет, строки старше суток стираются.
 export const WAIT = 15 * 60_000, DAY = 86400_000
-const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300, label: 120, when: 200, where: 200 }
+const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300, label: 120, when: 200, where: 200, collection: 200 }
 const MAX_NOTES = 50, MAX_BYTES = 200_000, MAX_BODY = 60_000  // GitHub берёт до 65 536 знаков
 const GITHUB_TIMEOUT = 12_000
 const TYPES = { person: 'Человек', place: 'Место', source: 'Источник', album: 'Альбом', photo: 'Снимок' }
 const MAX_FACES = 150, CR_ID = /^[a-z]{3}-\d{3}-[a-z]{3}-\d{3}$/, PHOTO = /^[0-9a-f]{8}$/
-const SAID = { yes: 'да, это', no: 'нет, это не', is: 'это', unknown: 'не знаю' }
+const SAID = { yes: 'да, это', no: 'нет, это не', is: 'это', unknown: 'не знаю', skip: 'случайный человек' }
+const ABOUT = { what: 'Что', when: 'Когда', where: 'Где' }  // о самом снимке: ответ словами или «уже не узнать» (lost)
 const ID = /^[\w:-]{1,80}$/, PAGE = /^\/(ru|pl|es|en)(\/[\w-][\w.-]{0,150}){1,3}$/
 
 export class Refusal extends Error { constructor(status, code) { super(code); this.status = status; this.code = code } }
@@ -47,8 +48,10 @@ function readWho(x) {
     if ((p.answer === 'yes' || p.answer === 'is') && !person && !label) throw bad()
     return { n: p.n, box: b.map(v => Math.round(v * 1e4) / 1e4), answer: p.answer, person, label }
   })
-  const out = { people, when: text(x.when, 'when'), where: text(x.where, 'where') }
-  return people.length || out.when || out.where ? out : null
+  const lost = x.lost ?? []
+  if (!Array.isArray(lost) || new Set(lost).size !== lost.length || !lost.every(k => typeof k === 'string' && Object.hasOwn(ABOUT, k))) throw bad()
+  const out = { people, what: text(x.what, 'what'), when: text(x.when, 'when'), where: text(x.where, 'where'), lost, collection: text(x.collection, 'collection') }
+  return people.length || lost.length || out.what || out.when || out.where ? out : null
 }
 
 /** Тело запроса → проверенные заметки. Лишнего не обрезаем молча: длинно — отказ, человек сократит сам. */
@@ -88,9 +91,10 @@ export const inTitle = s => s.replace(/\s+/g, ' ').replace(/@/g, '＠').replace(
 // Ответ о снимке — дважды: словами для человека и блоком данных для `rodo photo-answers`. Оба — из одних и тех же проверенных полей,
 // поэтому разойтись не могут. Метку «json ftree-photo» у рамки ставит только сервер: рамки посетителя — «text», и закрыть их
 // текстом нельзя (frame). Обратных кавычек в данных нет (\u0060): блок не закрыть и ими.
-const whoText = w => [...w.people.map(p => `${p.n === null ? 'новый' : p.n} — ${SAID[p.answer]}${p.answer === 'unknown' ? '' : ` ${p.label || p.person || 'он(а)'}`}`),
-  w.when && `Когда: ${w.when}`, w.where && `Где: ${w.where}`].filter(Boolean).join('\n')
-const whoData = n => '```json ftree-photo\n' + JSON.stringify({ v: 1, photo: n.id, ...(n.who ?? { people: [], when: '', where: '' }), comment: n.comment }).replace(/`/g, '\\u0060') + '\n```'
+const whoText = w => [...w.people.map(p => `${p.n === null ? 'новый' : p.n} — ${SAID[p.answer]}${p.answer === 'unknown' || p.answer === 'skip' ? '' : ` ${p.label || p.person || 'он(а)'}`}`),
+  ...Object.entries(ABOUT).map(([k, label]) => (w[k] || w.lost.includes(k)) && `${label}: ${w[k] || 'уже не узнать'}`),
+  w.collection && `Коллекция: ${w.collection}`].filter(Boolean).join('\n')
+const whoData = n => '```json ftree-photo\n' + JSON.stringify({ v: 1, photo: n.id, ...(n.who ?? { people: [], what: '', when: '', where: '', lost: [], collection: '' }), comment: n.comment }).replace(/`/g, '\\u0060') + '\n```'
 
 /** Issue: сверху — что знает сервер (почта, привязка), ниже — слова посетителя, каждое в своей рамке. */
 export function issue({ name, general, notes }, { mail, person, site }) {

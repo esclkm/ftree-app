@@ -14,6 +14,7 @@
 Биографии, фото, «Места и эпохи» и значки выгрузка берёт через Extras — их считает site_export.py (SiteExtras).
 """
 import datetime
+import hashlib
 import json
 import math
 import re
@@ -122,7 +123,7 @@ class Extras:
         return []
 
     def who(self):
-        """«Кто на фото?» (photo_who.collect): снимки, где не все узнаны, — без закрытых паролем; у каждого ещё url, thumb, w, h"""
+        """«Кто на фото?» (photo_who.collect): снимки семьи, спорные и разобранные (state = done), — без закрытых паролем; у каждого ещё url, thumb, w, h"""
         return []
 
     def place_people(self, place_id):
@@ -616,9 +617,16 @@ class Export:
             return _drop_empty({**p, "person": p["person"] if p["person"] in self.tree.people else None,
                                 "name": self.text.clean(p["name"]), "basis": self.text(p["basis"])})
         texts = ("title", "who", "when", "where", "question")
-        return {"schema": "who/1", "photos": [
-            _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state")}, **{k: self.text(x[k]) for k in texts},
-                         "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",)) for x in self.extras.who()]}
+        named = {}  # коллекция: номер — отпечаток названия, как у снимка; он в ссылке, которую посылают родственнику
+
+        def photo(x):
+            if c := x["collection"]:
+                named.setdefault(c, hashlib.sha256(c.encode()).hexdigest()[:8])
+            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, **{k: self.text(x[k]) for k in texts},
+                                "collection": named.get(c), "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",))
+        got = [photo(x) for x in self.extras.who()]
+        return {"schema": "who/1", "collections": [{"id": i, "title": self.text(c)} for c, i in sorted(named.items())],
+                "photos": [x for x in got if x["state"] != "done"], "done": [x for x in got if x["state"] == "done"]}
 
     def research(self):
         """«Что ещё искать» — та же очистка и те же ссылки по номеру, что у текстов источников; нет файла — None."""

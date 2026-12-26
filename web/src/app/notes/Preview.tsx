@@ -87,7 +87,7 @@ function WhoLines({w}: {w: WhoOut}) {
   const t = useT()
   return <ul className="preview-who">
     {w.people.map((p, i) => <li key={p.n ?? `+${i}`}><b>{p.n ?? t('w_new')}</b> — {t(`w_out_${p.answer}`, p.label ?? '')}</li>)}
-    {w.when.trim() && <li><b>{t('w_when')}</b> — {w.when}</li>}
-    {w.where.trim() && <li><b>{t('w_where')}</b> — {w.where}</li>}
+    {(['what', 'when', 'where'] as const).map(k => (w[k].trim() || w.lost.includes(k)) && <li key={k}><b>{t(`w_${k}`)}</b> — {w[k].trim() || t('w_lost')}</li>)}
+    {w.collection && <li><b>{t('w_coll')}</b> — {w.collection}</li>}
   </ul>
 }

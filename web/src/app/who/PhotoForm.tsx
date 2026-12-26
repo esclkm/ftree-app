@@ -39,7 +39,7 @@ export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}
     dispatch(whoActions.mark({id: p.id, box: boxAt(p, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)}))
     setMarking(false)
   }, [marking, dispatch, p])
-  const marks = [...p.people.map(f => ({k: String(f.n), label: String(f.n), box: f.box as number[], done: !!a?.people[f.n], known: f.status === 'known'})),
+  const marks = [...p.people.map(f => ({k: String(f.n), label: String(f.n), box: f.box as number[], done: !!a?.people[f.n], known: f.status === 'known' || f.status === 'skip'})),
     ...added.map((x, i) => ({k: `+${i}`, label: '+', box: x.box, done: !!x.said, known: false}))]
   return <div className="who-form">
     <div className="who-view">
@@ -60,7 +60,7 @@ export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}
     </div>
     <div className="who-rows" ref={rows}>
       {p.question && <p className="who-question"><b>{t('w_question')}:</b> <Md text={p.question} /></p>}
-      {p.who && p.people.some(f => f.status !== 'known') && <p className="who-text"><b>{t('w_known_text')}:</b> <Md text={p.who} /></p>}
+      {p.who && p.people.some(f => f.status !== 'known' && f.status !== 'skip') && <p className="who-text"><b>{t('w_known_text')}:</b> <Md text={p.who} /></p>}
       {p.people.map(f => <Row key={f.n} k={String(f.n)} p={p} face={f} said={a?.people[f.n]} ix={ix} on={cur === String(f.n)} onShow={show}
         onSay={said => dispatch(whoActions.say({id: p.id, n: f.n, said}))} />)}
       {added.map((x, i) => <Row key={`+${i}/${x.box.join()}`} k={`+${i}`} p={p} face={{box: x.box, status: 'unknown'}} said={x.said} ix={ix} on={cur === `+${i}`} onShow={show}
@@ -105,6 +105,10 @@ function Row({k, p, face, said, ix, on, onShow, onSay, onRemove}: RowProps) {
     <p className="who-name">{card ? <Link to={href.person(card.slug)}>{guess}</Link> : guess}</p>
     <div className="who-btns"><button type="button" className="who-btn" onClick={() => say({answer: 'no', ...guessed})}>{t('w_wrong')}</button></div>
   </>
+  else if (face.status === 'skip') body = <>
+    <p className="who-basis">{t('w_out_skip')}</p>
+    <div className="who-btns"><button type="button" className="who-btn" onClick={() => setAsking(true)}>{t('w_other')}</button></div>
+  </>
   else body = <>
     <p className="who-name">{guess ? t('w_is_it', guess) : t('w_who')}</p>
     {guess && face.basis && <p className="who-basis"><b>{t('w_basis')}:</b> <Md text={face.basis} /></p>}
@@ -113,6 +117,7 @@ function Row({k, p, face, said, ix, on, onShow, onSay, onRemove}: RowProps) {
         <button type="button" className="who-btn" onClick={() => say({answer: 'no', ...guessed})}>{t('w_no')}</button></>}
       <button type="button" className={`who-btn${guess ? '' : ' yes'}`} onClick={() => setAsking(true)}>{t('w_other')}</button>
       <button type="button" className="who-btn" onClick={() => say({answer: 'unknown'})}>{t('w_dunno')}</button>
+      <button type="button" className="who-btn" onClick={() => say({answer: 'skip'})}>{t('w_skip')}</button>
     </div>
   </>
   return <section className={`who-row${on ? ' cur' : ''}`} data-n={k}>
@@ -139,9 +144,10 @@ function Ask({maybe, onPick, onWords, onCancel}: {maybe: {id: string; name: stri
 
 function About({p, a}: {p: WhoPhoto; a?: PhotoAnswer}) {
   const t = useT(), dispatch = useAppDispatch()
-  const field = (f: Field, max: number, now?: string) => <label><span>{t(f === 'comment' ? 'w_note' : `w_${f}`)}</span>
+  const field = (f: Field, max: number, now?: string) => <div key={f}><label><span>{t(f === 'comment' ? 'w_note' : `w_${f}`)}</span>
     {now && <small>{t('w_now', plainText(now))}</small>}
     <textarea rows={f === 'comment' ? 3 : 1} maxLength={max} value={a?.[f] ?? ''} placeholder={f === 'comment' ? undefined : t(`w_${f}_ph`)}
       onChange={e => dispatch(whoActions.write({id: p.id, field: f, text: e.target.value}))} /></label>
-  return <section className="who-about">{field('when', 200, p.when)}{field('where', 200, p.where)}{field('comment', 4000)}</section>
+    {f !== 'comment' && p.ask?.includes(f) && <button type="button" className="who-btn" aria-pressed={!!a?.lost.includes(f)} onClick={() => dispatch(whoActions.lose({id: p.id, ask: f}))}>{t('w_lost')}</button>}</div>
+  return <section className="who-about">{(!p.title || p.ask?.includes('what')) && field('what', 200, p.title)}{field('when', 200, p.when)}{field('where', 200, p.where)}{field('comment', 4000)}</section>
 }
