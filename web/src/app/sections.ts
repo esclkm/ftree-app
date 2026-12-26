@@ -13,11 +13,12 @@ export const SECTIONS: Section[] = [
   {label: 'nav_fan', to: '/fan', icon: 'fan', group: 'family'},
   {label: 'nav_people', to: '/people', icon: 'fam', group: 'family', row: 3},
   {label: 'nav_lifelines', to: '/lifelines', icon: 'event', group: 'family', row: 4},
+  {label: 'nav_who', to: '/who', icon: 'person', group: 'family', row: 6},
   {label: 'nav_map', to: '/map', icon: 'map', group: 'places', row: 2},
   {label: 'nav_gallery', to: '/gallery', icon: 'pics', group: 'places', row: 5},
-  {label: 'nav_sources', to: '/sources', icon: 'source', group: 'search', row: 6},
+  {label: 'nav_sources', to: '/sources', icon: 'source', group: 'search', row: 7},
   {label: 'research_title', to: '/sources/next', icon: 'search', group: 'search'},
-  {label: 'nav_news', to: '/news', icon: 'history', group: 'search', row: 7},
+  {label: 'nav_news', to: '/news', icon: 'history', group: 'search', row: 8},
   {label: 'stats_title', to: '/progress', icon: 'stats', group: 'search'},
 ]
 
