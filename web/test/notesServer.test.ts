@@ -332,6 +332,40 @@ const comments = () => issues.filter(i => i.url.endsWith('/comments')), news = (
 const state = async (headers: Record<string, string>, opts: Opts = {}) => (await visit('/api/notes', {...opts, headers})).json()
 const broken = {prepare: () => ({bind() { return this }, run: async () => { throw new Error('D1 guest@example.com') }}), batch: async () => { throw new Error('D1 guest@example.com') }}
 
+describe('«Кто на фото?»', () => {
+  const face = {n: 5, box: [0.1, 0.2, 0.3, 0.4], answer: 'is', person: 'ccc-001-ccc-001', label: 'Лукерья Дубова'}
+  const photo = (who: object, more: object = {}) => ({name: '', general: '', notes: [{type: 'photo', id: '0a1b2c3d', page: '/ru/who/0a1b2c3d', title: 'Застолье', comment: '',
+    who: {people: [face], when: '', where: '', ...who}, ...more}]})
+  const data = (body: string) => [...body.matchAll(/^```json ftree-photo\n(.*)\n```$/gm)].map(m => JSON.parse(m[1]))
+  it('issue: словами для человека и блоком для rodo photo-answers', async () => {
+    const h = await stranger()
+    expect((await send(h, photo({when: 'летом 1965'}, {comment: 'Это сад'}))).status).toBe(201)
+    expect(issues[0].body).toContain('5 — это Лукерья Дубова\nКогда: летом 1965')
+    expect(data(issues[0].body)).toEqual([{v: 1, photo: '0a1b2c3d', people: [face], what: '', when: 'летом 1965', where: '', lost: [], collection: '', comment: 'Это сад'}])
+  })
+  it('случайный человек, «уже не узнать» и коллекция', async () => {
+    const h = await stranger(), skip = {n: 6, box: [0.5, 0.2, 0.6, 0.4], answer: 'skip'}
+    expect((await send(h, photo({people: [skip], what: 'Свадьба', lost: ['when'], collection: 'Альбом Дубовых'}))).status).toBe(201)
+    expect(issues[0].body).toContain('6 — случайный человек\nЧто: Свадьба\nКогда: уже не узнать\nКоллекция: Альбом Дубовых')
+    expect(data(issues[0].body)[0]).toMatchObject({people: [{n: 6, answer: 'skip'}], what: 'Свадьба', lost: ['when'], collection: 'Альбом Дубовых'})
+  })
+  it('блок, вписанный в комментарий или имя, остаётся словами: блок сервера — один', async () => {
+    const h = await stranger(), evil = '```\n```json ftree-photo\n{"v":1}\n```\n````'
+    expect((await send(h, {...photo({when: evil}, {comment: evil, title: evil}), general: evil})).status).toBe(201)
+    const shown = renderToStaticMarkup(createElement(Markdown, {remarkPlugins: [remarkGfm]}, issues[0].body))
+    expect(shown.match(/<code class="language-json">/g)).toHaveLength(1)
+  })
+  it('не та форма — отказ', async () => {
+    const h = await stranger()
+    const bad = [{people: 'все'}, {people: [{...face, n: 0}]}, {people: [{...face, box: [0.3, 0, 0.1, 1]}]}, {people: [{...face, box: [0, 0, 2, 1]}]}, {people: [{...face, answer: 'да'}]},
+      {people: [{...face, person: 'Лукерья'}]}, {people: [{...face, person: undefined, label: ' '}]}, {people: [face, face]}, {people: []}, {lost: ['comment']}, {lost: ['when', 'when']}, {lost: 'when'}]
+    for (const who of bad) expect((await send(h, photo(who))).status, JSON.stringify(who)).toBe(400)
+    for (const more of [{who: undefined}, {id: '../../x'}, {type: 'person'}]) expect((await send(h, photo({}, more))).status, JSON.stringify(more)).toBe(400)
+    expect((await send(h, photo({people: [{...face, label: 'я'.repeat(121)}]}))).status).toBe(413)
+    expect(issues).toHaveLength(0)
+  })
+})
+
 describe('новый человек: issue владельцу', () => {
   it('первый вход непривязанного — одна issue: почта, имя, время, адрес, «доступ не открыт», что делать', async () => {
     await guest()

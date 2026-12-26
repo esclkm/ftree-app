@@ -43,6 +43,7 @@ export interface SiteData {
   profiles: ProfilesFile;
   dates: DatesFile;
   time: TimeFile;
+  who: WhoFile;
 }
 /**
  * Лёгкий список всех для поиска, дерева, «кем приходится» и карты. Заменяет tree_data.js, kin_data.js и map_data.js: один человек — одна запись, разводы — один раз. Всё подробное — в файле человека.
@@ -1601,4 +1602,96 @@ export interface TimePair {
    */
   divorced?: true;
   to?: Year;
+}
+/**
+ * Снимки семьи: photos — где ясно не всё (кто, что, когда, где), done — где ясно всё; номера людей на них. Собирает tools/scripts/photo_who.py; ответы приходят заметкой (functions/_notes.js), их читает tools/scripts/photo_answers.py. Закрытых паролем снимков и имён файлов здесь нет.
+ */
+export interface WhoFile {
+  schema: "who/1";
+  photos: Photo1[];
+  /**
+   * Снимки, о которых известно всё: «Хроника → Семейные снимки».
+   */
+  done: Photo1[];
+  /**
+   * Чей альбом и кто передал — из шапки описи.
+   */
+  collections: {
+    id: string;
+    title: string;
+  }[];
+}
+export interface Photo1 {
+  /**
+   * Постоянный номер снимка: он в адресе /<язык>/who/<id> и в ответе посетителя.
+   */
+  id: string;
+  url: string;
+  thumb: string;
+  /**
+   * Размер картинки url в точках — чтобы вырезать лицо.
+   */
+  w: number;
+  h: number;
+  /**
+   * Что на снимке — из описи.
+   */
+  title?: string;
+  /**
+   * Столбец описи «Кто» — как записан.
+   */
+  who?: string;
+  when?: string;
+  where?: string;
+  /**
+   * Что хотят спросить у родни.
+   */
+  question?: string;
+  /**
+   * todo — кто-то не узнан и догадки нет, guess — есть догадка, place — люди известны, неясно что, когда или где; done — известно всё.
+   */
+  state: "todo" | "guess" | "place" | "done";
+  people: Face[];
+  /**
+   * Кто ещё на снимке по описи или карточкам, но под каким номером — неизвестно.
+   */
+  others?: Id[];
+  /**
+   * О чём ещё спросить, кроме людей.
+   */
+  ask?: ("what" | "when" | "where")[];
+  /**
+   * Номер из collections; нет — снимок не описан.
+   */
+  collection?: string;
+  /**
+   * В описи «где» и «когда» — одной записью: она в when, и на странице это одно поле.
+   */
+  both?: boolean;
+}
+export interface Face {
+  /**
+   * Номер на снимке: выдан один раз и не меняется.
+   */
+  n: number;
+  /**
+   * Лицо в долях ширины и высоты: [x0, y0, x1, y1].
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  box: [number, number, number, number];
+  /**
+   * skip — случайный человек, его не узнать.
+   */
+  status: "known" | "guess" | "unknown" | "skip";
+  person?: Id;
+  /**
+   * Имя словами, если карточки нет.
+   */
+  name?: string;
+  /**
+   * На чём держится догадка.
+   */
+  basis?: string;
 }

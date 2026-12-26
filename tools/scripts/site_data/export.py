@@ -14,6 +14,7 @@
 Биографии, фото, «Места и эпохи» и значки выгрузка берёт через Extras — их считает site_export.py (SiteExtras).
 """
 import datetime
+import hashlib
 import json
 import math
 import re
@@ -119,6 +120,10 @@ class Extras:
         None, "photos": [{"url", "thumb", "year", "year_txt", "desc", "whose", "exact", "note", "source", "rights",
         "link", "section", "era", "addr": cr_id точного места (дом, вуз) или None, "like": «≈ не наше» — {"real", "ours":
         названия на языках, "km", "ours_place": cr_id} или None}]}] — строки как в описях, их чистит выгрузка"""
+        return []
+
+    def who(self):
+        """«Кто на фото?» (photo_who.collect): снимки семьи, спорные и разобранные (state = done), — без закрытых паролем; у каждого ещё url, thumb, w, h"""
         return []
 
     def place_people(self, place_id):
@@ -606,6 +611,23 @@ class Export:
                   for a in self.extras.gallery()]
         return {"schema": "gallery/1", "albums": albums}
 
+    def who(self):
+        """«Кто на фото?» — тексты описи через ту же очистку; имя файла — только в адресе картинки, как у галереи (без номера дома)."""
+        def face(p):
+            return _drop_empty({**p, "person": p["person"] if p["person"] in self.tree.people else None,
+                                "name": self.text.clean(p["name"]), "basis": self.text(p["basis"])})
+        texts = ("title", "who", "when", "where", "question")
+        named = {}  # коллекция: номер — отпечаток названия, как у снимка; он в ссылке, которую посылают родственнику
+
+        def photo(x):
+            if c := x["collection"]:
+                named.setdefault(c, hashlib.sha256(c.encode()).hexdigest()[:8])
+            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, "both": x["both"] or None, **{k: self.text(x[k]) for k in texts},
+                                "collection": named.get(c), "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",))
+        got = [photo(x) for x in self.extras.who()]
+        return {"schema": "who/1", "collections": [{"id": i, "title": self.text(c)} for c, i in sorted(named.items())],
+                "photos": [x for x in got if x["state"] != "done"], "done": [x for x in got if x["state"] == "done"]}
+
     def research(self):
         """«Что ещё искать» — та же очистка и те же ссылки по номеру, что у текстов источников; нет файла — None."""
         r = self.extras.research()
@@ -681,6 +703,7 @@ class Export:
             out["ui.json"] = {"schema": "ui/1", **ui}
         out["dates.json"] = family_dates.collect(self.tree, self.life)
         out["gallery.json"] = self.gallery()
+        out["who.json"] = self.who()
         if research := self.research():
             out["research.json"] = research
         out["review.json"] = self.review()

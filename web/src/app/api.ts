@@ -1,7 +1,7 @@
 // Данные сайта — файлы data/*.json (их пишет tools/scripts/site_data/export.py, форма — web/schema/).
 // RTK Query скачивает файл один раз и держит его, пока он нужен: вернулись к человеку — без нового запроса.
 import {createApi, type BaseQueryFn} from '@reduxjs/toolkit/query/react'
-import type {DatesFile, DocFile, GalleryFile, PersonFile, PlaceFile, ProfilesFile, ProgressFile, ResearchFile, ReviewFile, SiteIndex, SourceFile, TimeFile} from '../data/schema.gen'
+import type {DatesFile, DocFile, GalleryFile, PersonFile, PlaceFile, ProfilesFile, ProgressFile, ResearchFile, ReviewFile, SiteIndex, SourceFile, TimeFile, WhoFile} from '../data/schema.gen'
 
 /** refused — хостинг ответил «нет доступа» (401, 403), а не пропала связь */
 export interface LoadError { status: 'not_found' | 'network' | 'bad_data'; path: string; refused?: true }
@@ -49,6 +49,7 @@ export const api = createApi({
     research: b.query<ResearchFile, string>({query: v => `research.json?v=${encodeURIComponent(v)}`}),  // «Что ещё искать»
     review: b.query<ReviewFile, string>({query: v => `review.json?v=${encodeURIComponent(v)}`}),  // «Сверка»
     progress: b.query<ProgressFile, string>({query: v => `progress.json?v=${encodeURIComponent(v)}`}),  // «Состояние дерева», «Что нового»
+    who: b.query<WhoFile, string>({query: v => `who.json?v=${encodeURIComponent(v)}`}),  // «Кто на фото?»
     // Кто вошёл и можно ли отправить заметку владельцу. Один ответ и для шапки, и для отправки. Проверка входа всегда отвечает JSON;
     // вместо него страница или 404 — её здесь нет (none), «Войти» вело бы в никуда. Отказ — null, сбой связи или хостинга — ошибка: «Войти» остаётся.
     sender: b.query<Me | null, void>({
@@ -73,4 +74,4 @@ export const api = createApi({
     }),
   }),
 })
-export const {useIndexQuery, usePersonQuery, usePlaceQuery, useSourceQuery, useDocQuery, useDatesQuery, useTimeQuery, useGalleryQuery, useResearchQuery, useReviewQuery, useProgressQuery, useProfilesQuery, useSenderQuery} = api
+export const {useIndexQuery, usePersonQuery, usePlaceQuery, useSourceQuery, useDocQuery, useDatesQuery, useTimeQuery, useGalleryQuery, useResearchQuery, useReviewQuery, useProgressQuery, useWhoQuery, useProfilesQuery, useSenderQuery} = api

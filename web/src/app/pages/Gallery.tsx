@@ -113,13 +113,21 @@ function albumHits(a: Album, words: string[], ix: Lookup | undefined, lang: Retu
 type Tab = 'places' | 'houses' | 'events'
 const TABS = [['places', '', 'place', 'gal_places'], ['houses', '/houses', 'home', 'map_tab_houses'], ['events', '/events', 'event', 'gal_events']] as const
 
+/** Вкладки «Хроники»; «Семейные снимки» и «Кто на фото?» — в Who.tsx, у них свой поиск */
+export function GalleryTabs({query = ''}: {query?: string}) {
+  const t = useT(), href = useLinks()
+  return <nav className="chips gal-tabs">{TABS.map(([k, path, ic, key]) =>
+    <NavLink key={k} end className="chip" to={href.at(`/gallery${path}`) + query}><Icon name={ic} />{t(key)}</NavLink>)}
+    <NavLink end className="chip" to={href.at('/gallery/family')}><Icon name="pics" />{t('gal_family')}</NavLink>
+    <NavLink end className="chip" to={href.at('/who')}><Icon name="person" />{t('w_title')}</NavLink></nav>
+}
+
 export function GalleryIndex({tab = 'places'}: {tab?: Tab}) {
   const href = useLinks()
   const t = useT(), lang = useLang(), q = useGallery(), {ix} = useIndex(), period = usePeriod(), search = useSearch()
   const title = TABS.find(x => x[0] === tab)![3]
   useEffect(() => { document.title = `${t(title)} — ${t('nav_gallery')} — ${t('site')}` }, [t, title])
-  const tabs = <nav className="chips gal-tabs">{TABS.map(([k, path, ic, key]) =>
-    <NavLink key={k} end className="chip" to={href.at(`/gallery${path}`) + search.query}><Icon name={ic} />{t(key)}</NavLink>)}</nav>
+  const tabs = <GalleryTabs query={search.query} />
   const head = <><h1 className="page-title">{t('nav_gallery')}</h1>{tabs}<SearchBox q={search.q} set={search.set} ph={t('gal_search')} /></>
   if (tab === 'houses') return <>{head}<section className="card">{ix ? <HousesList ix={ix} words={search.words} /> : <Status state="loading" />}</section></>
   if (q.isError) return <Status state="error" />

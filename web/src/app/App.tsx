@@ -9,6 +9,7 @@ import {createBrowserRouter, Navigate, type RouteObject, RouterProvider} from 'r
 import '../styles/main.scss'
 import './app.scss'
 import './notes/notes.scss'
+import './who/who.scss'
 import {LangRoot} from './LangRoot'
 import {Status} from './Layout'
 import {Oops} from './Oops'
@@ -22,6 +23,7 @@ import {MapPage} from './pages/MapPage'
 import {PersonPage} from './pages/PersonPage'
 import {NewsPage, ProgressPage} from './pages/Progress'
 import {Settings} from './pages/Settings'
+import {FamilyPhotos, WhoList, WhoPage} from './pages/Who'
 import {makeStore} from './store'
 import {Review} from './notes/Review'
 
@@ -43,6 +45,7 @@ export const routes = (index: SiteIndex): RouteObject[] => [
     {path: 'gallery', element: <GalleryIndex />},  // «Хроника»: вкладки Места / Дома / События
     {path: 'gallery/houses', element: <GalleryIndex tab="houses" />},  // до gallery/:slug
     {path: 'gallery/events', element: <GalleryIndex tab="events" />},
+    {path: 'gallery/family', element: <FamilyPhotos />},  // разобранные снимки семьи, по коллекциям (Who.tsx)
     {path: 'gallery/:slug', element: <AlbumPage />},
     {path: 'tree', element: <TreePage />},
     {path: 'map', element: <MapPage />},
@@ -53,6 +56,8 @@ export const routes = (index: SiteIndex): RouteObject[] => [
     {path: 'progress', element: <ProgressPage />},  // «Состояние дерева»: цифры по родам
     {path: 'news', element: <NewsPage />},  // «Что нового»: правки по дням
     {path: 'settings', element: <Settings />},  // кто я, поколения в дереве, язык
+    {path: 'who', element: <WhoList />},  // «Кто на фото?»: снимки, где не все узнаны
+    {path: 'who/:id', element: <WhoPage />},
     {path: 'review', element: <Review />},  // разбор фото — только в режиме заметок (notes/)
     // «Машина времени» — только если включена в ftree.toml ([site] time_machine); в меню её нет
     ...(index.time_machine ? [{path: 'time', element: <Suspense fallback={<Status state="loading" />}><TimePage /></Suspense>}] : []),

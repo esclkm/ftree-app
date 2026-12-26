@@ -1,9 +1,9 @@
 // Отправка заметок владельцу дерева: POST /api/notes (site_assets/functions/_notes.js) → issue в закрытом репозитории.
 // Здесь всё без разметки: что уходит, как прочесть ответ, черновик формы. Кнопка — Send.tsx.
 import type {Lang} from '../../data/schema.gen'
-import {kindLabel, type Note, type NotesState, photoName, type Subject, verdictText} from './model'
+import {kindLabel, type Note, type NotesState, photoName, type Subject, verdictText, type WhoOut} from './model'
 
-export interface OutNote { type: Subject['type']; id: string; page: string; title: string; what?: string; quote?: string; photo?: string; comment: string }
+export interface OutNote { type: Subject['type']; id: string; page: string; title: string; what?: string; quote?: string; photo?: string; who?: WhoOut; comment: string }
 export interface Payload { name: string; general: string; notes: OutNote[]; leave_empty: string }
 export type What = Pick<Payload, 'general' | 'notes'>
 
@@ -18,7 +18,7 @@ export const outgoing = (s: Pick<NotesState, 'general' | 'items'>, lang: Lang): 
   general: s.general,
   notes: s.items.map((n: Note) => ({type: n.subject.type, id: n.subject.id, page: `/${n.lang ?? lang}${n.subject.path}`, title: clip(n.subject.name, 300) ?? '',
     what: clip([kindLabel(n.kind, 'ru'), n.where, n.verdict && verdictText(n.verdict, 'ru')].filter(Boolean).join(' · '), 400),
-    quote: clip(n.text, 3000), photo: n.photo && clip([photoName(n.photo.url), n.photo.source, n.photo.link].filter(Boolean).join(' · '), 400), comment: n.comment})),
+    quote: clip(n.text, 3000), photo: n.photo && clip([photoName(n.photo.url), n.photo.source, n.photo.link].filter(Boolean).join(' · '), 400), who: n.who, comment: n.comment})),
 })
 
 // ---------- что из собранного уйдёт (Preview.tsx) ----------
