@@ -42,16 +42,22 @@ def _cells(line: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
 
 
+# чей альбом и кто передал — строкой в шапке описи; нет её — коллекция называется заголовком описи
+COLLECTION = re.compile(r"^\*\*Коллекция:\*\*\s*(\S.*)$")
+
+
 @functools.cache
 def rows() -> list[dict]:
-    """Все строки таблиц описей: {"inv", "title", "section", "header", "cells"}."""
+    """Все строки таблиц описей: {"inv", "line" (номер строки файла, с нуля), "title", "collection", "section", "header", "cells"}."""
     out = []
     invs = [p for base in (paths.SOURCES, paths.TRANSCRIPTS) if base.exists() for p in base.rglob("00_ОПИСЬ*.md")]
     for inv in sorted(invs):
-        title, section, header = inv.stem, "", None
-        for line in N(inv.read_text(encoding="utf-8")).splitlines():
+        title, section, header, coll = inv.stem, "", None, ""
+        for i, line in enumerate(N(inv.read_text(encoding="utf-8")).split("\n")):
             if line.startswith("# "):
                 title = line[2:].strip()
+            if not coll and header is None and (m := COLLECTION.match(line)):
+                coll = m[1].strip()
             if line.startswith("#"):
                 section, header = line.lstrip("#").strip(), None
                 continue
@@ -64,7 +70,7 @@ def rows() -> list[dict]:
             if header is None:
                 header = cells
                 continue
-            out.append({"inv": inv, "title": title, "section": section, "header": header, "cells": cells})
+            out.append({"inv": inv, "line": i, "title": title, "collection": coll or title, "section": section, "header": header, "cells": cells})
     return out
 
 
@@ -201,26 +207,38 @@ YEAR = re.compile(r"(?<!\d)(1[6-9]\d\d|20[0-3]\d)(?!\d)(-е)?")
 WHEN = ("где и когда", "когда", "год", "дата")          # колонки описи и метки, где записан год снимка
 # скобка о том, кто и когда рассказал («со слов папы, 28.11.2026», «ответ в Телеграме») — это не год снимка
 TOLD = re.compile(r"\([^()]*(?:слов|ответ|папа,|мама,|Павел|присыл|Телеграм|А\d\d)[^()]*\)|\*[^*]*\*")
+# день, когда снимок прислали или о нём рассказали, — не год съёмки. В имени файла: «…_мамин-архив-2026-12-15»,
+# «…_присылка-Имени-Фамилии_2026-12-23-3», «2026-12-24_Имя-Фамилия_Viber_1-…». Дата снимка стоит
+# отдельно, после «_»: «…_могила_2026-11-07», «семейный-архив_1985-08-02»; у метрики — впереди: «1827-10-16_брак_…».
+SENT = re.compile(r"(?:^|_)(?:присылка-[^_]*?[-_]?\d{4}-\d{2}-\d{2}|[^_\d]*архив-20[2-9]\d-\d{2}-\d{2}).*$|"
+                  r"^\d{4}-\d{2}-\d{2}(?=_.*_(?:viber|telegram|whatsapp)(?:_|$))", re.I)
+# в описи: «та же одежда, что на присылка-2026-11-28-архив-37», «со слов Анны 26.12.2026», «Подтвердил Иван 25.09.2026»
+SENT_IN_TEXT = re.compile(r"присылка-\d{4}-\d{2}-\d{2}[\w-]*|(?:со слов|подтверди)[^.;,()]*?\d{1,2}\.\d{2}\.\d{4}", re.I)
 ABOUT = re.compile(r"(?:около|≈|ок\.)\s*(1[6-9]\d\d|20[0-3]\d)(?!\d)", re.I)
 SAME_AS = re.compile(r"как на (?:снимке )?(\d+)")
 
 
+def _shot(text: str) -> str:
+    """Текст без дат присылки и рассказа — остаётся то, что сказано о самой съёмке."""
+    return SENT_IN_TEXT.sub(" ", TOLD.sub(" ", text or ""))
+
+
 def _year_in(text: str) -> int | None:
     """Первый год в тексте; «1960-е» — середина десятилетия (1965)."""
-    m = YEAR.search(TOLD.sub(" ", text or ""))
+    m = YEAR.search(_shot(text))
     return (int(m[1]) + 5 if m[2] else int(m[1])) if m else None
 
 
 def year(name: str, inf: dict | None = None, _depth: int = 0) -> int | None:
     """Год снимка — чтобы ставить фото человека по времени. Откуда: колонка описи «Где и когда» / «Год», дата в
-    выгрузке дерева или в самом файле; затем год в имени файла («…_1985-08-02_…»); затем подпись. «Как на 34» —
+    выгрузке дерева или в самом файле; затем год в имени файла («…_1985-08-02_…»); затем подпись. Дата присылки — не год (SENT). «Как на 34» —
     год снимка 34 той же присылки. Нет нигде — None (такие снимки идут в конец)."""
     inf = inf if inf is not None else info(name)
     rows_ = (inf or {}).get("rows", [])
     for h, v in rows_:
         if h.strip().lower().startswith(WHEN) and (y := _year_in(v)):
             return y
-    stem = re.sub(r"_присылка-\d{4}-\d{2}-\d{2}.*$", "", Path(name).stem)
+    stem = SENT.sub("", N(Path(name).stem))
     stem = re.sub(r"^I\d+_\d+_", "", stem)            # номер человека из выгрузки MyHeritage — не год
     if (y := _year_in(stem.replace("_", " "))):
         return y
@@ -230,9 +248,19 @@ def year(name: str, inf: dict | None = None, _depth: int = 0) -> int | None:
                 kind = f"-{m[2]}" if m[2] else ""
                 return year(f"x_присылка-{m[1]}{kind}-{int(s[1])}.jpg", _depth=1)
     for h, v in rows_:                                 # «около 1968» в любой колонке («Кто»…) — оценка по возрасту детей
-        if (m := ABOUT.search(TOLD.sub(" ", v))):
+        if (m := ABOUT.search(_shot(v))):
             return int(m[1])
     return _year_in((inf or {}).get("caption", ""))
+
+
+def year_is_rough(name: str, y: int | None, inf: dict | None = None) -> bool:
+    """Год снимка — оценка: «1960-е» (середина, 1965), «ок. 1965», «предп.», «1970-80е». Точный — только написанный сам по себе."""
+    if not y:
+        return False
+    inf = inf if inf is not None else info(name)
+    text = _shot(" ".join([N(Path(name).stem).replace("_", " "), (inf or {}).get("caption", ""), *(v for _, v in (inf or {}).get("rows", []))]))
+    sure = re.search(rf"(?<!\d){y}(?!\d|-?е|[-–]\d0-?е)", text)
+    return not sure or bool(re.search(rf"(?:около|ок\.?|≈|~|вероятно|предп\.?)\s*(?:зимы|весны|лета|осени)?\s*{y}", text, re.I))
 
 
 def main(argv: list[str]) -> None:

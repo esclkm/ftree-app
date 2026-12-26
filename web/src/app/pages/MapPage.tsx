@@ -11,6 +11,7 @@ import {Link, useLocation, useNavigate} from 'react-router'
 import {Icon} from '../../components/Icon'
 import {usePlaceQuery} from '../api'
 import {nameIn, useLang, useT} from '../i18n'
+import {mapTiles} from '../mapTiles'
 import {PhotoStrip} from '../PlacePhotos'
 import {WhoWhat} from '../PlaceParts'
 import {type IndexPlace, type Lookup, useIndex, useLinks} from '../useIndex'
@@ -27,8 +28,7 @@ export function MapPage() {
     const m = L.map(box.current)
     // мир (256 точек в высоту на первом приближении) не короче окна — без серых полос сверху и снизу на телефоне
     m.setMinZoom(Math.max(0, Math.ceil(Math.log2(box.current.clientHeight / 256))))
-    // адрес сайта картинкам карты: без него OpenStreetMap отвечает «Access blocked»
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap', referrerPolicy: 'strict-origin'}).addTo(m)
+    mapTiles().addTo(m)
     // дома — только во вкладке «Дома» раздела «Хроника», на общей карте их нет
     const pts = ix.index.places.filter(p => p.type !== 'house' && p.lat !== undefined && p.lng !== undefined).map(p => ({p, lat: p.lat!, lng: p.lng!}))
     // близкие точки — одной группой с числом мест (деревни Брестчины в мелком масштабе сливались в пятно); ближе — распадаются

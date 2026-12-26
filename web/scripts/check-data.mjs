@@ -9,8 +9,8 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SCHEMA = join(dirname(fileURLToPath(import.meta.url)), '..', 'schema')
-const KIND = [[/^index\.json$/, 'index'], [/^ui\.json$/, 'ui'], [/^gallery\.json$/, 'gallery'], [/^dates\.json$/, 'dates'], [/^research\.json$/, 'research'],
-  [/^review\.json$/, 'review'], [/^progress\.json$/, 'progress'], [/^people\//, 'person'], [/^places\//, 'place'], [/^sources\//, 'source'], [/^docs\//, 'doc'],
+const KIND = [[/^index\.json$/, 'index'], [/^ui\.json$/, 'ui'], [/^gallery\.json$/, 'gallery'], [/^dates\.json$/, 'dates'], [/^time\.json$/, 'time'], [/^research\.json$/, 'research'],
+  [/^review\.json$/, 'review'], [/^progress\.json$/, 'progress'], [/^who\.json$/, 'who'], [/^people\//, 'person'], [/^places\//, 'place'], [/^sources\//, 'source'], [/^docs\//, 'doc'],
   [/^private\/profiles\.json$/, 'profiles']]
 
 /** Ошибки по всем файлам папки data (пусто — всё по схеме) и сколько файлов проверено. */

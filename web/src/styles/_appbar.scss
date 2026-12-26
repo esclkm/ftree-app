@@ -5,8 +5,8 @@
 .appbar {
   position: sticky; top: 0; z-index: 1000; display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap;
   padding: 8px 16px; background: var(--surface-1); box-shadow: 0 1px 0 var(--outline);
-  nav { display: flex; gap: 4px; flex-wrap: wrap; }
-  nav a {
+  > nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  > nav a {
     display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 20px; color: var(--muted); font-weight: 500; font-size: 14px;
     &:hover { background: var(--surface-2); text-decoration: none; }
     &.on { background: var(--secondary-container); color: var(--on-secondary-container); }
@@ -36,37 +36,56 @@
 }
 
 // узкий экран компьютера: шапка в одну строку на всех языках — сначала теснее, потом разделы без значков (подписи остаются)
-@media (min-width: 701px) and (max-width: 1400px) {
-  .appbar { gap: 8px 12px; nav { gap: 2px; } nav a { padding: 8px; } }
+@media (min-width: 701px) and (max-width: 1680px) {
+  .appbar { gap: 8px 12px; > nav { gap: 2px; } > nav a { padding: 8px; } }
   .brand { margin-right: 0; }
 }
-@media (min-width: 701px) and (max-width: 1240px) {
-  .appbar { padding: 8px 12px; nav a .ic { display: none; } }
+@media (min-width: 701px) and (max-width: 1560px) {
+  .appbar { padding: 8px 12px; > nav a .ic { display: none; } }
   .notes-btn .ic { display: none; }
 }
+// планшет боком: девять разделов рядом с именем вошедшего
+@media (min-width: 701px) and (max-width: 1320px) {
+  .appbar { column-gap: 8px; > nav { gap: 0; } > nav a { padding: 8px 6px; font-size: 13.5px; } }
+}
+@media (min-width: 701px) and (max-width: 1220px) {
+  .account-btn span, .brand .ic { display: none; }  // имя — только значком, название — без значка: как на телефоне
+  .appbar > nav a { padding: 8px 5px; font-size: 13px; }
+}
 
-// телефон: первая строка — название и язык; вторая — шесть разделов на всю ширину, значок и подпись под ним
+// меню разделов (SiteMenu.tsx) — только на телефоне
+.menu { display: none; }
+
+// телефон: одна строка — название, вход, кнопка меню; разделы, язык и «Настройки» — в списке под шапкой
 @include phone {
-  .appbar {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand actions" "nav nav"; gap: 2px 8px; padding: 6px 8px 4px;
-    // колонки — по длине подписи («Линии жизни» шире «Фото»), всё — в одну строку
-    nav { grid-area: nav; display: grid; grid-template-columns: repeat(7, minmax(0, auto)); justify-content: space-between; gap: 2px; }
-    nav a { flex-direction: column; justify-content: flex-start; gap: 2px; padding: 5px 6px 4px; border-radius: 12px; min-width: 0; }
-    nav a span { font-size: 10px; line-height: 1.15; text-align: center; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-    nav a .ic { width: 22px; height: 22px; }
-    transition: transform .22s ease, box-shadow .22s;
-    // прокрутили вниз: видно только меню (Layout.tsx, useCompactBar) — значки и подписи мельче, полоска тоньше
-    &.compact { box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
-      .brand, .actions { opacity: 0; pointer-events: none; }
-      // мельче — через scale: высота шапки в раскладке та же, иначе страница сдвигается и прокрутка скачет
-      nav a { transform: scale(.9); } }
-    nav a { transition: transform .22s; }
-    .brand, .actions { transition: opacity .18s; }
-  }
-  .brand { grid-area: brand; margin-right: 0; min-width: 0; overflow: hidden; font-size: 18px; .ic { width: 24px; height: 24px; } }
-  #lang { padding: 4px 6px; font-size: 13px; }
-  .setlink { width: 28px; height: 28px; }
-  .actions { grid-area: actions; margin-left: 0; }
-  .account-btn { height: 28px; padding: 0 8px 0 5px; font-size: 13px; span { display: none; } }
-  button.account-btn { padding: 0 8px; }
+  $bar: 52px;
+  .appbar { flex-wrap: nowrap; gap: 8px; height: $bar; box-sizing: border-box; padding: 0 8px;
+    > nav, #lang, .setlink { display: none; } }
+  .brand { flex: none; margin: 0 auto 0 4px; font-size: 18px; .ic { display: none; } }  // без значка: место — названию раздела на кнопке
+  .account-btn { height: 40px; padding: 0 10px 0 7px; span { display: none; } }
+  button.account-btn { padding: 0 9px; }
+  // окошко вошедшего — от правого края шапки, а не от своей кнопки: она теперь не крайняя
+  .actions .popover { position: static; }
+  .actions .popover:last-child .popover-body { top: calc(100% + 4px); right: 8px; }
+
+  .menu { display: block; min-width: 0; }
+  .menu-btn { display: flex; align-items: center; gap: 2px; width: 100%; height: 40px; padding: 0 6px 0 10px; border: 0; border-radius: 10px; cursor: pointer;
+    font: 500 15px var(--f-body); background: var(--secondary-container); color: var(--on-secondary-container);
+    span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ic { flex: none; width: 20px; height: 20px; transform: rotate(90deg); transition: transform .2s; }  // стрелка «вниз»
+    &[aria-expanded="true"] .ic { transform: rotate(-90deg); } }
+  .menu-back { position: fixed; inset: $bar 0 0; background: var(--scrim); }
+  .menu-list { position: absolute; top: 100%; left: 0; right: 0; max-height: calc(100vh - #{$bar}); max-height: calc(100dvh - #{$bar}); box-sizing: border-box;
+    overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px calc(12px + env(safe-area-inset-bottom)); background: var(--card); box-shadow: var(--shadow-2);
+    ul { list-style: none; margin: 0; padding: 0; }
+    h2 { margin: 0; padding: 12px 12px 4px; font: 500 13px var(--f-body); color: var(--muted); }
+    a { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 0 12px; border-radius: 12px; font-size: 16px; color: var(--on-surface);
+      .ic { flex: none; width: 22px; height: 22px; color: var(--muted); }
+      &:hover { text-decoration: none; background: var(--surface-2); }
+      &.on { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 700; .ic { color: inherit; } } } }
+  .menu-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--outline); }
+  .menu-langs { display: flex; gap: 8px; padding: 0 4px 6px;
+    button { flex: 1; min-height: 44px; border: 1px solid var(--outline); border-radius: 10px; background: none; color: var(--on-surface); font: 500 15px var(--f-body); cursor: pointer;
+      &[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; font-weight: 700; } } }
+  body:has(.menu-list) { overflow: hidden; }  // список открыт — страница под ним не прокручивается
 }

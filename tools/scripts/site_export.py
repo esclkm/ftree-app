@@ -56,6 +56,7 @@ from site_data.life import WHERE_COL, life_year  # noqa: E402,F401
 from site_data.privacy import EMAIL, PHONE, Privacy, audio_source, closed_document, is_audio, no_contacts, unpublished  # noqa: E402,F401
 
 OUT = paths.SITE_EXPORT
+DATA_ONLY = __name__ == "__main__" and "--data" in sys.argv[1:]
 if __name__ == "__main__" and "--out" in sys.argv:  # до чтения дерева: фото пишутся в OUT по ходу
     OUT = Path(sys.argv[sys.argv.index("--out") + 1]).resolve()
 
@@ -395,6 +396,10 @@ nav_tree|Дерево|Drzewo|Árbol|Tree
 nav_map|Карта|Mapa|Mapa|Map
 nav_people|Люди|Osoby|Personas|People
 nav_sources|Источники|Źródła|Fuentes|Sources
+nav_fan|Веер|Wachlarz|Abanico|Fan
+nav_menu|Меню|Menu|Menú|Menu
+nav_places|Места и история|Miejsca i historia|Lugares e historia|Places and history
+nav_search|Поиски|Poszukiwania|Búsquedas|Research
 share|Поделиться ссылкой|Udostępnij link|Compartir enlace|Share link
 copied|Ссылка скопирована — её можно отправить|Link skopiowany — można go wysłać|Enlace copiado — ya puede enviarlo|Link copied — you can send it
 ru_note|Тексты на этой странице — на русском.|Teksty na tej stronie są po rosyjsku — użyj funkcji „Przetłumacz” w przeglądarce.|Los textos de esta página están en ruso — use «Traducir» en su navegador.|Texts on this page are in Russian — use your browser's Translate button.
@@ -521,6 +526,7 @@ no_branch|Прочие люди|Inne osoby|Otras personas|Other people
 nav_gallery|Хроника|Kronika|Crónica|Chronicle
 gal_intro|Старые снимки мест, где жили предки, и времени, в котором они жили. Это иллюстрации «как там было», а не фото наших родных — если в подписи не сказано иное.|Stare zdjęcia miejsc, w których żyli przodkowie, i czasów, w których żyli. To ilustracje „jak tam było”, a nie zdjęcia naszych krewnych — chyba że podpis mówi inaczej.|Fotos antiguas de los lugares donde vivieron los antepasados y de su época. Son ilustraciones de «cómo era», no fotos de nuestros familiares, salvo que el pie de foto diga lo contrario.|Old photos of the places where our ancestors lived and of their times. They show “what it was like” — they are not photos of our relatives unless the caption says so.
 gal_places|Места|Miejsca|Lugares|Places
+gal_family|Семейные снимки|Zdjęcia rodzinne|Fotos de la familia|Family photos
 gal_events|События|Wydarzenia|Eventos|Events
 gal_tabs_intro|Места, где жила семья, её дома и события её времени — каждое своей страницей.|Miejsca, w których żyła rodzina, jej domy i wydarzenia jej czasów — każde na osobnej stronie.|Los lugares donde vivió la familia, sus casas y los acontecimientos de su época, cada uno en su propia página.|The places where the family lived, its homes and the events of its time — each on its own page.
 gal_themes|Время и события|Czasy i wydarzenia|Épocas y acontecimientos|Times and events
@@ -870,10 +876,12 @@ nk_state|Государства по годам|Państwa według lat|Estados por
 nk_para|Абзац|Akapit|Párrafo|Paragraph
 nk_quote|Цитата|Cytat|Cita|Quote
 nk_photo|Фото|Zdjęcie|Foto|Photo
+nk_who|Кто на фото|Kto jest na zdjęciu|Quién está en la foto|Who is in the photo
 nt_person|человек|osoba|persona|person
 nt_place|место|miejsce|lugar|place
 nt_source|источник|źródło|fuente|source
 nt_album|альбом фото|album zdjęć|álbum de fotos|photo album
+nt_photo|снимок|zdjęcie|foto|photo
 n_md_title|Заметки к родословной — {0}|Notatki do drzewa genealogicznego — {0}|Notas para el árbol genealógico — {0}|Family tree notes — {0}
 n_md_intro|Правки, собранные на сайте. Поправь исходники по правилам CLAUDE.md проекта (источник → карточка → биография), потом проверки. Человек, место, источник — по номеру (`cr_id` в свойствах карточки в `3_research/tree/`); биография — по пути; фото — по имени файла (на сайте пробелы и знаки стали `_`, длинное имя обрезано до 80 знаков) — в `media` карточек и в `1_sources/`. Цитата — текст, как он был на сайте в момент заметки.|Poprawki zebrane na stronie. Popraw źródła według zasad CLAUDE.md projektu (źródło → karta → biografia), potem kontrole. Osoba, miejsce, źródło — po numerze (`cr_id` we właściwościach karty w `3_research/tree/`); biografia — po ścieżce; zdjęcie — po nazwie pliku (na stronie spacje i znaki zamieniono na `_`, długą nazwę skrócono do 80 znaków) — w `media` kart i w `1_sources/`. Cytat — tekst taki, jaki był na stronie w chwili notatki.|Correcciones reunidas en el sitio. Corrige las fuentes según las reglas de CLAUDE.md del proyecto (fuente → ficha → biografía) y luego las comprobaciones. Persona, lugar, fuente: por número (`cr_id` en las propiedades de la ficha en `3_research/tree/`); biografía: por la ruta; foto: por el nombre del archivo (en el sitio los espacios y signos pasaron a `_`, un nombre largo se corta a 80 caracteres), en `media` de las fichas y en `1_sources/`. La cita es el texto tal como estaba en el sitio al tomar la nota.|Corrections collected on the site. Fix the sources following the project's CLAUDE.md rules (source → card → biography), then run the checks. Person, place, source — by number (`cr_id` in the card properties in `3_research/tree/`); biography — by path; photo — by file name (on the site spaces and signs became `_`, a long name is cut to 80 characters) — in the cards' `media` and in `1_sources/`. A quote is the text as it was on the site when the note was made.
 n_md_page|Страница|Strona|Página|Page
@@ -974,6 +982,140 @@ nr_from|Откуда|Skąd|De dónde|Source
 nr_file|Файл|Plik|Archivo|File
 nr_write|Дописать словами|Dopisz słowami|Escribir con palabras|Add in words
 nr_keys|← → листать · 1–6 оценить и дальше · Enter — написать, что именно не так|← → przewijaj · 1–6 oceń i dalej · Enter — napisz, co dokładnie jest nie tak|← → pasar · 1–6 valorar y seguir · Enter: escribir qué está mal exactamente|← → browse · 1–6 rate and move on · Enter — write what exactly is wrong
+tm_title|Машина времени|Wehikuł czasu|Máquina del tiempo|Time machine
+tm_who|Кто вы в этом дереве?|Kim jesteś w tym drzewie?|¿Quién es usted en este árbol?|Who are you in this tree?
+tm_mine|Мой род|Mój ród|Mi familia|My family
+tm_wife|Род жены|Ród żony|Familia de mi esposa|My wife's family
+tm_husband|Род мужа|Ród męża|Familia de mi esposo|My husband's family
+tm_spouse|Род супруга|Ród małżonka|Familia de mi cónyuge|My spouse's family
+tm_both|Оба рода|Oba rody|Las dos familias|Both families
+tm_other|Другой человек…|Inna osoba…|Otra persona…|Someone else…
+tm_line_of|Род: {0}|Ród: {0}|Familia: {0}|Family: {0}
+tm_siblings|с братьями и сёстрами|z rodzeństwem|con hermanos y hermanas|with brothers and sisters
+tm_no_spouse|Супруг или супруга в дереве не записаны|W drzewie nie ma zapisanego małżonka|En el árbol no figura ningún cónyuge|No spouse is recorded in the tree
+tm_years|Годы|Lata|Años|Years
+tm_earlier|раньше|wcześniej|antes|earlier
+tm_later|позже|później|después|later
+tm_count|Живы в эти годы: {0}|Żyjący w tych latach: {0}|Vivos en estos años: {0}|Alive in these years: {0}
+tm_count_likely|ещё предположительно: {0}|przypuszczalnie jeszcze: {0}|probablemente otros: {0}|presumably also: {0}
+tm_dashed|пунктир — годы примерные|linia przerywana — lata przybliżone|línea discontinua: años aproximados|dashed — years are approximate
+tm_boxes|В одном квадратике — одна семья: муж, жена и их дети. Квадратики собраны по веткам: у каждого деда и каждой бабушки ветка своя|Jeden kwadrat to jedna rodzina: mąż, żona i ich dzieci. Kwadraty są ułożone według gałęzi: każdy dziadek i każda babcia ma swoją|Cada recuadro es una familia: marido, esposa e hijos. Los recuadros van por ramas: cada abuelo y cada abuela tiene la suya|One box is one family: husband, wife and their children. Boxes are grouped by branch: each grandparent has their own
+tm_branch|Ветка: {0}|Gałąź: {0}|Rama: {0}|Branch: {0}
+tm_path|Дальше по линии: {0}|Dalej w linii: {0}|La línea sigue: {0}|The line goes on: {0}
+tm_beside|Брат или сестра: {0}|Brat lub siostra: {0}|Hermano o hermana: {0}|Sibling: {0}
+tm_nobody|За эти годы в этом роду никого не знаем|Z tych lat nie znamy nikogo z tego rodu|No conocemos a nadie de esta familia en estos años|We know of no one in this family in these years
+tm_pair_by|Женаты не позже {0} года|Małżeństwo najpóźniej od {0} roku|Casados a más tardar en {0}|Married no later than {0}
+tm_pair_unknown|Год свадьбы неизвестен|Rok ślubu nieznany|Año de la boda desconocido|Wedding year unknown
+tm_nodate|Когда жил, неизвестно|Nie wiadomo, kiedy żyli|No se sabe cuándo vivieron|Not known when they lived
+tm_events|События семьи за эти годы|Wydarzenia rodzinne w tych latach|Sucesos familiares de estos años|Family events in these years
+tm_no_events|Записей за эти годы нет|Brak zapisów z tych lat|No hay registros de estos años|No records from these years
+tm_age_one|{0} год|{0} rok|{0} año|{0} year old
+tm_age_few|{0} года|{0} lata|{0} años|{0} years old
+tm_age_many|{0} лет|{0} lat|{0} años|{0} years old
+tm_born_m|родился в {0}|urodzony w {0}|nacido en {0}|born in {0}
+tm_born_f|родилась в {0}|urodzona w {0}|nacida en {0}|born in {0}
+tm_died_m|умер в {0}|zmarł w {0}|falleció en {0}|died in {0}
+tm_died_f|умерла в {0}|zmarła w {0}|falleció en {0}|died in {0}
+tm_fate|судьба в эти годы неизвестна|losy w tych latach nieznane|no se sabe qué fue de su vida en estos años|fate in these years unknown
+tm_likely_m|предположительно ещё жив: точной записи нет|przypuszczalnie jeszcze żył: brak pewnego zapisu|probablemente aún vivía: no hay registro seguro|presumably still alive: no firm record
+tm_likely_f|предположительно ещё жива: точной записи нет|przypuszczalnie jeszcze żyła: brak pewnego zapisu|probablemente aún vivía: no hay registro seguro|presumably still alive: no firm record
+tm_photo_year|снимок {0} года|zdjęcie z {0} roku|foto de {0}|photo from {0}
+tm_photo_undated|год снимка неизвестен|rok zdjęcia nieznany|año de la foto desconocido|photo year unknown
+tm_not_here|За эти годы о человеке ничего сказать нельзя — выберите другие|O tych latach nic nie można powiedzieć — wybierz inne|No se puede decir nada de estos años; elija otros|Nothing can be said about these years — pick others
+tm_basis_card|Год рождения в источнике примерный|Rok urodzenia w źródle jest przybliżony|El año de nacimiento en la fuente es aproximado|The birth year in the source is approximate
+tm_basis_kin|Год рождения — оценка по годам родни, плюс-минус {0} лет|Rok urodzenia oszacowany według lat krewnych, plus minus {0} lat|Año de nacimiento estimado por los años de parientes, {0} años más o menos|Birth year estimated from the years of relatives, give or take {0} years
+tm_basis_none|Год рождения неизвестен: известно только, что тогда человек жил|Rok urodzenia nieznany: wiadomo tylko, że wtedy żył|Año de nacimiento desconocido: solo se sabe que vivía entonces|Birth year unknown: we only know the person was alive then
+tm_lived|Где жил|Gdzie mieszkał|Dónde vivía|Where they lived
+tm_work|Чем занимался|Czym się zajmował|A qué se dedicaba|What they did
+tm_now|Что случилось за эти годы|Co się wydarzyło w tych latach|Qué ocurrió en estos años|What happened in these years
+tm_before|Что было раньше: {0}|Co było wcześniej: {0}|Qué hubo antes: {0}|What came before: {0}
+tm_since|с {0}|od {0}|desde {0}|since {0}
+tm_where|Кто где был|Kto gdzie był|Quién estaba dónde|Who was where
+tm_places|Места|Miejsca|Lugares|Places
+tm_moves|Переезды и отъезды|Przeprowadzki i wyjazdy|Mudanzas y viajes|Moves and departures
+tm_move_move|переезд|przeprowadzka|mudanza|move
+tm_move_temp|временный отъезд|wyjazd czasowy|partida temporal|temporary departure
+tm_move_back|возвращение|powrót|regreso|return
+tm_temp|временно|czasowo|temporalmente|temporarily
+tm_presumed|предположительно|przypuszczalnie|probablemente|presumably
+tm_carried_m|предположительно: жил здесь до этого ({0}), записи за {1} нет|przypuszczalnie: mieszkał tu wcześniej ({0}), brak zapisu z lat {1}|probablemente: vivía aquí antes ({0}), no hay registro de {1}|presumably: lived here before ({0}), no record for {1}
+tm_carried_f|предположительно: жила здесь до этого ({0}), записи за {1} нет|przypuszczalnie: mieszkała tu wcześniej ({0}), brak zapisu z lat {1}|probablemente: vivía aquí antes ({0}), no hay registro de {1}|presumably: lived here before ({0}), no record for {1}
+tm_by_kin|предположительно, по записям родни: своей записи за {0} нет|przypuszczalnie, według zapisów krewnych: brak własnego zapisu z lat {0}|probablemente, según registros de parientes: no hay registro propio de {0}|presumably, from relatives' records: no record of their own for {0}
+tm_where_unknown|Где был, неизвестно|Nie wiadomo, gdzie byli|No se sabe dónde estaban|Not known where they were
+tm_map_legend|Число — сколько наших там было; белый кружок — предположительно. Соседние места собраны в один кружок: нажмите, чтобы раскрыть. Места без точных координат — только в списке|Liczba — ilu naszych tam było; białe kółko — przypuszczalnie. Sąsiednie miejsca są w jednym kółku: kliknij, aby je rozdzielić. Miejsca bez współrzędnych — tylko na liście|El número indica cuántos de los nuestros estaban allí; círculo blanco: probablemente. Los lugares cercanos van en un solo círculo: púlselo para abrirlo. Los lugares sin coordenadas aparecen solo en la lista|The number shows how many of ours were there; white circle — presumably. Nearby places share one circle: press it to open. Places without coordinates are only in the list
+tm_map_lines|Стрелка — откуда и куда, пунктир — временный отъезд. ⇄ на кружке — путь между местами внутри него|Strzałka — skąd i dokąd, przerywana — wyjazd czasowy. ⇄ na kółku — droga między miejscami wewnątrz niego|Flecha: de dónde a dónde; discontinua: partida temporal. ⇄ en el círculo: camino entre lugares dentro de él|Arrow — from where to where, dashed — temporary departure. ⇄ on a circle — a trip between places inside it
+tm_shots|Снимки этих лет|Zdjęcia z tych lat|Fotos de estos años|Photos from these years
+tm_shots_near|Снимков этих лет нет, ближайшие по годам|Brak zdjęć z tych lat, najbliższe w czasie|No hay fotos de estos años; las más cercanas|No photos from these years, the closest ones
+tm_shot_maybe|он ли это, под вопросом|nie ma pewności, czy to ta osoba|no es seguro que sea esa persona|not certain it is this person
+tm_views|Как тогда выглядели эти места|Jak wtedy wyglądały te miejsca|Cómo eran entonces estos lugares|What these places looked like then
+tm_unknown|Неизвестно|Nie wiadomo|No se sabe|Not known
+tm_more|Показать ещё {0}|Pokaż jeszcze {0}|Mostrar {0} más|Show {0} more
+tm_find|Имя человека|Imię i nazwisko|Nombre de la persona|Person's name
+tm_low|источник ненадёжный|źródło niepewne|fuente poco fiable|unreliable source
+nav_who|Кто на фото?|Kto to?|¿Quién es?|Who is it?
+w_title|Кто на фото?|Kto jest na zdjęciu?|¿Quién está en la foto?|Who is in the photo?
+w_card|Снимки, где узнаны не все. Помогите назвать людей.|Zdjęcia, na których nie wszyscy są rozpoznani. Pomóż nazwać osoby.|Fotos donde falta reconocer a alguien. Ayude a poner nombres.|Photos where not everyone is recognised. Help us name the people.
+w_intro|У людей на снимках стоят номера. Откройте снимок и скажите, кто под каким номером. Знаете не всех — ответьте про тех, кого знаете.|Osoby na zdjęciach mają numery. Otwórz zdjęcie i powiedz, kto jest pod którym numerem. Nie znasz wszystkich — odpowiedz o tych, których znasz.|Las personas de las fotos llevan números. Abra una foto y diga quién es cada número. Si no conoce a todos, responda por los que conozca.|People in the photos have numbers. Open a photo and tell us who is who. If you do not know everyone, answer for those you do.
+w_all|Все|Wszystkie|Todas|All
+w_todo|Ещё не узнаны|Jeszcze nierozpoznane|Sin reconocer|Not recognised yet
+w_guess|Есть догадка|Jest przypuszczenie|Hay una suposición|There is a guess
+w_place|Когда и где?|Kiedy i gdzie?|¿Cuándo y dónde?|When and where?
+w_search|Найти: имя, место, год…|Szukaj: imię, miejsce, rok…|Buscar: nombre, lugar, año…|Search: name, place, year…
+w_none|Сейчас все снимки разобраны.|Wszystkie zdjęcia są już opisane.|Ahora mismo no queda ninguna foto por reconocer.|All the photos are sorted for now.
+w_untitled|Снимок без подписи|Zdjęcie bez podpisu|Foto sin título|Untitled photo
+w_answered|Ваших ответов: {0}|Twoich odpowiedzi: {0}|Sus respuestas: {0}|Your answers: {0}
+w_people_n|Людей: {0}|Osób: {0}|Personas: {0}|People: {0}
+w_back|Все снимки|Wszystkie zdjęcia|Todas las fotos|All photos
+w_prev|Предыдущий|Poprzednie|Anterior|Previous
+w_next|Следующий снимок|Następne zdjęcie|Foto siguiente|Next photo
+w_bigger|Крупнее|Powiększ|Ampliar|Larger
+w_smaller|Мельче|Pomniejsz|Reducir|Smaller
+w_mark|Отметить ещё одного человека|Zaznacz jeszcze jedną osobę|Marcar a otra persona|Mark one more person
+w_mark_on|Нажмите на лицо на снимке|Dotknij twarzy na zdjęciu|Toque la cara en la foto|Tap the face in the photo
+w_cancel|Отмена|Anuluj|Cancelar|Cancel
+w_known_text|По описанию снимка|Według opisu zdjęcia|Según la descripción de la foto|From the photo description
+w_question|Вопрос|Pytanie|Pregunta|Question
+w_who|Кто это?|Kto to?|¿Quién es?|Who is this?
+w_is_it|Это {0}?|Czy to {0}?|¿Es {0}?|Is this {0}?
+w_basis|Почему так думаем|Dlaczego tak sądzimy|Por qué lo creemos|Why we think so
+w_yes|Да|Tak|Sí|Yes
+w_no|Нет|Nie|No|No
+w_other|Это…|To…|Es…|It is…
+w_skip|Случайный человек|Przypadkowa osoba|Persona ajena|A passer-by
+w_out_skip|случайный человек, его не узнать|przypadkowa osoba, nie do rozpoznania|persona ajena, no se sabrá quién es|a passer-by, cannot be identified
+w_lost|Уже не узнать|Już się nie dowiemy|Ya no se sabrá|No way to know now
+w_what|Что на снимке|Co jest na zdjęciu|Qué se ve en la foto|What is in the photo
+w_what_ph|Например: свадьба, во дворе|Na przykład: wesele, na podwórku|Por ejemplo: una boda, en el patio|For example: a wedding, in the yard
+w_coll|Коллекция|Kolekcja|Colección|Collection
+w_coll_all|Все коллекции|Wszystkie kolekcje|Todas las colecciones|All collections
+w_coll_none|Без описи|Bez opisu|Sin inventario|No inventory
+w_coll_done|В этой коллекции все снимки разобраны.|W tej kolekcji wszystkie zdjęcia są już opisane.|En esta colección ya están reconocidas todas las fotos.|Every photo in this collection is sorted.
+w_done|Снимок распознан: известно, кто на нём.|Zdjęcie rozpoznane: wiadomo, kto na nim jest.|Foto reconocida: se sabe quién aparece.|Photo recognised: we know who is in it.
+w_to_gallery|Семейные снимки в галерее|Zdjęcia rodzinne w galerii|Fotos de la familia en la galería|Family photos in the gallery
+w_dunno|Не знаю|Nie wiem|No lo sé|I do not know
+w_maybe|Может быть, это|Może to|Tal vez sea|Maybe it is
+w_wrong|Это не он(а)|To ktoś inny|No es esta persona|This is someone else
+w_find|Найти в дереве: имя или фамилия|Znajdź w drzewie: imię lub nazwisko|Buscar en el árbol: nombre o apellido|Find in the tree: first or last name
+w_words|Нет в дереве? Напишите, кто это|Nie ma w drzewie? Napisz, kto to|¿No está en el árbol? Escriba quién es|Not in the tree? Write who it is
+w_words_ph|Например: Анна, соседка|Na przykład: Anna, sąsiadka|Por ejemplo: Ana, una vecina|For example: Anna, a neighbour
+w_ok|Готово|Gotowe|Listo|Done
+w_change|Изменить|Zmień|Cambiar|Change
+w_remove|Убрать отметку|Usuń znacznik|Quitar la marca|Remove the mark
+w_new|новый|nowy|nuevo|new
+w_out_yes|да, это {0}|tak, to {0}|sí, es {0}|yes, this is {0}
+w_out_no|нет, это не {0}|nie, to nie {0}|no, no es {0}|no, this is not {0}
+w_out_is|это {0}|to {0}|es {0}|this is {0}
+w_out_unknown|не знаю|nie wiem|no lo sé|I do not know
+w_both|Где и когда|Gdzie i kiedy|Dónde y cuándo|Where and when
+w_when|Когда|Kiedy|Cuándo|When
+w_where|Где|Gdzie|Dónde|Where
+w_note|Что ещё помните|Co jeszcze pamiętasz|Qué más recuerda|What else do you remember
+w_fix|Поля уже заполнены тем, что записано. Неверно или есть лишнее — исправьте прямо в поле.|Pola są już wypełnione tym, co zapisano. Jeśli coś jest błędne lub zbędne — popraw od razu w polu.|Los campos ya contienen lo que consta. Si algo está mal o sobra, corríjalo en el mismo campo.|The fields already hold what is recorded. If something is wrong or not needed, edit it right there.
+w_when_ph|Например: летом 1965 года|Na przykład: latem 1965 roku|Por ejemplo: verano de 1965|For example: summer 1965
+w_where_ph|Например: у бабушки во дворе|Na przykład: na podwórku u babci|Por ejemplo: en el patio de la abuela|For example: in grandma's yard
+w_saved|Ответы сохраняются на этом устройстве. Ответьте на несколько снимков и отправьте всё сразу: отправлять можно раз в 15 минут.|Odpowiedzi zapisują się na tym urządzeniu. Odpowiedz przy kilku zdjęciach i wyślij wszystko naraz: wysyłać można raz na 15 minut.|Las respuestas se guardan en este dispositivo. Responda sobre varias fotos y envíe todo junto: se puede enviar una vez cada 15 minutos.|Your answers are saved on this device. Answer for several photos and send them together: you can send once every 15 minutes.
+w_off|Отправка сейчас не работает. Ответы сохранены на этом устройстве.|Wysyłanie teraz nie działa. Odpowiedzi są zapisane na tym urządzeniu.|Ahora no se puede enviar. Las respuestas están guardadas en este dispositivo.|Sending does not work right now. Your answers are saved on this device.
+w_ready|Готово к отправке. Снимков: {0}|Gotowe do wysłania. Zdjęć: {0}|Listo para enviar. Fotos: {0}|Ready to send. Photos: {0}
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward
@@ -1152,7 +1294,10 @@ ICONS = {
     "next": "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
     # «Что нового» и «Состояние дерева»
     "history": "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
+    "time": "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
     "stats": "M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z",
+    # «Веер предков»: два полукруга, один над другим
+    "fan": "M2 18a10 10 0 0 1 20 0h-3a7 7 0 0 0-14 0zM7 18a5 5 0 0 1 10 0z",
 }
 
 
@@ -1697,6 +1842,16 @@ def place_source(body):
     return re.sub(r"\n{3,}", "\n\n", body).strip()
 
 
+# Портрет для «Машины времени»: чего в кружок не ставим (могила, документ, письмо, лицо, дорисованное или раскрашенное программой,
+# «вероятно» — не точно, что это он) и по каким словам имени видно, что на снимке без рамок лиц — один человек
+NOT_A_FACE = re.compile(r"могил|mogi[lł]|письмо|оборот|траурн|патронташ|свидетельство-о|ГАСО|GASO|ГАМн|revizsk|ревизск|_вырезка|вероятно|FamilySearch|Ellis|__3Q9M|__33S7|_рожд|_брак|_смерть"
+                        r"|restored|реставрац|раскраска|-ИИ\b|было-стало|газетн|_Советский-железнодорожник", re.I)
+MAYBE = re.compile(r"вероятно|предп_", re.I)
+PAPER = r"фото-(?:в-книжке|удостоверение|профсоюзн)"   # разворот документа: лицо на нём — только по рамке, а как снимок он не годится
+NOT_A_SHOT = re.compile(NOT_A_FACE.pattern.replace("|вероятно", "") + "|" + PAPER, re.I)   # снимок целиком — и там, где он ли это, под вопросом
+PORTRAIT = re.compile(r"(?<!совместный-)(?<!свадебный-)портрет(?!-пары|ом)|фото-(на-документ|из-|профиля)|portret", re.I)
+
+
 class SiteExtras(export.Extras):
     """Стык с выгрузкой JSON (site_data/export.py): биографии, фото, «Места и эпохи», значки, заметки. Переезжают в
     site_data по одной; стык остаётся."""
@@ -1762,6 +1917,23 @@ class SiteExtras(export.Extras):
                         "place": places[a["place"]]["id"] if a["place"] else None,
                         "about": ti.get("about"), "people": [people[n]["id"] for n in ti.get("people", [])],
                         "photos": [self.photo(r) for r in a["photos"]]})
+        return out
+
+    def who(self):
+        import photo_who
+        owners = {}
+        for stem, d in people.items():
+            for m in as_list(d["f"].get("media")):
+                owners.setdefault(N(link_target(m)), set()).add(stem)
+        out, closed = [], closed_scans()
+        for x in photo_who.collect(media_index, owners, {stem: d["id"] for stem, d in people.items()}, detect=not DATA_ONLY):
+            if x["file"] in closed:  # скан документа живого — только по паролю: ни снимка, ни подписи
+                continue
+            # разобранный снимок уже есть на страницах людей — та же копия
+            url = photo(x["file"]) if x["state"] == "done" else thumb(x["path"])
+            with Image.open(OUT / url) as im:
+                w, h = im.size
+            out.append({**x, "url": "/" + url, "thumb": "/" + thumb(x["path"], small=True), "w": w, "h": h})
         return out
 
     def life_photos(self, pid):
@@ -1982,6 +2154,38 @@ class SiteExtras(export.Extras):
             out.append((y0, y1, ev, places[t]["id"], era))
         return out
 
+    def state_at(self, place_id, y):
+        return era_at(self.place_stem[place_id], y)[0]
+
+    def portraits(self, pid):
+        import photo_info
+        f = by_id[pid]["f"]
+        out = {}
+        for m in as_list(f.get("media")):
+            name = N(link_target(m))
+            if NOT_A_FACE.search(name) or not (u := photo(m)) or "/" + N(u) in self.private:
+                continue
+            box = next((b for i, b, _ in self.photo_faces("/" + u) if i == pid), None)
+            if box or (PORTRAIT.search(name) and not self.photo_faces("/" + u)):  # без рамки — только одиночный портрет
+                y = photo_info.year(name)
+                out[name] = ("/" + u, y, photo_info.year_is_rough(name, y), box)
+        # лицо, вырезанное для кружка (avatar.py), — вместо снимка, из которого вырезано: год тот же
+        origin = N(link_target(f.get("avatar_from") or ""))
+        a = self.avatar(pid)
+        if f.get("avatar") and origin and a and not a[1] and not NOT_A_FACE.search(origin + a[0]):
+            y = photo_info.year(origin)
+            out[origin] = (a[0], y, photo_info.year_is_rough(origin, y), None)
+        cut = a and a[0]   # среди снимков без года первым — выбранное для кружка лицо
+        return sorted(out.values(), key=lambda x: (x[1] is None, x[1] or 0, x[0] != cut, x[0]))
+
+    def shots(self, pid):
+        import photo_info
+        out = []
+        for name in dict.fromkeys(N(link_target(m)) for m in as_list(by_id[pid]["f"].get("media"))):
+            if not NOT_A_SHOT.search(name) and (u := photo(name)) and "/" + N(u) not in self.private and (y := photo_info.year(name)):
+                out.append(("/" + u, y, photo_info.year_is_rough(name, y), bool(MAYBE.search(name))))
+        return sorted(out, key=lambda x: (x[1], x[0]))
+
     def stats(self, pid):
         return by_id[pid]["st"]
 
@@ -2051,15 +2255,13 @@ def old_doc_pages():
     return out
 
 
+def closed_scans():
+    """Имена снимков, закрытых паролем: сканы документов живых."""
+    return {N(link_target(m)) for d in people.values() if living(d) for m in as_list(d["f"].get("media")) if DOC_SCAN.search(link_target(m))}
+
+
 def doc_scans_of_living():
-    out = set()
-    for d in people.values():
-        if not living(d):
-            continue
-        for m in as_list(d["f"].get("media")):
-            if DOC_SCAN.search(link_target(m)) and (p := photo(m)):
-                out.add("/" + N(p))
-    return sorted(out)
+    return sorted({"/" + N(p) for m in closed_scans() if (p := photo(m))})
 
 
 @functools.cache
@@ -2218,4 +2420,4 @@ def run(data_only=False):
 
 
 if __name__ == "__main__":
-    run(data_only="--data" in sys.argv[1:])
+    run(data_only=DATA_ONLY)

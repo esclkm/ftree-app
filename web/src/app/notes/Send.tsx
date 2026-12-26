@@ -29,14 +29,15 @@ function useWait(): [number, (seconds: number) => void] {
 interface SendBoxProps {
   from: Collected   // всё собранное; что из него уйдёт, решают в предпросмотре
   store: string     // под каким именем помнить выбор: у панели и у каждой формы — своё
+  all?: boolean     // отметить всё, а не только заметки этой страницы («Кто на фото?»: отвечают на много снимков, отправляют раз)
   single?: boolean  // форма: одна заметка, и без слов она не отправляется
   onComment: (key: string, text: string) => void
   onSent: (sent: Collected) => void  // убрать отправленное; зовётся только после успеха
 }
 
 /** Кнопка «Посмотреть и отправить», окно предпросмотра и итог. Отправляет только последняя кнопка в окне. */
-export function SendBox({from, store, single = false, onComment, onSent}: SendBoxProps) {
-  const t = useT(), lang = useLang(), {data: me, refetch} = useSenderQuery(), loc = useLocation(), page = pageOf(loc.pathname), login = useLogin().google
+export function SendBox({from, store, all = false, single = false, onComment, onSent}: SendBoxProps) {
+  const t = useT(), lang = useLang(), {data: me, refetch} = useSenderQuery(), loc = useLocation(), page = all ? '' : pageOf(loc.pathname), login = useLogin().google
   const [{open, picks}, setStash] = useState<Stash>(() => recallStash(store) ?? {open: false, picks: UNPICKED})
   const [name, setName] = useState(() => recall(NAME)), [trap, setTrap] = useState('')
   const [sending, setSending] = useState(false), [done, setDone] = useState<Outcome['kind'] | null>(null)

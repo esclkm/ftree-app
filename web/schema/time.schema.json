@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ftree-app.invalid/schema/time.schema.json",
+  "title": "Машина времени — data/time.json",
+  "description": "Кто когда жил, с кем был в паре, где жил, что с ним было и на каких снимках он какого года. Есть, только если в ftree.toml [site] time_machine = true. Кого показать за выбранные годы, решает страница (web/src/app/time/). Собирает tools/scripts/site_data/time_machine.py; правила оценок — в его шапке.",
+  "type": "object",
+  "properties": {
+    "schema": {"const": "time/1"},
+    "people": {"description": "Все люди дерева. Ни born, ни died, ни seen — «когда жил, неизвестно».", "type": "array", "items": {"$ref": "#/$defs/TimePerson"}},
+    "pairs": {"description": "Супруги, одна строка на пару.", "type": "array", "items": {"$ref": "#/$defs/TimePair"}},
+    "eras": {
+      "description": "Чьё было место: { cr_id места: [[с какого года, номер в states]] }.",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}}
+    },
+    "states": {
+      "description": "Государства; eras ссылаются на них номером в этом списке.",
+      "type": "array",
+      "items": {"$ref": "common.schema.json#/$defs/LangText"}
+    }
+  },
+  "required": ["schema", "people", "pairs", "eras", "states"],
+  "additionalProperties": false,
+  "$defs": {
+    "Year": {"type": "integer", "minimum": 1000, "maximum": 2200},
+    "When": {"description": "Дата, как в карточке (GEDCOM 7): 1935-05-12, ABT 1935, BET 1941 AND 1945 …", "type": "string", "pattern": "^[A-Z0-9 -]+$"},
+    "TimePerson": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "common.schema.json#/$defs/Id"},
+        "born": {
+          "type": "object",
+          "properties": {
+            "year": {"description": "Первый возможный год: BET 1908 AND 1916 → 1908.", "$ref": "#/$defs/Year"},
+            "basis": {
+              "description": "На чём держится год: card — карточка; иначе оценка по родне: child — на 25 лет раньше старшего ребёнка, spouse — как у супруга, parent — на 25 позже родителя, sibling — как у брата или сестры.",
+              "enum": ["card", "child", "spouse", "parent", "sibling"]
+            },
+            "by": {"description": "Оценка: по кому посчитали.", "$ref": "common.schema.json#/$defs/Id"},
+            "date": {"$ref": "#/$defs/When"},
+            "spread": {"description": "Оценка: разброс, плюс-минус столько лет. Чем длиннее цепочка родни без годов, тем больше.", "type": "integer"},
+            "approx": {"description": "Год примерный.", "const": true},
+            "place": {"$ref": "common.schema.json#/$defs/Id"}
+          },
+          "required": ["year", "basis"],
+          "additionalProperties": false
+        },
+        "died": {
+          "type": "object",
+          "properties": {
+            "year": {"description": "Последний возможный год.", "$ref": "#/$defs/Year"},
+            "date": {"$ref": "#/$defs/When"},
+            "approx": {"description": "Год примерный.", "const": true},
+            "place": {"$ref": "common.schema.json#/$defs/Id"}
+          },
+          "required": ["year", "date"],
+          "additionalProperties": false
+        },
+        "living": {"description": "Жив и сейчас: смерти нет и ему нет 90.", "const": true},
+        "last": {"description": "Год смерти неизвестен или примерный: последний год, когда он точно жив.", "$ref": "#/$defs/Year"},
+        "likely": {
+          "description": "Докуда предположительно жив: были дети — примерно до 60 лет и не раньше рождения последнего ребёнка; смерть примерная — до неё.",
+          "$ref": "#/$defs/Year"
+        },
+        "until": {"description": "Год смерти неизвестен: дальше этого года (90 лет) его не показываем.", "$ref": "#/$defs/Year"},
+        "seen": {
+          "description": "Года рождения нет даже примерного: первый и последний год, когда он упомянут живым.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/Year"},
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "places": {"description": "Где был, по порядку лет. Каждая запись — только свои годы; на соседние её переносит страница, с пометкой.", "type": "array", "items": {"$ref": "#/$defs/TimePlace"}},
+        "moves": {"description": "Переезды и отъезды, только с ясным порядком.", "type": "array", "items": {"$ref": "#/$defs/TimeMove"}},
+        "events": {
+          "description": "По порядку лет: «Линия жизни», а нет её — факты с датой. Рождения и смерти самого человека здесь нет.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/TimeEvent"}
+        },
+        "shots": {
+          "description": "Снимки с ним целиком, с годом съёмки и только из лет его жизни; лицо может быть не отмечено. Закрытых паролем нет.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/TimeShot"}
+        },
+        "photos": {
+          "description": "Где видно его лицо. Закрытых паролем снимков, могил и документов нет.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/TimePhoto"}
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "TimePair": {
+      "type": "object",
+      "properties": {
+        "a": {"$ref": "common.schema.json#/$defs/Id"},
+        "b": {"$ref": "common.schema.json#/$defs/Id"},
+        "basis": {
+          "description": "card — год свадьбы записан; child — «не позже» рождения первого общего ребёнка; none — года нет.",
+          "enum": ["card", "child", "none"]
+        },
+        "year": {"$ref": "#/$defs/Year"},
+        "date": {"$ref": "#/$defs/When"},
+        "approx": {"description": "Год примерный.", "const": true},
+        "divorced": {"description": "Развелись.", "const": true},
+        "to": {"description": "Год развода, если известен.", "$ref": "#/$defs/Year"}
+      },
+      "required": ["a", "b", "basis"],
+      "additionalProperties": false
+    },
+    "TimePlace": {
+      "type": "object",
+      "properties": {
+        "from": {"$ref": "#/$defs/Year"},
+        "to": {"description": "Нет — только год from.", "$ref": "#/$defs/Year"},
+        "place": {"description": "Населённый пункт; дом, улица или больница — в at.", "$ref": "common.schema.json#/$defs/Id"},
+        "at": {"description": "Точнее: дом, улица, больница внутри place.", "$ref": "common.schema.json#/$defs/Id"},
+        "name": {"description": "Места нет среди карточек — только слово из «Линии жизни»; на карту не ставится.", "type": "string", "minLength": 1},
+        "kind": {"description": "home — жил; was — был; temp — отъезд: служба, фронт, работа, учёба, эвакуация.", "enum": ["home", "was", "temp"]},
+        "basis": {"description": "На чём держится: ev_… — вид записи в карточке; line — «Линия жизни».", "type": "string", "pattern": "^(ev_[a-z]+|line)$"},
+        "approx": {"description": "Год примерный.", "const": true},
+        "unsure": {"description": "Место под вопросом; у отца — место рождения его ребёнка.", "const": true}
+      },
+      "required": ["from", "kind", "basis"],
+      "additionalProperties": false
+    },
+    "TimeSpot": {
+      "type": "object",
+      "properties": {
+        "place": {"$ref": "common.schema.json#/$defs/Id"},
+        "at": {"$ref": "common.schema.json#/$defs/Id"},
+        "name": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "TimeMove": {
+      "type": "object",
+      "properties": {
+        "from": {"$ref": "#/$defs/Year"},
+        "to": {"description": "Когда именно, неизвестно: между from и to.", "$ref": "#/$defs/Year"},
+        "a": {"description": "Откуда.", "$ref": "#/$defs/TimeSpot"},
+        "b": {"description": "Куда.", "$ref": "#/$defs/TimeSpot"},
+        "kind": {"description": "move — переезд; temp — временный отъезд; back — вернулся; нет — в источнике только «А → Б».", "enum": ["move", "temp", "back"]},
+        "basis": {"description": "line — «Линия жизни»; ev_residence — начался записанный срок жизни в новом месте.", "enum": ["line", "ev_residence"]},
+        "approx": {"description": "Год примерный.", "const": true},
+        "unsure": {"description": "Место под вопросом.", "const": true}
+      },
+      "required": ["from", "a", "b", "basis"],
+      "additionalProperties": false
+    },
+    "TimeEvent": {
+      "type": "object",
+      "properties": {
+        "from": {"$ref": "#/$defs/Year"},
+        "to": {"description": "Последний год промежутка.", "$ref": "#/$defs/Year"},
+        "date": {"$ref": "#/$defs/When"},
+        "words": {"description": "Слова источника о дате.", "type": "string", "minLength": 1},
+        "kind": {"enum": ["work", "child", "wedding"]},
+        "text": {"description": "Без того, что стало известно позже года from. Ссылки — как в файле человека.", "type": "string", "minLength": 1},
+        "whole": {"description": "То же, но с тем, чем промежуток кончился: показывать, только когда он кончился.", "type": "string", "minLength": 1},
+        "where": {"type": "string", "minLength": 1},
+        "low": {"description": "Источник ненадёжный.", "const": true},
+        "tr": {
+          "type": "object",
+          "properties": {"pl": {"type": "string", "minLength": 1}, "es": {"type": "string", "minLength": 1}, "en": {"type": "string", "minLength": 1}},
+          "additionalProperties": false
+        }
+      },
+      "required": ["from", "date", "text"],
+      "additionalProperties": false
+    },
+    "TimeShot": {
+      "type": "object",
+      "properties": {
+        "url": {"type": "string", "pattern": "^/"},
+        "year": {"description": "Год съёмки; «1960-е» — середина, 1965.", "$ref": "#/$defs/Year"},
+        "approx": {"description": "Год примерный: плюс-минус пять лет.", "const": true},
+        "unsure": {"description": "Он ли на снимке — под вопросом.", "const": true},
+        "text": {"description": "Подпись, по-русски (Markdown).", "type": "string"}
+      },
+      "required": ["url", "year"],
+      "additionalProperties": false
+    },
+    "TimePhoto": {
+      "type": "object",
+      "properties": {
+        "url": {"type": "string", "pattern": "^/"},
+        "year": {"description": "Год съёмки; нет — неизвестен.", "$ref": "#/$defs/Year"},
+        "approx": {"description": "Год примерный: «1960-е», «ок. 1965».", "const": true},
+        "box": {
+          "description": "Лицо этого человека: доли снимка [x1, y1, x2, y2].",
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    }
+  }
+}

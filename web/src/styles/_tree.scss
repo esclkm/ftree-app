@@ -5,11 +5,11 @@ body:has(#FamilyChart), body:has(#map) {
   main { max-width: none; padding: 0; }
   .ru-note { display: none; }
 }
-// карта — ровно под шапкой до низа экрана: шапка на телефоне в две строки, поэтому не «100vh минус число», а колонка
+// карта — ровно под шапкой до низа экрана: шапка на широком экране бывает в две строки, поэтому не «100vh минус число», а колонка
 body:has(#map) #root { display: flex; flex-direction: column; height: 100dvh; }
 body:has(#map) main { flex: 1; min-height: 0; width: 100%; }
 .map-page { height: 100%; }
-#map { width: 100%; height: 100%; }
+#map { width: 100%; height: 100%; isolation: isolate; }  // кнопки карты (z-index 1000) — под открытым меню шапки, а не поверх
 // группа близких точек (MapPage.tsx, leaflet.markercluster): кружок цвета точки, внутри — сколько мест
 #map .map-cluster {
   display: grid; place-items: center; border-radius: 50%; background: var(--map-dot); border: 3px solid var(--card);
@@ -148,7 +148,7 @@ body:has(#map) main { flex: 1; min-height: 0; width: 100%; }
 
 // дерево на телефоне: сверху только поиск и родство без цепочки; карточки меньше, без значков — влезает больше людей
 @include phone {
-  #FamilyChart { height: calc(100vh - 118px); }
+  #FamilyChart { height: calc(100vh - 138px); height: calc(100dvh - 138px); }  // шапка 52 и панель над деревом 86 — страница не прокручивается
   // отдалили — имена крупнее, но по узкой карточке телефона (84 px), чтобы не обрезались
   // длинное слово переносится с дефисом, а не обрезается: фото и годы в этом режиме скрыты — место по высоте есть
   // 13 px: переносятся только 21 из 371 слова (самые длинные); при 15 — уже 59, и «Мику-лик» (замер 29.09.2026)

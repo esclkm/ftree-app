@@ -22,6 +22,11 @@ export type DocId = string;
  * ГГГГ-ММ-ДД, новый стиль.
  */
 export type Day1 = string;
+export type Year = number;
+/**
+ * Дата, как в карточке (GEDCOM 7): 1935-05-12, ABT 1935, BET 1941 AND 1945 …
+ */
+export type When = string;
 
 export interface SiteData {
   index: SiteIndex;
@@ -37,6 +42,8 @@ export interface SiteData {
   site: SiteFile;
   profiles: ProfilesFile;
   dates: DatesFile;
+  time: TimeFile;
+  who: WhoFile;
 }
 /**
  * Лёгкий список всех для поиска, дерева, «кем приходится» и карты. Заменяет tree_data.js, kin_data.js и map_data.js: один человек — одна запись, разводы — один раз. Всё подробное — в файле человека.
@@ -101,6 +108,10 @@ export interface SiteIndex {
      */
     unknown?: boolean;
   }[];
+  /**
+   * Включена «Машина времени»: есть data/time.json и страница /<язык>/time.
+   */
+  time_machine?: true;
   /**
    * Разведённые пары: «id1|id2» (по алфавиту) → год или пусто.
    */
@@ -1397,4 +1408,315 @@ export interface DatesFile {
     b: Id;
     date: Day1;
   }[];
+}
+/**
+ * Кто когда жил, с кем был в паре, где жил, что с ним было и на каких снимках он какого года. Есть, только если в ftree.toml [site] time_machine = true. Кого показать за выбранные годы, решает страница (web/src/app/time/). Собирает tools/scripts/site_data/time_machine.py; правила оценок — в его шапке.
+ */
+export interface TimeFile {
+  schema: "time/1";
+  /**
+   * Все люди дерева. Ни born, ни died, ни seen — «когда жил, неизвестно».
+   */
+  people: TimePerson[];
+  /**
+   * Супруги, одна строка на пару.
+   */
+  pairs: TimePair[];
+  /**
+   * Чьё было место: { cr_id места: [[с какого года, номер в states]] }.
+   */
+  eras: {
+    [k: string]: [number, number][];
+  };
+  /**
+   * Государства; eras ссылаются на них номером в этом списке.
+   */
+  states: LangText[];
+}
+export interface TimePerson {
+  id: Id;
+  born?: {
+    year: Year;
+    /**
+     * На чём держится год: card — карточка; иначе оценка по родне: child — на 25 лет раньше старшего ребёнка, spouse — как у супруга, parent — на 25 позже родителя, sibling — как у брата или сестры.
+     */
+    basis: "card" | "child" | "spouse" | "parent" | "sibling";
+    by?: Id;
+    date?: When;
+    /**
+     * Оценка: разброс, плюс-минус столько лет. Чем длиннее цепочка родни без годов, тем больше.
+     */
+    spread?: number;
+    /**
+     * Год примерный.
+     */
+    approx?: true;
+    place?: Id;
+  };
+  died?: {
+    year: Year;
+    date: When;
+    /**
+     * Год примерный.
+     */
+    approx?: true;
+    place?: Id;
+  };
+  /**
+   * Жив и сейчас: смерти нет и ему нет 90.
+   */
+  living?: true;
+  last?: Year;
+  likely?: Year;
+  until?: Year;
+  /**
+   * Года рождения нет даже примерного: первый и последний год, когда он упомянут живым.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  seen?: [Year, Year];
+  /**
+   * Где был, по порядку лет. Каждая запись — только свои годы; на соседние её переносит страница, с пометкой.
+   */
+  places?: TimePlace[];
+  /**
+   * Переезды и отъезды, только с ясным порядком.
+   */
+  moves?: TimeMove[];
+  /**
+   * По порядку лет: «Линия жизни», а нет её — факты с датой. Рождения и смерти самого человека здесь нет.
+   */
+  events?: TimeEvent[];
+  /**
+   * Снимки с ним целиком, с годом съёмки и только из лет его жизни; лицо может быть не отмечено. Закрытых паролем нет.
+   */
+  shots?: TimeShot[];
+  /**
+   * Где видно его лицо. Закрытых паролем снимков, могил и документов нет.
+   */
+  photos?: TimePhoto[];
+}
+export interface TimePlace {
+  from: Year;
+  to?: Year;
+  place?: Id;
+  at?: Id;
+  /**
+   * Места нет среди карточек — только слово из «Линии жизни»; на карту не ставится.
+   */
+  name?: string;
+  /**
+   * home — жил; was — был; temp — отъезд: служба, фронт, работа, учёба, эвакуация.
+   */
+  kind: "home" | "was" | "temp";
+  /**
+   * На чём держится: ev_… — вид записи в карточке; line — «Линия жизни».
+   */
+  basis: string;
+  /**
+   * Год примерный.
+   */
+  approx?: true;
+  /**
+   * Место под вопросом; у отца — место рождения его ребёнка.
+   */
+  unsure?: true;
+}
+export interface TimeMove {
+  from: Year;
+  to?: Year;
+  a: TimeSpot;
+  b: TimeSpot;
+  /**
+   * move — переезд; temp — временный отъезд; back — вернулся; нет — в источнике только «А → Б».
+   */
+  kind?: "move" | "temp" | "back";
+  /**
+   * line — «Линия жизни»; ev_residence — начался записанный срок жизни в новом месте.
+   */
+  basis: "line" | "ev_residence";
+  /**
+   * Год примерный.
+   */
+  approx?: true;
+  /**
+   * Место под вопросом.
+   */
+  unsure?: true;
+}
+export interface TimeSpot {
+  place?: Id;
+  at?: Id;
+  name?: string;
+}
+export interface TimeEvent {
+  from: Year;
+  to?: Year;
+  date: When;
+  /**
+   * Слова источника о дате.
+   */
+  words?: string;
+  kind?: "work" | "child" | "wedding";
+  /**
+   * Без того, что стало известно позже года from. Ссылки — как в файле человека.
+   */
+  text: string;
+  /**
+   * То же, но с тем, чем промежуток кончился: показывать, только когда он кончился.
+   */
+  whole?: string;
+  where?: string;
+  /**
+   * Источник ненадёжный.
+   */
+  low?: true;
+  tr?: {
+    pl?: string;
+    es?: string;
+    en?: string;
+  };
+}
+export interface TimeShot {
+  url: string;
+  year: Year;
+  /**
+   * Год примерный: плюс-минус пять лет.
+   */
+  approx?: true;
+  /**
+   * Он ли на снимке — под вопросом.
+   */
+  unsure?: true;
+  /**
+   * Подпись, по-русски (Markdown).
+   */
+  text?: string;
+}
+export interface TimePhoto {
+  url: string;
+  year?: Year;
+  /**
+   * Год примерный: «1960-е», «ок. 1965».
+   */
+  approx?: true;
+  /**
+   * Лицо этого человека: доли снимка [x1, y1, x2, y2].
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  box?: [number, number, number, number];
+}
+export interface TimePair {
+  a: Id;
+  b: Id;
+  /**
+   * card — год свадьбы записан; child — «не позже» рождения первого общего ребёнка; none — года нет.
+   */
+  basis: "card" | "child" | "none";
+  year?: Year;
+  date?: When;
+  /**
+   * Год примерный.
+   */
+  approx?: true;
+  /**
+   * Развелись.
+   */
+  divorced?: true;
+  to?: Year;
+}
+/**
+ * Снимки семьи: photos — где ясно не всё (кто, что, когда, где), done — где ясно всё; номера людей на них. Собирает tools/scripts/photo_who.py; ответы приходят заметкой (functions/_notes.js), их читает tools/scripts/photo_answers.py. Закрытых паролем снимков и имён файлов здесь нет.
+ */
+export interface WhoFile {
+  schema: "who/1";
+  photos: Photo1[];
+  /**
+   * Снимки, о которых известно всё: «Хроника → Семейные снимки».
+   */
+  done: Photo1[];
+  /**
+   * Чей альбом и кто передал — из шапки описи.
+   */
+  collections: {
+    id: string;
+    title: string;
+  }[];
+}
+export interface Photo1 {
+  /**
+   * Постоянный номер снимка: он в адресе /<язык>/who/<id> и в ответе посетителя.
+   */
+  id: string;
+  url: string;
+  thumb: string;
+  /**
+   * Размер картинки url в точках — чтобы вырезать лицо.
+   */
+  w: number;
+  h: number;
+  /**
+   * Что на снимке — из описи.
+   */
+  title?: string;
+  /**
+   * Столбец описи «Кто» — как записан.
+   */
+  who?: string;
+  when?: string;
+  where?: string;
+  /**
+   * Что хотят спросить у родни.
+   */
+  question?: string;
+  /**
+   * todo — кто-то не узнан и догадки нет, guess — есть догадка, place — люди известны, неясно что, когда или где; done — известно всё.
+   */
+  state: "todo" | "guess" | "place" | "done";
+  people: Face[];
+  /**
+   * Кто ещё на снимке по описи или карточкам, но под каким номером — неизвестно.
+   */
+  others?: Id[];
+  /**
+   * О чём ещё спросить, кроме людей.
+   */
+  ask?: ("what" | "when" | "where")[];
+  /**
+   * Номер из collections; нет — снимок не описан.
+   */
+  collection?: string;
+  /**
+   * В описи «где» и «когда» — одной записью: она в when, и на странице это одно поле.
+   */
+  both?: boolean;
+}
+export interface Face {
+  /**
+   * Номер на снимке: выдан один раз и не меняется.
+   */
+  n: number;
+  /**
+   * Лицо в долях ширины и высоты: [x0, y0, x1, y1].
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  box: [number, number, number, number];
+  /**
+   * skip — случайный человек, его не узнать.
+   */
+  status: "known" | "guess" | "unknown" | "skip";
+  person?: Id;
+  /**
+   * Имя словами, если карточки нет.
+   */
+  name?: string;
+  /**
+   * На чём держится догадка.
+   */
+  basis?: string;
 }

@@ -1,0 +1,105 @@
+// «Машина времени» (TimePage.tsx). Пунктир — год примерный или неизвестен; бледный — судьба в эти годы неизвестна.
+@use '../../styles/mixins' as *;
+
+.tm {
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  .chip { cursor: pointer; font: inherit; font-size: 14px;
+    &.active { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; } }
+  .psearch { max-width: 480px; margin: 8px 0; }
+}
+.tm-whose { margin-bottom: 12px; .set-check { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; } }
+.tm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tm-scale { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 14px;
+  .tm-years { text-align: center; font: 30px/1.1 var(--f-mono); font-variant-numeric: tabular-nums; }
+  input { grid-column: 1 / -1; width: 100%; accent-color: var(--primary); }
+  .life { grid-column: 1 / -1; margin: 0; }
+  .btn { border: 0; cursor: pointer; font: inherit; font-size: 14px; &:disabled { opacity: .45; cursor: default; } }
+}
+.tm-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 16px; align-items: start; }
+.tm-families > h2 { flex-wrap: wrap; gap: 2px 8px; margin: 10px 0 0; padding-bottom: 6px; border-bottom: 3px solid var(--primary); .tm-kin { font-weight: 400; } }
+.tm-families { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; margin-block: 12px;
+  .card { margin: 0; padding: 12px; } }
+.tm-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px;
+  &.kids { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--outline); } }
+.tm-guess { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.tm-tile { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--surface-1); border: 1px solid transparent; border-radius: 12px;
+  &:hover { background: var(--surface-2); }
+  &.approx { border: 1px dashed var(--muted); .tm-face { outline: 2px dashed var(--muted); outline-offset: 1px; } }
+  &.faint { > * { opacity: .65; } }
+  &.on { border: 1px solid var(--primary); background: var(--primary-container); color: var(--on-primary-container); .tm-kin, small { color: inherit; } }
+}
+.tm-text { display: flex; flex-direction: column; min-width: 0; font-size: 14px; line-height: 1.35; b { overflow-wrap: anywhere; font-size: 15px; } }
+.tm-kin, .tm small { color: var(--muted); font-size: 13px; }
+.tm-face { --face: 56px; position: relative; overflow: hidden; flex: none; width: var(--face); height: var(--face); border-radius: 50%; background: var(--surface-2);
+  &.ph { display: grid; place-items: center; font-size: calc(var(--face) * .36); @include ph-colors; }
+  img { position: absolute; max-width: none; &.whole { inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; } }
+}
+.tm-person { position: relative; scroll-margin-top: 110px; border-left: 4px solid var(--primary);
+  h2 { margin: 0; padding-right: 90px; }
+  .tm-close { position: absolute; top: 12px; right: 12px; border: 0; cursor: pointer; }
+  .tm-head { display: flex; gap: 14px; align-items: flex-start; .tm-face { --face: 88px; } > div { display: flex; flex-direction: column; min-width: 0; } }
+  details { margin-top: 12px; > summary { cursor: pointer; color: var(--primary); } }
+}
+.tm-part { margin-top: 14px; h3 { margin: 0 0 4px; font-size: 15px; } ul { margin: 0; padding: 0; list-style: none; } p { margin: 0; } }
+.tm-events { list-style: none; margin: 0; padding: 0;
+  li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 2px 14px; padding: 6px 0; border-bottom: 1px solid var(--surface-2); overflow-wrap: anywhere;
+    &:last-child { border-bottom: 0; } }
+  .tm-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+  + .btn { margin-top: 10px; border: 0; cursor: pointer; }
+}
+.tm-extra { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; .tm-face { --face: 88px; } figcaption { color: var(--muted); font-size: 13px; } }
+.tm-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 13px;
+  li { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-align: left; cursor: pointer; }
+  img { display: block; width: 100%; height: 130px; object-fit: cover; object-position: 50% 30%; border-radius: 10px; background: var(--surface-2); } }
+
+.tm-all { margin-top: 10px; border: 0; cursor: pointer; }
+
+// узкий: человек, карта, ветки, потом снимки
+@media (max-width: 1099px) { .tm-cols { display: flex; flex-direction: column; } .tm-side { display: contents; } .tm-late { order: 1; } }
+// широкий экран: слева — ветки и события, справа — выбранный человек, карта и снимки; правая сторона прокручивается сама
+@media (min-width: 1100px) {
+  main:has(.tm) { max-width: 1760px; }
+  .tm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .tm-tree { grid-area: 1 / 1; }
+  .tm-side { grid-area: 1 / 2; position: sticky; top: 64px; max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: auto; scrollbar-width: thin; }
+}
+
+.tm-nodate { .tm-tile { padding: 6px; } .tm-face { --face: 36px; } }
+
+.tm-tile.here { box-shadow: inset 0 0 0 2px var(--primary); }
+
+// «Кто где был» (WherePart.tsx, TimeMap.tsx): кружок с числом людей; пунктир — место предположительное; стрелка пунктиром — отъезд на время
+.tm-where {
+  h3 { margin: 16px 0 6px; font-size: 15px; }
+  button { padding: 2px 0; border: 0; background: none; color: var(--primary); font: inherit; text-align: left; cursor: pointer; &[aria-pressed=true] { font-weight: 700; } }
+  small { color: var(--muted); font-size: 13px; }
+  .tm-events li.on { margin: 0 -10px; padding: 6px 10px; border-radius: 8px; background: var(--primary-container); color: var(--on-primary-container); }
+}
+.tm-map-box { height: 380px; border-radius: 12px; overflow: hidden; background: var(--surface-2); isolation: isolate; }
+.tm-map { height: 100%; }
+.tm-legend { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.tm-dot { display: grid; place-items: center; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #8c4f2b; color: #fff; font: 600 13px/1 var(--f-body);
+  box-shadow: 0 1px 4px rgb(0 0 0 / .4);
+  &.guess { border: 2px dashed #8c4f2b; background: #fff; color: #8c4f2b; }
+  &.on { background: #d6336c; border-color: #fff; color: #fff; }
+  &.many { box-shadow: 0 0 0 3px #8c4f2b73, 0 1px 5px rgb(0 0 0 / .5); }
+  > i { position: absolute; top: -9px; right: -10px; padding: 1px 3px; border-radius: 8px; background: #1f4e8c; color: #fff; font: 700 11px/1.1 var(--f-body); } }
+.tm-arrow-back { stroke: #fff; opacity: .8; }
+.tm-arrow { stroke: #1f4e8c; &.temp { stroke: #7a3fa0; } &.on { stroke: #d6336c; }
+  &.tip > i { display: block; width: 18px; height: 18px; background: #1f4e8c; clip-path: polygon(0 5%, 100% 50%, 0 95%, 25% 50%); }
+  &.tip.temp > i { background: #7a3fa0; } &.tip.on > i { background: #d6336c; } }
+.tm-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; align-items: start;
+  > li { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-1); overflow-wrap: anywhere; &.on { box-shadow: inset 0 0 0 2px var(--primary); } }
+  ul { margin: 4px 0 0; padding: 0; list-style: none; }
+  .guess { opacity: .8; font-style: italic; } }
+.tm-place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-weight: 600; small, a { font-weight: 400; font-size: 13px; } .ic { vertical-align: -4px; } }
+.tm-lost { margin: 12px 0 0; }
+
+@include phone {
+  .tm-map-box { height: 300px; }
+  .tm-scale { padding: 12px; .tm-years { font-size: 24px; } .btn { padding: 8px 10px; } }
+  .tm-events li { grid-template-columns: minmax(0, 1fr); }
+  .tm-person .tm-head .tm-face { --face: 64px; }
+}

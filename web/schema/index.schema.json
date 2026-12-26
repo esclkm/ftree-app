@@ -168,6 +168,10 @@
         "additionalProperties": false
       }
     },
+    "time_machine": {
+      "description": "Включена «Машина времени»: есть data/time.json и страница /<язык>/time.",
+      "const": true
+    },
     "divorces": {
       "description": "Разведённые пары: «id1|id2» (по алфавиту) → год или пусто.",
       "type": "object",

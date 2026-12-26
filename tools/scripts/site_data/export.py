@@ -6,6 +6,7 @@
   data/sources/<id>.json    — источник: чей, откуда
   data/docs/<номер>.json    — заметка проекта, на которую есть ссылка: расшифровка, находка, документ человека
   data/dates.json           — точные дни рождения, смерти, свадеб для «Ближайших дат» на главной (family_dates.py)
+  data/time.json            — «Машина времени»: годы жизни, пары, места, события, портреты (time_machine.py); только если включена
   data/research.json        — «Что ещё искать»: план поиска по предкам (<папка поиска>/ПОИСК_*.md)
   data/progress.json        — «Состояние дерева» и «Что нового»: цифры по родам и лента правок по дням (progress.py)
 
@@ -13,6 +14,7 @@
 Биографии, фото, «Места и эпохи» и значки выгрузка берёт через Extras — их считает site_export.py (SiteExtras).
 """
 import datetime
+import hashlib
 import json
 import math
 import re
@@ -25,7 +27,7 @@ from cards.places import about_of, states_of, text_of as place_text_md
 from . import eras
 from .life import WHERE_COL, lifespan
 from .names import PLACE_SLUG_KEEP, assign_slugs, person_slugs, latin, person_names, place_names, slugify
-from . import family_dates, profiles
+from . import family_dates, profiles, time_machine
 from .privacy import Privacy, audio_source, social_only
 from .text import Text
 
@@ -120,6 +122,10 @@ class Extras:
         названия на языках, "km", "ours_place": cr_id} или None}]}] — строки как в описях, их чистит выгрузка"""
         return []
 
+    def who(self):
+        """«Кто на фото?» (photo_who.collect): снимки семьи, спорные и разобранные (state = done), — без закрытых паролем; у каждого ещё url, thumb, w, h"""
+        return []
+
     def place_people(self, place_id):
         """Кто связан с местом и чем: [(cr_id человека, [ev_birth, pp_born, ev_residence …])] — как на странице места"""
         return []
@@ -204,6 +210,20 @@ class Extras:
 
     def stays(self, pid):
         """→ [(с, по, событие ev_…, cr_id места, государство тогда или None)]"""
+        return []
+
+    def state_at(self, place_id, year):
+        """Какое государство было в этом месте в этом году — слова карточки места или None"""
+        return None
+
+    def portraits(self, pid):
+        """Снимки, где видно лицо человека, для «Машины времени»: [(адрес, год или None, год примерный?, рамка лица в долях или
+        None)]. Закрытых паролем, могил, документов и лиц, дорисованных программой, здесь нет"""
+        return []
+
+    def shots(self, pid):
+        """Снимки с этим человеком целиком, с годом съёмки: [(адрес, год, год примерный?, он ли это — под вопросом?)]. Лицо может быть
+        не отмечено. Закрытых паролем, могил и документов здесь нет"""
         return []
 
     def stats(self, pid):
@@ -596,6 +616,23 @@ class Export:
                   for a in self.extras.gallery()]
         return {"schema": "gallery/1", "albums": albums}
 
+    def who(self):
+        """«Кто на фото?» — тексты описи через ту же очистку; имя файла — только в адресе картинки, как у галереи (без номера дома)."""
+        def face(p):
+            return _drop_empty({**p, "person": p["person"] if p["person"] in self.tree.people else None,
+                                "name": self.text.clean(p["name"]), "basis": self.text(p["basis"])})
+        texts = ("title", "who", "when", "where", "question")
+        named = {}  # коллекция: номер — отпечаток названия, как у снимка; он в ссылке, которую посылают родственнику
+
+        def photo(x):
+            if c := x["collection"]:
+                named.setdefault(c, hashlib.sha256(c.encode()).hexdigest()[:8])
+            return _drop_empty({**{k: x[k] for k in ("id", "url", "thumb", "w", "h", "state", "ask")}, "both": x["both"] or None, **{k: self.text(x[k]) for k in texts},
+                                "collection": named.get(c), "people": [face(p) for p in x["people"]], "others": x["others"]}, keep=("people",))
+        got = [photo(x) for x in self.extras.who()]
+        return {"schema": "who/1", "collections": [{"id": i, "title": self.text(c)} for c, i in sorted(named.items())],
+                "photos": [x for x in got if x["state"] != "done"], "done": [x for x in got if x["state"] == "done"]}
+
     def research(self):
         """«Что ещё искать» — та же очистка и те же ссылки по номеру, что у текстов источников; нет файла — None."""
         r = self.extras.research()
@@ -651,6 +688,7 @@ class Export:
                                     "unknown": bool(UNKNOWN.match(p.name)) or None},
                                    keep=("life", "parents", "spouses", "children"))
                        for p in t.people.values()],
+            **({"time_machine": True} if time_machine.enabled() else {}),
             "divorces": {"|".join(sorted(k)): str(v or "") for k, v in t.divorces.items()},
             "branches": self.branches(),
             "places": [_drop_empty({"id": pl.id, "slug": self.slugs[pl.id], "names": self.place_names[pl.id],
@@ -670,12 +708,15 @@ class Export:
             out["ui.json"] = {"schema": "ui/1", **ui}
         out["dates.json"] = family_dates.collect(self.tree, self.life)
         out["gallery.json"] = self.gallery()
+        out["who.json"] = self.who()
         if research := self.research():
             out["research.json"] = research
         out["review.json"] = self.review()
         if progress := self.extras.progress(self.tree):
             out["progress.json"] = progress
         out |= {f"people/{p.id}.json": self.person(p) for p in self.tree.people.values()}
+        if time_machine.enabled():
+            out[time_machine.FILE] = time_machine.TimeMachine(self).collect()
         out |= {f"places/{p.id}.json": self.place(p) for p in self.tree.places.values()}
         out |= {f"sources/{s.id}.json": self.source(s) for s in self.tree.sources.values()}
         out[profiles.FILE] = profiles.collect(self.tree)[0]  # только владельцу и привязанным: адрес — в social_files (site_export.py)
