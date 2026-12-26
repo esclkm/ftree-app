@@ -279,6 +279,13 @@
         "$ref": "common.schema.json#/$defs/Media"
       }
     },
+    "documents": {
+      "description": "Документы об этом месте (places в описании документа, 2_transcripts/documents): домовая книга дома… Закрытые (access: closed) сюда не попадают.",
+      "type": "array",
+      "items": {
+        "$ref": "person.schema.json#/$defs/Document"
+      }
+    },
     "house": {
       "description": "Только у дома (type: house): что за жильё, когда построен и когда его не стало, первый и последний год, когда в нём жили наши.",
       "type": "object",

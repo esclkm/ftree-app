@@ -209,9 +209,9 @@ class Extras:
         """→ значки «сколько материала» (index.schema.json, stats) или None"""
         return None
 
-    def documents(self, pid):
-        """→ документы человека для профиля (кроме закрытых): [{title, kind, years, cover, pdf, page, pages, origin,
-        private}] — адреса от корня сайта или None"""
+    def documents(self, cr_id):
+        """→ документы человека для профиля или места для его страницы (кроме закрытых): [{title, kind, years,
+        cover, pdf, page, pages, origin, private}] — адреса от корня сайта или None"""
         return []
 
 
@@ -325,11 +325,15 @@ class Export:
             "media": self.media(p.id),
             "avatar": ({"url": a[0], "kind": "photo", "private": a[1]} if (a := self.extras.avatar(p.id)) else None),
             **self.life_photos(p.id),
-            "documents": [_drop_empty({**x, "title": self.text.clean(x["title"]), "private": x["private"] or None,
-                                       "titles": {k: self.text.clean(v) for k, v in x["titles"].items()} if x.get("titles") else None})
-                          for x in self.extras.documents(p.id)],
+            "documents": self.documents(p.id),
             "sources": p.sources,
         }, keep=("relationships", "facts", "sources"))
+
+    def documents(self, cr_id):
+        """Плитки документов — одни и те же в профиле и на странице места."""
+        return [_drop_empty({**x, "title": self.text.clean(x["title"]), "private": x["private"] or None,
+                             "titles": {k: self.text.clean(v) for k, v in x["titles"].items()} if x.get("titles") else None})
+                for x in self.extras.documents(cr_id)]
 
     def biography(self, pid):
         b = self.extras.biography(pid)
@@ -433,6 +437,7 @@ class Export:
                                       "stale": stale or None}) for lang, (tb, ai, stale) in self.extras.place_tr(pl.id).items()} or None,
             "house": self.house(pl),
             "media": [self.media_item(u, private) for u, private in self.extras.place_media(pl.id)] or None,
+            "documents": self.documents(pl.id),
             "residents": [_drop_empty({"person": r.person, "date": date_json(r.date), "what": r.what})
                           for r in self.tree.residents.get(pl.id, [])],
         }, keep=("real", "people"))

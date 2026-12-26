@@ -43,7 +43,7 @@ class DocumentsTests(unittest.TestCase):
         self.folder = documents.DOCUMENTS / "Савва"
         self.folder.mkdir(parents=True)
 
-    def write(self, pages, kind="metrics", variant="crops", obtained="ГАСО, ф. 48", text="## 1. 1894 — рождение\n"):
+    def write(self, pages, kind="metrics", variant="crops", obtained="ГАСО, ф. 48", text="## 1. 1894 — рождение\n", places=""):
         md = self.folder / "1894 — Метрики — вырезки.md"
         md.write_text(f'''---
 cr_type: document
@@ -51,7 +51,7 @@ kind: {kind}
 variant: {variant}
 person: "[[Савва]]"
 obtained: "{obtained}"
-pages:
+{places}pages:
 {"".join(pages)}---
 
 {text}''', encoding="utf-8")
@@ -75,6 +75,13 @@ pages:
         self.assertTrue(any("нет текста" in p for p in documents.problems(crops)))
         spreads = self.write([page("a.jpg", "1894")], variant="spreads", text="")
         self.assertFalse(any("нет текста" in p for p in documents.problems(spreads)))
+
+    def test_unknown_place_is_reported(self):
+        (self.root / R(paths.PLACES)).mkdir(parents=True)
+        (self.root / R(paths.PLACES) / "Дом Саввы.md").write_text("---\ncr_id: y\n---\n", encoding="utf-8")
+        md = self.write([page("a.jpg", "1894")], places="places:\n- '[[Дом Саввы]]'\n- '[[Нет такого]]'\n")
+        found = [p for p in documents.problems(md) if p.startswith("places")]
+        self.assertEqual(found, ["places: нет карточки места «Нет такого»"])
 
 
 if __name__ == "__main__":

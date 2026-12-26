@@ -1986,12 +1986,12 @@ class SiteExtras(export.Extras):
     def progress(self, tree):
         return site_progress.build(tree)
 
-    def documents(self, pid):
-        """Документы человека; у названия — переводы (translations/<язык>/documents/<имя файла документа>.md)."""
+    def documents(self, cr_id):
+        """Документы человека или места (по cr_id); у названия — переводы (translations/<язык>/documents/<имя файла документа>.md)."""
         if not hasattr(self, "_doc_tr"):
             self._doc_tr = tr_store.load("documents")
         out = []
-        for x in person_documents()[0].get(pid, []):
+        for x in person_documents()[0].get(cr_id, []):
             x = dict(x)
             stem = x.pop("file", None)
             tr = {lang: t for lang, (tf, tb) in self._doc_tr.get(stem, {}).items()
@@ -2084,8 +2084,8 @@ def living(d):
 
 @functools.cache
 def person_documents():
-    """Документы людей для раздела «Документы» в профиле (2_transcripts/documents, правила — навык card-rules):
-    {cr_id человека: [{title, kind, years, cover, pdf, doc, pages, private}]}, по годам. Закрытые (`access: closed`) —
+    """Документы для раздела «Документы» в профиле и на странице места (2_transcripts/documents, правила — навык card-rules):
+    {cr_id человека или места: [{title, kind, years, cover, pdf, doc, pages, private}]}, по годам. Закрытые (`access: closed`) —
     не на сайт вовсе. У живого обложка и PDF — по паролю (как doc_scans_of_living); у умершего PDF открыт, если в тексте
     документа нет почты, телефона и номера дома (сам PDF — сканы без текста, lock_files_with_contacts его не прочтёт)."""
     import documents
@@ -2106,12 +2106,14 @@ def person_documents():
         if pdf and not private:
             open_pdfs.add("/" + N(pdf))
         named = [people[n] for x in as_list(f.get("people")) if (n := N(str(x)).strip("[]\"")) in people]
-        for w in {x["id"]: x for x in [d, *named]}.values():  # и у всех, кто назван в документе (people), — у каждого в профиле
-            out.setdefault(w["id"], []).append({
+        shown = {w["id"]: private or living(w) for w in [d, *named]}  # и у всех, кто назван в документе (people), — у каждого в профиле
+        shown |= {places[n]["id"]: private for x in as_list(f.get("places")) if (n := link_target(x)) in places}
+        for cr_id, locked in shown.items():
+            out.setdefault(cr_id, []).append({
                 "title": str(f.get("title") or N(md.stem)), "kind": f.get("kind"), "years": N(md.stem).split(" — ")[0],
                 "file": N(md.stem),
                 "cover": cover, "pdf": "/" + pdf if pdf else None, "doc": doc_id(md), "pages": len(pages),
-                "origin": f.get("origin"), "private": private or living(w)})
+                "origin": f.get("origin"), "private": locked})
     for ds in out.values():
         ds.sort(key=lambda x: x["years"])
     return out, open_pdfs

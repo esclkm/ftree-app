@@ -118,7 +118,7 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
     <Photos p={p} ix={ix} />
     <Videos media={p.media} />
     <Profiles key={`soc-${p.id}`} id={p.id} v={ix.index.built} />
-    <Documents p={p} />
+    <Documents docs={p.documents} />
     {p.facts.length > 0 && <details className="card fold" key={`facts-${p.id}`}>
       <summary><h2><Icon name="source" />{t('facts')} <span className="count">{p.facts.length}</span></h2></summary>
       <ol className="facts">{p.facts.map((f, i) => <FactRow key={i} f={f} ix={ix} />)}</ol>
