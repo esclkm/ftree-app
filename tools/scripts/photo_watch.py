@@ -326,8 +326,9 @@ def cmd_install() -> int:
             take(st, list(on_disk()))
             WATCH.save(st)
             print(f"Уже лежащее считается сверенным: {len(st['index'])}.")
+    # "Background" macOS душит: пачка из 5 снимков шла дольше 160 с вместо 35. Вежливость — os.nice и два процесса
     inside = [d for f in FOLDERS if f.is_dir() for d in (f, *(p for p in sorted(f.rglob("*")) if p.is_dir()))]
-    if err := WATCH.install(__file__, inside, EVERY):
+    if err := WATCH.install(__file__, inside, EVERY, "Standard"):
         print(f"launchctl не принял: {err}")
         return 1
     print(f"Слежение стоит: папок {len(inside)}, и раз в {EVERY // 60} минут — догоняющий проход. Лог: {paths.rel(WATCH.log_file)}")

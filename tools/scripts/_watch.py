@@ -52,13 +52,13 @@ class Watch:
             else:
                 yield True
 
-    def install(self, script: str, folders: list[Path], every: int = 0) -> str:
+    def install(self, script: str, folders: list[Path], every: int = 0, kind: str = "Background") -> str:
         """Поставить слежение; возвращает ошибку launchctl или пусто."""
         self.plist.parent.mkdir(parents=True, exist_ok=True)
         conf = {"Label": self.label, "ProgramArguments": [str(paths.PY), str(Path(script).resolve()), "run"],
                 "WatchPaths": [str(f) for f in folders], "WorkingDirectory": str(paths.ROOT),
                 "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
-                "StandardOutPath": str(self.log_file), "StandardErrorPath": str(self.log_file), "ProcessType": "Background"}
+                "StandardOutPath": str(self.log_file), "StandardErrorPath": str(self.log_file), "ProcessType": kind}
         if every:
             conf["StartInterval"] = every
         with self.plist.open("wb") as f:
