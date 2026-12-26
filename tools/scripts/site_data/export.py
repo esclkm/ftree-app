@@ -6,6 +6,7 @@
   data/sources/<id>.json    — источник: чей, откуда
   data/docs/<номер>.json    — заметка проекта, на которую есть ссылка: расшифровка, находка, документ человека
   data/dates.json           — точные дни рождения, смерти, свадеб для «Ближайших дат» на главной (family_dates.py)
+  data/time.json            — «Машина времени»: годы жизни, пары, места, события, портреты (time_machine.py); только если включена
   data/research.json        — «Что ещё искать»: план поиска по предкам (<папка поиска>/ПОИСК_*.md)
   data/progress.json        — «Состояние дерева» и «Что нового»: цифры по родам и лента правок по дням (progress.py)
 
@@ -25,7 +26,7 @@ from cards.places import about_of, states_of, text_of as place_text_md
 from . import eras
 from .life import WHERE_COL, lifespan
 from .names import PLACE_SLUG_KEEP, assign_slugs, person_slugs, latin, person_names, place_names, slugify
-from . import family_dates, profiles
+from . import family_dates, profiles, time_machine
 from .privacy import Privacy, audio_source, social_only
 from .text import Text
 
@@ -204,6 +205,15 @@ class Extras:
 
     def stays(self, pid):
         """→ [(с, по, событие ev_…, cr_id места, государство тогда или None)]"""
+        return []
+
+    def state_at(self, place_id, year):
+        """Какое государство было в этом месте в этом году — слова карточки места или None"""
+        return None
+
+    def portraits(self, pid):
+        """Снимки, где видно лицо человека, для «Машины времени»: [(адрес, год или None, год примерный?, рамка лица в долях или
+        None)]. Закрытых паролем, могил, документов и лиц, дорисованных программой, здесь нет"""
         return []
 
     def stats(self, pid):
@@ -651,6 +661,7 @@ class Export:
                                     "unknown": bool(UNKNOWN.match(p.name)) or None},
                                    keep=("life", "parents", "spouses", "children"))
                        for p in t.people.values()],
+            **({"time_machine": True} if time_machine.enabled() else {}),
             "divorces": {"|".join(sorted(k)): str(v or "") for k, v in t.divorces.items()},
             "branches": self.branches(),
             "places": [_drop_empty({"id": pl.id, "slug": self.slugs[pl.id], "names": self.place_names[pl.id],
@@ -676,6 +687,8 @@ class Export:
         if progress := self.extras.progress(self.tree):
             out["progress.json"] = progress
         out |= {f"people/{p.id}.json": self.person(p) for p in self.tree.people.values()}
+        if time_machine.enabled():
+            out[time_machine.FILE] = time_machine.TimeMachine(self).collect()
         out |= {f"places/{p.id}.json": self.place(p) for p in self.tree.places.values()}
         out |= {f"sources/{s.id}.json": self.source(s) for s in self.tree.sources.values()}
         out[profiles.FILE] = profiles.collect(self.tree)[0]  # только владельцу и привязанным: адрес — в social_files (site_export.py)

@@ -22,6 +22,11 @@ export type DocId = string;
  * ГГГГ-ММ-ДД, новый стиль.
  */
 export type Day1 = string;
+export type Year = number;
+/**
+ * Дата, как в карточке (GEDCOM 7): 1935-05-12, ABT 1935, BET 1941 AND 1945 …
+ */
+export type When = string;
 
 export interface SiteData {
   index: SiteIndex;
@@ -37,6 +42,7 @@ export interface SiteData {
   site: SiteFile;
   profiles: ProfilesFile;
   dates: DatesFile;
+  time: TimeFile;
 }
 /**
  * Лёгкий список всех для поиска, дерева, «кем приходится» и карты. Заменяет tree_data.js, kin_data.js и map_data.js: один человек — одна запись, разводы — один раз. Всё подробное — в файле человека.
@@ -101,6 +107,10 @@ export interface SiteIndex {
      */
     unknown?: boolean;
   }[];
+  /**
+   * Включена «Машина времени»: есть data/time.json и страница /<язык>/time.
+   */
+  time_machine?: true;
   /**
    * Разведённые пары: «id1|id2» (по алфавиту) → год или пусто.
    */
@@ -1397,4 +1407,145 @@ export interface DatesFile {
     b: Id;
     date: Day1;
   }[];
+}
+/**
+ * Кто когда жил, с кем был в паре, где жил, что с ним было и на каких снимках он какого года. Есть, только если в ftree.toml [site] time_machine = true. Кого показать за выбранные годы, решает страница (web/src/app/time/). Собирает tools/scripts/site_data/time_machine.py; правила оценок — в его шапке.
+ */
+export interface TimeFile {
+  schema: "time/1";
+  /**
+   * Все люди дерева. Ни born, ни died, ни seen — «когда жил, неизвестно».
+   */
+  people: TimePerson[];
+  /**
+   * Супруги, одна строка на пару.
+   */
+  pairs: TimePair[];
+  /**
+   * Государства; stays ссылаются на них номером в этом списке.
+   */
+  states: LangText[];
+}
+export interface TimePerson {
+  id: Id;
+  born?: {
+    year: Year;
+    /**
+     * На чём держится год: card — карточка; иначе оценка по родне, у которой год записан: child — на 25 лет раньше старшего ребёнка, spouse — как у супруга, parent — на 25 позже родителя, sibling — как у брата или сестры.
+     */
+    basis: "card" | "child" | "spouse" | "parent" | "sibling";
+    by?: Id;
+    date?: When;
+    /**
+     * Год примерный.
+     */
+    approx?: true;
+    place?: Id;
+  };
+  died?: {
+    year: Year;
+    date: When;
+    /**
+     * Год примерный.
+     */
+    approx?: true;
+    place?: Id;
+  };
+  /**
+   * Жив и сейчас: смерти нет и ему нет 90.
+   */
+  living?: true;
+  last?: Year;
+  until?: Year;
+  /**
+   * Года рождения нет даже примерного: первый и последний год, когда он упомянут живым.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  seen?: [Year, Year];
+  stays?: TimeStay[];
+  /**
+   * По порядку лет: «Линия жизни», а нет её — факты с датой. Рождения и смерти самого человека здесь нет.
+   */
+  events?: TimeEvent[];
+  /**
+   * Где видно его лицо. Закрытых паролем снимков, могил и документов нет.
+   */
+  photos?: TimePhoto[];
+}
+export interface TimeStay {
+  from: Year;
+  to?: Year;
+  place: Id;
+  /**
+   * Ключ надписи: ev_residence, ev_birth …
+   */
+  event: string;
+  /**
+   * [с какого года, номер в states]
+   */
+  states?: [number, number][];
+}
+export interface TimeEvent {
+  from: Year;
+  to?: Year;
+  date: When;
+  /**
+   * Слова источника о дате.
+   */
+  words?: string;
+  kind?: "work" | "child" | "wedding";
+  /**
+   * Без того, что стало известно позже года from. Ссылки — как в файле человека.
+   */
+  text: string;
+  /**
+   * То же, но с тем, чем промежуток кончился: показывать, только когда он кончился.
+   */
+  whole?: string;
+  where?: string;
+  /**
+   * Источник ненадёжный.
+   */
+  low?: true;
+  tr?: {
+    pl?: string;
+    es?: string;
+    en?: string;
+  };
+}
+export interface TimePhoto {
+  url: string;
+  year?: Year;
+  /**
+   * Год примерный: «1960-е», «ок. 1965».
+   */
+  approx?: true;
+  /**
+   * Лицо этого человека: доли снимка [x1, y1, x2, y2].
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  box?: [number, number, number, number];
+}
+export interface TimePair {
+  a: Id;
+  b: Id;
+  /**
+   * card — год свадьбы записан; child — «не позже» рождения первого общего ребёнка; none — года нет.
+   */
+  basis: "card" | "child" | "none";
+  year?: Year;
+  date?: When;
+  /**
+   * Год примерный.
+   */
+  approx?: true;
+  /**
+   * Развелись.
+   */
+  divorced?: true;
+  to?: Year;
 }

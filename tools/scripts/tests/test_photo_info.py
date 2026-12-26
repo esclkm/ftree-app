@@ -49,6 +49,13 @@ class YearInInventory(unittest.TestCase):
         self.assertIsNone(by_row("Подпись", "портрет"))
         self.assertIsNone(photo_info.year("x.jpg", {"caption": "портрет. Подтвердил Иван 25.09.2026.", "rows": [], "origin": ""}))
 
+    def test_rough_year(self):
+        for name, rough in (("Иван_1965.jpg", False), ("Иван_1965-08-02_двор.jpg", False), ("Иван_1960-е.jpg", True), ("Иван_1970-80е.jpg", True),
+                            ("Иван_ок1965.jpg", True), ("Иван_ок. 1965.jpg", True)):
+            y = photo_info.year(name, {})
+            self.assertEqual((y is not None, photo_info.year_is_rough(name, y, {})), (True, rough), name)
+        self.assertFalse(photo_info.year_is_rough("Иван.jpg", None, {}))
+
     def test_inventory_beats_sent_date(self):
         inf = {"caption": "", "rows": [("Где и когда", "Вербичи, 1957")], "origin": ""}
         self.assertEqual(photo_info.year("Анна-Ясенева_мамин-архив-2026-12-15.jpg", inf), 1957)

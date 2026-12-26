@@ -1697,6 +1697,13 @@ def place_source(body):
     return re.sub(r"\n{3,}", "\n\n", body).strip()
 
 
+# Портрет для «Машины времени»: чего в кружок не ставим (могила, документ, письмо, лицо, дорисованное или раскрашенное программой,
+# «вероятно» — не точно, что это он) и по каким словам имени видно, что на снимке без рамок лиц — один человек
+NOT_A_FACE = re.compile(r"могил|mogi[lł]|письмо|оборот|траурн|патронташ|свидетельство-о|ГАСО|GASO|ГАМн|revizsk|ревизск|_вырезка|вероятно|FamilySearch|Ellis|__3Q9M|__33S7|_рожд|_брак|_смерть"
+                        r"|restored|реставрац|раскраска|-ИИ\b|было-стало|газетн", re.I)
+PORTRAIT = re.compile(r"(?<!совместный-)(?<!свадебный-)портрет(?!-пары|ом)|фото-(на-документ|из-|в-книжке|профиля|удостоверение|профсоюзн)|portret", re.I)
+
+
 class SiteExtras(export.Extras):
     """Стык с выгрузкой JSON (site_data/export.py): биографии, фото, «Места и эпохи», значки, заметки. Переезжают в
     site_data по одной; стык остаётся."""
@@ -1981,6 +1988,30 @@ class SiteExtras(export.Extras):
             era, _ = era_at(t, y0)
             out.append((y0, y1, ev, places[t]["id"], era))
         return out
+
+    def state_at(self, place_id, y):
+        return era_at(self.place_stem[place_id], y)[0]
+
+    def portraits(self, pid):
+        import photo_info
+        f = by_id[pid]["f"]
+        out = {}
+        for m in as_list(f.get("media")):
+            name = N(link_target(m))
+            if NOT_A_FACE.search(name) or not (u := photo(m)) or "/" + N(u) in self.private:
+                continue
+            box = next((b for i, b, _ in self.photo_faces("/" + u) if i == pid), None)
+            if box or (PORTRAIT.search(name) and not self.photo_faces("/" + u)):  # без рамки — только одиночный портрет
+                y = photo_info.year(name)
+                out[name] = ("/" + u, y, photo_info.year_is_rough(name, y), box)
+        # лицо, вырезанное для кружка (avatar.py), — вместо снимка, из которого вырезано: год тот же
+        origin = N(link_target(f.get("avatar_from") or ""))
+        a = self.avatar(pid)
+        if f.get("avatar") and origin and a and not a[1] and not NOT_A_FACE.search(origin + a[0]):
+            y = photo_info.year(origin)
+            out[origin] = (a[0], y, photo_info.year_is_rough(origin, y), None)
+        cut = a and a[0]   # среди снимков без года первым — выбранное для кружка лицо
+        return sorted(out.values(), key=lambda x: (x[1] is None, x[1] or 0, x[0] != cut, x[0]))
 
     def stats(self, pid):
         return by_id[pid]["st"]

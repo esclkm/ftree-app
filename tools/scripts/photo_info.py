@@ -247,6 +247,16 @@ def year(name: str, inf: dict | None = None, _depth: int = 0) -> int | None:
     return _year_in((inf or {}).get("caption", ""))
 
 
+def year_is_rough(name: str, y: int | None, inf: dict | None = None) -> bool:
+    """Год снимка — оценка: «1960-е» (середина, 1965), «ок. 1965», «предп.», «1970-80е». Точный — только написанный сам по себе."""
+    if not y:
+        return False
+    inf = inf if inf is not None else info(name)
+    text = _shot(" ".join([N(Path(name).stem).replace("_", " "), (inf or {}).get("caption", ""), *(v for _, v in (inf or {}).get("rows", []))]))
+    sure = re.search(rf"(?<!\d){y}(?!\d|-?е|[-–]\d0-?е)", text)
+    return not sure or bool(re.search(rf"(?:около|ок\.?|≈|~|вероятно|предп\.?)\s*(?:зимы|весны|лета|осени)?\s*{y}", text, re.I))
+
+
 def main(argv: list[str]) -> None:
     import avatar
     where = avatar.media_paths()

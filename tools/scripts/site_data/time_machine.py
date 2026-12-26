@@ -1,0 +1,315 @@
+"""«Машина времени»: data/time.json — кто когда жил, с кем был в паре, где жил, что с ним было и на каких снимках он какого года.
+
+Страница (web/src/app/time/) по выбранным пяти годам решает, кто на экране; здесь — только годы и то, на чём каждый держится.
+Выключатель — ftree.toml, [site] time_machine = true; нет строки или false — нет ни файла, ни страницы.
+
+Правила, чтобы не выдумывать (карточки только читаем, ни одна оценка в них не пишется):
+- рождение: год из карточки (basis: card); нет — оценка по родне в одном шаге, у которой год записан в карточке: на 25 лет раньше
+  старшего ребёнка (child), как у супруга (spouse), на 25 позже родителя (parent), как у брата или сестры (sibling). Оценка от
+  оценки не считается. Спорит с его собственными датами (уже жил раньше, не дожил бы до детей) — оценки нет;
+- смерть неизвестна: last — последний год, когда он точно жив; дальше «судьба неизвестна», а после until (90 лет) его нет.
+  Живых (нет смерти и нет 90 лет) это не касается;
+- свадьба: год из факта или события (card); нет — «не позже» рождения первого общего ребёнка (child); нет и его — none;
+- в тексте события нет того, что было позже него: куски с более поздним годом вырезаются (then).
+Личное: всё проходит через ту же очистку, что файлы людей (Export.text), закрытые паролем снимки сюда не попадают вовсе.
+"""
+import datetime
+import re
+
+import dates
+import paths
+from cards.notes import as_list, link_target
+from . import eras
+from .family_dates import BIRTH, DEATH, WEDDING
+from .privacy import social_only
+
+GENERATION, OLD = 25, 90
+FILE = "time.json"
+
+# факт с датой, но не о жизни человека: о снимке, странице в соцсети, имени, родстве
+ABOUT_RECORD = re.compile(r"(снимок|фото|профиль|ссылка|заметка|родств|фамили|имя|возраст|кто\b|крёстн|поручител|датировка|как его|как её)", re.I)
+DAY_WORDS = re.compile(rf"\d|({'|'.join(dates.MONTHS_RU + dates.MONTHS_GEN)})\b", re.I)  # «12 мая», «июль» — в самой дате или к ней
+KINDS = (("birth", r"(рождение|родил(ся|ась))(?! (сын|доч|внук|внуч|реб|дет|перв|втор|трет|млад|старш|близн|двойн))"),
+         ("death", r"(смерть|умер(ла)?|погиб(ла)?|скончал|похорон)(?! (сын|доч|муж|жен|отц|мат|брат|сест|ребёнк))"),
+         ("child", r"(рождение|родил(ся|ась|ись|а)?) (сын|доч|реб|дет|перв|втор|трет|млад|старш|близн|двойн)"),
+         ("wedding", r"(брак|свадьба|венчани|венчал|женил(ся|ась)|женитьба|вышла замуж|замужество|расписал)"),
+         ("work", r"(работ|служ(ба|ил)|учёба|учи(лся|лась|тся)|школа|класс\b|институт|техникум|училище|образование|должность|назначен|принят"
+                  r"|поступил|окончил|машинист|учител|врач|мастер|инженер|призван|армия|занятие|профессия|уволен|перевед)"))
+KINDS = tuple((k, re.compile(r"[\W\d_]*" + rx, re.I)) for k, rx in KINDS)
+YEAR = re.compile(r"(?<!\d)(1[6-9]\d\d|20\d\d)(?!\d)")
+LATER = re.compile(r"\b(позже|позднее|впоследствии|спустя|будущ\w+|через (?:\S+ )?(?:год|года|лет)\b|później|przyszł\w+|más tarde|futur[oa]s?\b"
+                   r"|later\b|future\b)", re.I)
+
+
+def enabled():
+    v = paths.tree_conf("site.time_machine", False)
+    if type(v) is not bool:
+        raise SystemExit(f"ftree.toml: [site] time_machine = {v!r} — нужно true или false")
+    return v
+
+
+# ---------- текст, каким он был тогда ----------
+
+def _late(s, year):
+    return bool(LATER.search(s)) or any(int(y) > year for y in YEAR.findall(s))
+
+
+_LINK = re.compile(r"\[([^\]]*)\]\((?:person|place):[^)\s]+\)")
+_FILE_LINK = re.compile(r"\[([^\]]*)\]\((?!person:|place:)[^)\s]*\)")
+
+
+MARKS = re.compile("[\u2600-\u27bf\u2b50\ufe0f\U0001f300-\U0001faff]")   # пометки исследователя: ⭐ важное, ✓ проверено, 🟡 под вопросом
+NOTE = re.compile(r"\s*\([^()]*`\[[^`]*\]`[^()]*\)")   # «(датировка `[вывод проекта]`)» — как исследователь пришёл к дате
+REFERENCE = re.compile(r"\s*\(\s*(?:[АA]\d\d\b|Аудио \d|Audio \d|Doc ?\d|зап\. ?\d)[^()]*\)")   # «(А08, 50:40)» — минута записи, номер страницы архива
+
+
+def then(text, year):
+    """Текст события без того, что было после года year: «служил на заставе (умер в 1980)» → «служил на заставе». Режем скобками и
+    предложениями; ссылку не рвём. Год при имени тёзки — «[Анна (1950)](…)» — тоже позднее знание, убираем его из подписи."""
+    kept = []
+
+    def hide(m):
+        kept.append(m[0].replace(m[1], re.sub(r"\s*\(([^()]*)\)", lambda x: "" if _late(x[1], year) else x[0], m[1]), 1))
+        return f"\x00{len(kept) - 1}\x00"
+
+    def show(s):
+        return re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m[1])], s)
+    s = REFERENCE.sub("", NOTE.sub("", MARKS.sub("", re.sub(r"\[\[[^\]|]*\|", "", text).replace("[[", "").replace("]]", ""))))
+    s = _FILE_LINK.sub(r"\1", re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s))   # снимок в тексте — убрать, от ссылки на файл и сайт — слова
+    s = re.sub(r"`\[[^`]*\]`", "", _LINK.sub(hide, s))
+    while (cut := re.sub(r"\s*[(⟨]([^()⟨⟩]*)[)⟩]", lambda m: "" if _late(show(m[1]), year) else "\x01" + m[0].replace("(", "\x02").replace(
+            ")", "\x03").replace("⟨", "\x04").replace("⟩", "\x05"), s)) != s:
+        s = cut
+    s = s.translate({1: None, 2: "(", 3: ")", 4: "⟨", 5: "⟩"})
+    parts = re.split(r"(;\s+|(?<=[.!?])\s+(?=[«\"A-ZА-ЯЁ\x00*]))", s)
+    out = ""
+    for i in range(0, len(parts), 2):
+        if parts[i].strip() and not _late(show(parts[i]), year):
+            out += (parts[i - 1] if i and out else "") + parts[i]
+    out = show(out)
+    if out.count("**") % 2:   # вырезали половину жирного
+        out = out.replace("**", "")
+    out = re.sub(r"\*\(\s*\)?\*|\(\s*\)|\*\*\s*\*\*", "", out)
+    return re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip(" ;,—–")
+
+
+def _brief(s, limit=280):
+    """Не длиннее limit знаков, по слову; ссылку [подпись](вид:номер) не рвём."""
+    if len(s) <= limit:
+        return s
+    end = limit
+    for m in _LINK.finditer(s):
+        if m.start() < end < m.end():
+            end = m.start()
+    return s[:end].rsplit(" ", 1)[0].rstrip(" ,;:—–(") + "…"
+
+
+# ---------- годы жизни ----------
+
+def _born_card(p):
+    return p.born.first_year if p.born and p.born.first else None
+
+
+def _born_by_kin(p, people):
+    """(год, basis, номер родственника) — оценка по родне, у которой год записан в карточке; нет такой — None."""
+    known = [(y, i) for i in p.children if (y := _born_card(people[i]))]
+    if known:
+        y, i = min(known)
+        return y - GENERATION, "child", i
+    for i in p.spouses:
+        if y := _born_card(people[i]):
+            return y, "spouse", i
+    known = [(y, i) for i in p.father + p.mother if (y := _born_card(people[i]))]
+    if known:
+        y, i = max(known)   # младший из родителей: от старшего вышло бы слишком рано
+        return y + GENERATION, "parent", i
+    known = sorted((y, i) for par in p.father + p.mother for i in people[par].children if i != p.id and (y := _born_card(people[i])))
+    if known:
+        y, i = known[len(known) // 2]
+        return y, "sibling", i
+    return None
+
+
+class TimeMachine:
+    def __init__(self, ex, today=None):
+        self.ex, self.tree, self.people = ex, ex.tree, ex.tree.people
+        self.today = today or datetime.date.today().year
+        self.states, self.state_no = [], {}
+        self.pairs = self._pairs()
+        self.wed = {}
+        for w in self.pairs:
+            if w["basis"] == "card":
+                for i in (w["a"], w["b"]):
+                    self.wed.setdefault(i, []).append(w["year"])
+
+    # ---------- пары ----------
+
+    def _weddings(self):
+        """{пара: дата}: карточки событий, затем факты «брак» — где назван супруг (ссылкой) или он один."""
+        stems, found = {p.stem: p.id for p in self.people.values()}, {}
+
+        def add(a, b, g):
+            if g and g.first and b in self.people[a].spouses:
+                old = found.get(frozenset((a, b)))
+                if not old or (old.approx, old.first.key()) > (g.approx, g.first.key()):
+                    found[frozenset((a, b))] = g
+        for e in self.tree.events:
+            if e.get("event_type") == "marriage":
+                pair = sorted({stems[t] for t in map(link_target, as_list(e.get("persons"))) if t in stems})
+                if len(pair) == 2:
+                    add(*pair, dates.card_or_none(e.get("date")))
+        for p in self.people.values():
+            rows = [(f.date, f.text) for f in p.facts if WEDDING.match(f.label) or dict(KINDS)["wedding"].match(f.text)]
+            for g, text in rows:
+                named = [stems[t] for t in map(link_target, re.findall(r"\[\[[^\]]+\]\]", text)) if t in stems]
+                mates = [s for s in p.spouses if s in named] or (p.spouses if len(p.spouses) == 1 and not named else [])
+                if len(mates) == 1:
+                    add(p.id, mates[0], g)
+        return found
+
+    def _pairs(self):
+        wed, out = self._weddings(), []
+        for p in self.people.values():
+            for s in p.spouses:
+                if p.id > s:
+                    continue
+                pair, q = frozenset((p.id, s)), self.people[s]
+                kids = [y for c in p.children if c in q.children and (y := _born_card(self.people[c]))]
+                row = {"a": p.id, "b": s, "basis": "none"}
+                if g := wed.get(pair):
+                    row |= {"basis": "card", "year": g.first_year, "date": g.card(), "approx": g.approx or None}
+                    if g.kind == "BEF" and kids and min(kids) < g.first_year:
+                        row |= {"basis": "child", "year": min(kids), "date": None, "approx": None}
+                elif kids:
+                    row |= {"basis": "child", "year": min(kids)}
+                if pair in self.tree.divorces:
+                    row |= {"divorced": True, "to": self.tree.divorces[pair]}
+                out.append({k: v for k, v in row.items() if v is not None})
+        return out
+
+    # ---------- события ----------
+
+    def _event(self, g, text, tr, label="", where="", low=False):
+        """Строка события или None, если после очистки от позднего ничего не осталось. text, tr, where — уже через очистку личного."""
+        first, last = g.first_year, g.last_year
+        kind = next((k for k, rx in KINDS if rx.match(label or text)), None) or next((k for k, rx in KINDS if rx.match(text)), None)
+        head = "" if not label or DAY_WORDS.match(label) or _late(label, first) else label
+        out = {"from": first, "to": last if last != first else None, "date": g.card(), "kind": kind,
+               "where": where if where and not _late(where, first) else None, "low": low or None}
+        words = [w for w in (g.phrase,) if w and not _late(w, first)]
+        if words:
+            out["words"] = words[0]
+        if not (now := then(text, first)):
+            return None
+        out["text"] = _brief(f"{head}: {now}" if head else now)
+        if last != first and (whole := then(text, last)) != now:   # промежуток кончился — можно и то, чем он кончился
+            out["whole"] = _brief(f"{head}: {whole}" if head else whole)
+        out["tr"] = {lang: _brief(t) for lang, x in tr.items() if (t := then(x, first))} or None
+        return {k: v for k, v in out.items() if v is not None}
+
+    def events(self, p):
+        """Что с ним было: «Линия жизни», а у кого её нет — факты с датой. Рождение и смерть — отдельно (born, died)."""
+        out, clean = [], self.ex.text
+        bio = self.ex.extras.biography(p.id)
+        lines = self.ex.lifeline(bio["lifeline"]) if bio else []
+        if lines:
+            tr = {lang: rows for lang, x in bio["tr"].items() if len(rows := self.ex.lifeline(x[3], ru=False)) == len(lines)}
+            for i, row in enumerate(lines):
+                try:
+                    g = dates.parse_ru(bio["lifeline"][i][0])
+                except dates.DateError:
+                    continue
+                if g.first:
+                    out.append(self._event(g, row["text"], {k: rows[i]["text"] for k, rows in tr.items()}, where=row.get("where", "")))
+        else:
+            for f in p.facts:
+                if not f.date or not f.date.first or ABOUT_RECORD.match(f.label) or BIRTH.match(f.label) or DEATH.match(f.label) \
+                        or social_only(f.text):   # профиль в соцсети — только своим, как и в файле человека
+                    continue
+                tr = {k: clean(v["text"]) for k, v in self.ex.extras.fact_tr(f).items() if v.get("text")}
+                out.append(self._event(f.date, clean(f.text), tr, clean(f.label) if f.label else "", low=f.confidence == "low"))
+        died = p.died.last_year if p.died and p.died.first and p.died.kind != "AFT" else None
+        # «Рождение Анны» в линии жизни матери — о ребёнке, а не о ней: своё — только в год своего рождения или смерти
+        own = {"birth": _born_card(p), "death": died}
+        out = [e for e in out if e and not (died and e["from"] > died)]
+        out = [e for e in out if e.get("kind") not in own or
+               own[e["kind"]] and not e["from"] - 1 <= own[e["kind"]] <= e.get("to", e["from"]) + 1]
+        out = [e for e in out if not own["birth"] or e["from"] >= own["birth"]]   # «родился (оценка: 1947–58)» и жизнь родителей до него
+        for e in out:
+            if e.get("kind") in own:
+                e.pop("kind")
+        return sorted(out, key=lambda e: dates.parse_card(e["date"]).first.key())
+
+    # ---------- где жил ----------
+
+    def _state(self, place, y):
+        era = self.ex.extras.state_at(place, y)
+        if not era:
+            return None
+        if era not in self.state_no:
+            self.state_no[era] = len(self.states)
+            self.states.append(eras.translate(self.ex.text.clean(era)))
+        return self.state_no[era]
+
+    def stays(self, p):
+        """Места по годам — те же, что «Места и эпохи» и «Дома» на странице человека; states — [с какого года, номер государства]."""
+        rows = [(y0, y1, ev, place) for y0, y1, ev, place, _ in self.ex.extras.stays(p.id)]
+        for house, folk in self.tree.residents.items():
+            rows += [(r.date.first_year, r.date.last_year, "ev_residence", house) for r in folk
+                     if r.person == p.id and r.date and r.date.first and r.date.kind not in ("BEF", "TO", "AFT")]
+        out = []
+        for y0, y1, ev, place in sorted(dict.fromkeys(rows)):
+            states = []
+            for y in range(y0, min(y1, self.today) + 1):
+                if (n := self._state(place, y)) is not None and (not states or states[-1][1] != n):
+                    states.append([y, n])
+            out.append({"from": y0, **({"to": y1} if y1 != y0 else {}), "place": place, "event": ev, **({"states": states} if states else {})})
+        return out
+
+    # ---------- человек ----------
+
+    def person(self, p):
+        events, stays = self.events(p), self.stays(p)
+        seen = [y for e in events if not e.get("low") for y in (e["from"], e.get("to", e["from"]))]
+        # место «до последнего известного» — вывод; точные годы — начала событий и концы записанных промежутков
+        seen += [s["from"] for s in stays if s["event"] not in ("ev_death", "ev_burial")]
+        seen += self.wed.get(p.id, [])
+        kids = [y for c in p.children if (y := _born_card(self.people[c]))]
+        seen += kids
+        out = {"id": p.id}
+
+        born = _born_card(p)
+        died = p.died if p.died and p.died.first else None
+        exact = died.last_year if died and died.kind != "AFT" else None
+        if exact:
+            seen = [y for y in seen if y <= exact]
+        if born:
+            place = {"place": p.birth_place} if p.birth_place else {}
+            out["born"] = {"year": born, "basis": "card", "date": p.born.card(), **({"approx": True} if p.born.approx else {}), **place}
+        elif guess := _born_by_kin(p, self.people):
+            y, basis, by = guess
+            if y <= min(seen, default=y) and (not exact or y <= exact) and not any(k - y < 14 for k in kids):
+                born = y
+                out["born"] = {"year": y, "basis": basis, "by": by, "approx": True}
+        if exact:
+            out["died"] = {"year": exact, "date": died.card(), **({"approx": True} if died.approx else {}),
+                           **({"place": p.death_place} if p.death_place else {})}
+        # нет смерти, но подпись «1950–?» — о смерти знаем, года нет; старше 90 — тоже не считаем живым
+        gone = "–" in self.ex.life.get(p.id, "")
+        if not died and not gone and born and born > self.today - OLD:
+            out["living"] = True
+        elif not exact or died.approx:
+            last = max([*seen, *([died.first_year] if died and died.kind == "AFT" else []), *([born] if born else [])], default=None)
+            if last:
+                out["last"] = min(last, exact or last)
+            if not exact and (born or seen):
+                out["until"] = max((born or min(seen)) + OLD, last)
+        if not born and seen:
+            out["seen"] = [min(seen), max(seen)]
+        photos = [{"url": u, **({"year": y} if y else {}), **({"approx": True} if y and rough else {}), **({"box": box} if box else {})}
+                  for u, y, rough, box in self.ex.extras.portraits(p.id)]
+        return {**out, **{k: v for k, v in (("stays", stays), ("events", events), ("photos", photos)) if v}}
+
+    def collect(self):
+        people = [self.person(p) for p in self.people.values()]
+        return {"schema": "time/1", "people": people, "pairs": self.pairs, "states": self.states}
