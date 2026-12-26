@@ -1060,8 +1060,11 @@ w_smaller|Мельче|Pomniejsz|Reducir|Smaller
 w_mark|Отметить ещё одного человека|Zaznacz jeszcze jedną osobę|Marcar a otra persona|Mark one more person
 w_mark_on|Нажмите на лицо на снимке|Dotknij twarzy na zdjęciu|Toque la cara en la foto|Tap the face in the photo
 w_cancel|Отмена|Anuluj|Cancelar|Cancel
+w_known_text|По описанию снимка|Według opisu zdjęcia|Según la descripción de la foto|From the photo description
+w_question|Вопрос|Pytanie|Pregunta|Question
 w_who|Кто это?|Kto to?|¿Quién es?|Who is this?
 w_is_it|Это {0}?|Czy to {0}?|¿Es {0}?|Is this {0}?
+w_basis|Почему так думаем|Dlaczego tak sądzimy|Por qué lo creemos|Why we think so
 w_yes|Да|Tak|Sí|Yes
 w_no|Нет|Nie|No|No
 w_other|Это…|To…|Es…|It is…
@@ -1090,10 +1093,11 @@ w_out_yes|да, это {0}|tak, to {0}|sí, es {0}|yes, this is {0}
 w_out_no|нет, это не {0}|nie, to nie {0}|no, no es {0}|no, this is not {0}
 w_out_is|это {0}|to {0}|es {0}|this is {0}
 w_out_unknown|не знаю|nie wiem|no lo sé|I do not know
+w_both|Где и когда|Gdzie i kiedy|Dónde y cuándo|Where and when
 w_when|Когда|Kiedy|Cuándo|When
 w_where|Где|Gdzie|Dónde|Where
 w_note|Что ещё помните|Co jeszcze pamiętasz|Qué más recuerda|What else do you remember
-w_now|Сейчас записано: {0}|Teraz zapisane: {0}|Ahora consta: {0}|Recorded now: {0}
+w_fix|Поля уже заполнены тем, что записано. Неверно или есть лишнее — исправьте прямо в поле.|Pola są już wypełnione tym, co zapisano. Jeśli coś jest błędne lub zbędne — popraw od razu w polu.|Los campos ya contienen lo que consta. Si algo está mal o sobra, corríjalo en el mismo campo.|The fields already hold what is recorded. If something is wrong or not needed, edit it right there.
 w_when_ph|Например: летом 1965 года|Na przykład: latem 1965 roku|Por ejemplo: verano de 1965|For example: summer 1965
 w_where_ph|Например: у бабушки во дворе|Na przykład: na podwórku u babci|Por ejemplo: en el patio de la abuela|For example: in grandma's yard
 w_saved|Ответы сохраняются на этом устройстве. Ответьте на несколько снимков и отправьте всё сразу: отправлять можно раз в 15 минут.|Odpowiedzi zapisują się na tym urządzeniu. Odpowiedz przy kilku zdjęciach i wyślij wszystko naraz: wysyłać można raz na 15 minut.|Las respuestas se guardan en este dispositivo. Responda sobre varias fotos y envíe todo junto: se puede enviar una vez cada 15 minutos.|Your answers are saved on this device. Answer for several photos and send them together: you can send once every 15 minutes.

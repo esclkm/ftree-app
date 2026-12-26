@@ -15,7 +15,7 @@ import {provide} from '../src/data'
 
 const index = inject('sampleIndex'), [anna, ivan] = index.people.filter(p => !p.unknown)
 const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess', collection: 'aaaaaaaa', ask: ['where'],
-  people: [{n: 1, box: [0.1, 0.2, 0.2, 0.4], status: 'guess', person: anna.id}, {n: 2, box: [0.6, 0.2, 0.7, 0.4], status: 'unknown'}], others: [ivan.id]}
+  people: [{n: 1, box: [0.1, 0.2, 0.2, 0.4], status: 'guess', person: anna.id, basis: 'по платью'}, {n: 2, box: [0.6, 0.2, 0.7, 0.4], status: 'unknown'}], others: [ivan.id]}
 const crowd: WhoFile['photos'][number] = {id: '11111111', url: '/media/l/b.jpg', thumb: '/media/s/b.jpg', w: 800, h: 600, state: 'todo', people: [{n: 1, box: [0.1, 0.1, 0.2, 0.2], status: 'unknown'}]}
 
 const solved: WhoFile['photos'][number] = {id: '22222222', url: '/media/c.jpg', thumb: '/media/s/c.jpg', w: 800, h: 600, state: 'done', title: 'Свадьба', when: '1970', collection: 'bbbbbbbb',
@@ -71,7 +71,7 @@ describe('страница снимка', () => {
   it('догадка с опорой; «Да», «может быть, это», слова — и всё помнится после закрытия', async () => {
     await mount(PAGE)
     expect(row('1').textContent).toContain(`Это ${anna.names.ru}?`)
-    expect(row('1').textContent).toContain(anna.names.ru)
+    expect(row('1').textContent).toContain('по платью')
     await press(row('1'), 'Да')
     await press(row('2'), 'Это…')
     await press(row('2'), ivan.names.ru)
@@ -115,7 +115,14 @@ describe('страница снимка', () => {
     await press(document.querySelector('.who-about')!, 'Уже не узнать')
     const out = () => toNote(pair, store.getState().who[pair.id], 'ru', 'Альбом Дубовых')!.who!
     expect(out()).toMatchObject({people: [{n: 2, answer: 'skip'}], lost: ['where'], where: '', collection: 'Альбом Дубовых'})
-    await type(document.querySelectorAll('.who-about textarea')[1], 'в саду')
+    // поле заполнено тем, что записано: пока не поправили — это не ответ
+    const [, when, where] = document.querySelectorAll<HTMLTextAreaElement>('.who-about textarea')
+    expect(when.value).toBe('около 1968')
+    await type(when, 'лето 1968')
+    expect(out()).toMatchObject({when: 'лето 1968', what: ''})
+    await type(when, 'около 1968')
+    expect(out().when).toBe('')
+    await type(where, 'в саду')
     expect(out()).toMatchObject({lost: [], where: 'в саду'})
   })
   it('разобранный снимок: ссылка не ведёт в пустоту — кто на нём и дорога в галерею', async () => {
@@ -165,7 +172,7 @@ describe('список и отправка', () => {
   it('уходят все отвеченные снимки разом — ровно то, что в предпросмотре; потом память чистая', async () => {
     await mount(PAGE)
     await press(row('1'), 'Да')
-    await type(document.querySelector('.who-about textarea'), 'лето 1967')
+    await type(document.querySelectorAll('.who-about textarea')[1], 'лето 1967')
     await reopen('/ru/who/11111111')
     await press(row('1'), 'Не знаю')
     await press(document, 'Посмотреть и отправить')

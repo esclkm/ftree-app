@@ -333,7 +333,9 @@ def plan(x: dict, issue: Issue, st: State, clash: dict[tuple, str] | None = None
         out.manual.append("в описи нет строки или столбца «Кто» — записать туда некуда, имя останется в снимке и карточке")
     said = {k: words(x[k]) or (photo_who.LOST if k in x["lost"] else "") for k in photo_who.ASKS}
     out.said = {k: v for k, v in said.items() if v and e.get("said", {}).get(k) != v}
-    dates(out, row, told)
+    if whole := photo_who.joined(row, e) and "when" in out.said and not said["where"]:
+        out.said["where"] = ""  # поправили всё поле «Где и когда»
+    dates(out, row, told, whole)
     if x["comment"].strip():
         out.manual.append(f"заметка словами: «{words(x['comment'])}»")
     return out
@@ -354,20 +356,20 @@ def add_people(out: Plan, row: dict, col: int, notes: list[str]) -> None:
         out.cells.append((col, old, new))
 
 
-def dates(out: Plan, row: dict | None, told: str) -> None:
+def dates(out: Plan, row: dict | None, told: str, whole: bool) -> None:
     """«Когда» и «где» (out.said) — ещё и в опись, если столбец есть: ответ — первым, прежняя запись — следом. Столбец один на двоих — пишем вместе."""
     when, where = out.said.get("when", ""), out.said.get("where", "")
     both = photo_who.column(row, "где и когда", "когда и где")
     one = [f"{k} — {v}" if v == photo_who.LOST else v for k, v in (("когда", when), ("где", where)) if v]
-    todo = [(both, ", ".join(one), bool(when and where))] if both is not None else [
+    todo = [(both, ", ".join(one), whole or bool(when and where))] if both is not None else [
         (photo_who.column(row, *photo_who.WHEN), when, True), (photo_who.column(row, "где"), where, True)]
-    for col, text, whole in todo:
+    for col, text, full in todo:
         if not text or col is None:
             continue
         old = row["cells"][col] if col < len(row["cells"]) else ""
         if old.startswith(f"{text} (со слов "):
             continue
-        rest = "" if old.strip() in ("", "—", "-") else (photo_who.BEFORE if whole else photo_who.ALSO) + old
+        rest = "" if old.strip() in ("", "—", "-") else (photo_who.BEFORE if full else photo_who.ALSO) + old
         out.cells.append((col, old, f"{text} ({told}){rest}"))
 
 
@@ -481,7 +483,7 @@ def show(p: Plan) -> None:
         print(f"    + № {n}: запомнить, что это не {name}")
     for a in p.skips:
         print(f"    + {'№ ' + str(a['n']) if a['n'] else 'новое лицо'}: случайный человек, больше не спрашивать")
-    for k, v in p.said.items():
+    for k, v in filter(lambda x: x[1], p.said.items()):
         print(f"    + {({'what': 'что на снимке', 'when': 'когда', 'where': 'где'})[k]}: {v}")
     for stem in p.media:
         print(f"    + карточка «{stem}»: снимок в media")

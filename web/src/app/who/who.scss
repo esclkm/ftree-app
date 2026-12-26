@@ -52,6 +52,8 @@
 .who-hint { margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); font-weight: 500; }
 
 .who-rows { display: flex; flex-direction: column; gap: 10px; }
+.who-question, .who-text { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--secondary-container); color: var(--on-secondary-container); }
+.who-text { background: var(--surface-1); color: var(--on-surface); }
 .who-row {
   display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; padding: 12px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); scroll-margin: 90px 0 20px;
   &.cur { outline: 3px solid #ff5a36; }

@@ -1637,8 +1637,16 @@ export interface Photo1 {
    * Что на снимке — из описи.
    */
   title?: string;
+  /**
+   * Столбец описи «Кто» — как записан.
+   */
+  who?: string;
   when?: string;
   where?: string;
+  /**
+   * Что хотят спросить у родни.
+   */
+  question?: string;
   /**
    * todo — кто-то не узнан и догадки нет, guess — есть догадка, place — люди известны, неясно что, когда или где; done — известно всё.
    */
@@ -1656,6 +1664,10 @@ export interface Photo1 {
    * Номер из collections; нет — снимок не описан.
    */
   collection?: string;
+  /**
+   * В описи «где» и «когда» — одной записью: она в when, и на странице это одно поле.
+   */
+  both?: boolean;
 }
 export interface Face {
   /**
@@ -1678,4 +1690,8 @@ export interface Face {
    * Имя словами, если карточки нет.
    */
   name?: string;
+  /**
+   * На чём держится догадка.
+   */
+  basis?: string;
 }

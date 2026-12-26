@@ -6,7 +6,7 @@
 // выполняет запросы по одному, и «проверить и занять место» здесь — одна команда. В базе — отпечаток аккаунта с ключом
 // SESSION_SECRET и время; почт, текстов и адресов нет, строки старше суток стираются.
 export const WAIT = 15 * 60_000, DAY = 86400_000
-const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300, label: 120, when: 200, where: 200, collection: 200 }
+const LIMITS = { name: 80, general: 4000, comment: 4000, quote: 3000, what: 400, photo: 400, title: 300, label: 120, about: 1000, collection: 200 }
 const MAX_NOTES = 50, MAX_BYTES = 200_000, MAX_BODY = 60_000  // GitHub берёт до 65 536 знаков
 const GITHUB_TIMEOUT = 12_000
 const TYPES = { person: 'Человек', place: 'Место', source: 'Источник', album: 'Альбом', photo: 'Снимок' }
@@ -50,7 +50,7 @@ function readWho(x) {
   })
   const lost = x.lost ?? []
   if (!Array.isArray(lost) || new Set(lost).size !== lost.length || !lost.every(k => typeof k === 'string' && Object.hasOwn(ABOUT, k))) throw bad()
-  const out = { people, what: text(x.what, 'what'), when: text(x.when, 'when'), where: text(x.where, 'where'), lost, collection: text(x.collection, 'collection') }
+  const out = { people, what: text(x.what, 'about'), when: text(x.when, 'about'), where: text(x.where, 'about'), lost, collection: text(x.collection, 'collection') }
   return people.length || lost.length || out.what || out.when || out.where ? out : null
 }
 

@@ -81,10 +81,18 @@
           "description": "Что на снимке — из описи.",
           "type": "string"
         },
+        "who": {
+          "description": "Столбец описи «Кто» — как записан.",
+          "type": "string"
+        },
         "when": {
           "type": "string"
         },
         "where": {
+          "type": "string"
+        },
+        "question": {
+          "description": "Что хотят спросить у родни.",
           "type": "string"
         },
         "state": {
@@ -124,6 +132,10 @@
           "description": "Номер из collections; нет — снимок не описан.",
           "type": "string",
           "pattern": "^[0-9a-f]{8}$"
+        },
+        "both": {
+          "description": "В описи «где» и «когда» — одной записью: она в when, и на странице это одно поле.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -170,6 +182,10 @@
         },
         "name": {
           "description": "Имя словами, если карточки нет.",
+          "type": "string"
+        },
+        "basis": {
+          "description": "На чём держится догадка.",
           "type": "string"
         }
       },

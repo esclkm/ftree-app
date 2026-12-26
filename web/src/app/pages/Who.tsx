@@ -46,7 +46,7 @@ function useFilter(photos: WhoPhoto[] | undefined, ix: Lookup | undefined) {
   }, [photos, ix, f, q, c])
   return {f, q, c, set, shown, query: sp.toString() ? `?${sp.toString()}` : ''}
 }
-const textOf = (p: WhoPhoto, ix: Lookup | undefined): string[] => [...[p.title, p.when, p.where].map(plainText),
+const textOf = (p: WhoPhoto, ix: Lookup | undefined): string[] => [...[p.title, p.who, p.when, p.where].map(plainText),
   ...[...p.people.map(x => x.person), ...(p.others ?? [])].flatMap(id => { const x = id && ix?.people.get(id); return x ? Object.values(x.names) : [] })]
 
 export function WhoList() {
@@ -113,7 +113,7 @@ function Solved({p, colls, ix}: {p: WhoPhoto; colls: Colls; ix: Lookup}) {
     <p className="who-hint" role="status"><Icon name="check" /> {t('w_done')}</p>
     <div className="who-frame"><div className="who-pic" style={{width: `min(100%, 80vh * ${p.w / p.h})`}}><img src={p.url} width={p.w} height={p.h} alt={plainText(p.title)} /></div></div>
     <ul>{ids.map(x => <li key={x.id}><Link to={href.person(x.slug)}>{nameIn(x.names, lang)}</Link></li>)}{words.map(x => <li key={x}>{x}</li>)}</ul>
-    {p.when && <p><b>{t('w_when')}:</b> <Md text={p.when} /></p>}
+    {p.when && <p><b>{t(p.both ? 'w_both' : 'w_when')}:</b> <Md text={p.when} /></p>}
     {p.where && <p><b>{t('w_where')}:</b> <Md text={p.where} /></p>}
     {p.collection && <p><b>{t('w_coll')}:</b> {collName(colls, p.collection)}</p>}
     <p><Link className="btn" to={href.at('/gallery/family') + (p.collection ? `?c=${p.collection}` : '')}><Icon name="pics" />{t('w_to_gallery')}</Link></p>

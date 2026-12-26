@@ -6,9 +6,11 @@ import {Icon} from '../../components/Icon'
 import {PersonSearch} from '../../components/PersonSearch'
 import {tree} from '../../data'
 import {nameIn, useLang, useT} from '../i18n'
+import {Md} from '../Md'
 import {useAppDispatch} from '../store'
 import {type Lookup, useLinks} from '../useIndex'
-import {boxAt, type Field, type PhotoAnswer, plainText, type Said, whoActions, type WhoFace, type WhoPhoto} from './answers'
+import type {WhoAsk} from '../notes/model'
+import {boxAt, type PhotoAnswer, plainText, type Said, whoActions, type WhoFace, type WhoPhoto} from './answers'
 
 // без увеличения снимок виден целиком: по ширине и по высоте экрана; прокрутка внутри рамки — только у увеличенного
 const ZOOMS = [1, 1.6, 2.5, 4]
@@ -58,6 +60,8 @@ export function PhotoForm({p, a, ix}: {p: WhoPhoto; a?: PhotoAnswer; ix: Lookup}
       {marking && <p className="who-hint" role="status">{t('w_mark_on')}</p>}
     </div>
     <div className="who-rows" ref={rows}>
+      {p.question && <p className="who-question"><b>{t('w_question')}:</b> <Md text={p.question} /></p>}
+      {p.who && p.people.some(f => f.status !== 'known' && f.status !== 'skip') && <p className="who-text"><b>{t('w_known_text')}:</b> <Md text={p.who} /></p>}
       {p.people.map(f => <Row key={f.n} k={String(f.n)} p={p} face={f} said={a?.people[f.n]} ix={ix} on={cur === String(f.n)} onShow={show}
         onSay={said => dispatch(whoActions.say({id: p.id, n: f.n, said}))} />)}
       {added.map((x, i) => <Row key={`+${i}/${x.box.join()}`} k={`+${i}`} p={p} face={{box: x.box, status: 'unknown'}} said={x.said} ix={ix} on={cur === `+${i}`} onShow={show}
@@ -108,6 +112,7 @@ function Row({k, p, face, said, ix, on, onShow, onSay, onRemove}: RowProps) {
   </>
   else body = <>
     <p className="who-name">{guess ? t('w_is_it', guess) : t('w_who')}</p>
+    {guess && face.basis && <p className="who-basis"><b>{t('w_basis')}:</b> <Md text={face.basis} /></p>}
     <div className="who-btns">
       {guess && <><button type="button" className="who-btn yes" onClick={() => say({answer: 'yes', ...guessed})}>{t('w_yes')}</button>
         <button type="button" className="who-btn" onClick={() => say({answer: 'no', ...guessed})}>{t('w_no')}</button></>}
@@ -138,12 +143,24 @@ function Ask({maybe, onPick, onWords, onCancel}: {maybe: {id: string; name: stri
   </div>
 }
 
+/** Что, когда, где: поле уже заполнено тем, что записано, вместе с рабочими пометками, — его правят. Не меняли или стёрли — не ответ. */
+function Fix({p, a, f}: {p: WhoPhoto; a?: PhotoAnswer; f: WhoAsk}) {
+  const t = useT(), dispatch = useAppDispatch()
+  const now = plainText(f === 'what' ? p.title : p[f]), lost = !!a?.lost.includes(f)
+  const [text, setText] = useState(a?.[f] || now), shown = lost ? '' : text
+  const change = (v: string) => { setText(v); dispatch(whoActions.write({id: p.id, field: f, text: v.trim() === now.trim() ? '' : v})) }
+  const lose = () => { setText(now); dispatch(whoActions.lose({id: p.id, ask: f})) }
+  return <div><label><span>{t(f === 'when' && p.both ? 'w_both' : `w_${f}`)}</span>
+    <textarea rows={Math.min(8, Math.max(1, Math.ceil(shown.length / 36)))} maxLength={1000} value={shown} placeholder={t(`w_${f}_ph`)} onChange={e => change(e.target.value)} /></label>
+    {p.ask?.includes(f) && <button type="button" className="who-btn" aria-pressed={lost} onClick={lose}>{t('w_lost')}</button>}</div>
+}
+
 function About({p, a}: {p: WhoPhoto; a?: PhotoAnswer}) {
   const t = useT(), dispatch = useAppDispatch()
-  const field = (f: Field, max: number, now?: string) => <div key={f}><label><span>{t(f === 'comment' ? 'w_note' : `w_${f}`)}</span>
-    {now && <small>{t('w_now', plainText(now))}</small>}
-    <textarea rows={f === 'comment' ? 3 : 1} maxLength={max} value={a?.[f] ?? ''} placeholder={f === 'comment' ? undefined : t(`w_${f}_ph`)}
-      onChange={e => dispatch(whoActions.write({id: p.id, field: f, text: e.target.value}))} /></label>
-    {f !== 'comment' && p.ask?.includes(f) && <button type="button" className="who-btn" aria-pressed={!!a?.lost.includes(f)} onClick={() => dispatch(whoActions.lose({id: p.id, ask: f}))}>{t('w_lost')}</button>}</div>
-  return <section className="who-about">{(!p.title || p.ask?.includes('what')) && field('what', 200, p.title)}{field('when', 200, p.when)}{field('where', 200, p.where)}{field('comment', 4000)}</section>
+  return <section className="who-about">
+    {(p.title || p.when || p.where) && <p className="who-basis">{t('w_fix')}</p>}
+    {(p.both ? ['what', 'when'] as const : ['what', 'when', 'where'] as const).map(f => <Fix key={`${p.id}/${f}`} p={p} a={a} f={f} />)}
+    <label><span>{t('w_note')}</span>
+      <textarea rows={3} maxLength={4000} value={a?.comment ?? ''} onChange={e => dispatch(whoActions.write({id: p.id, field: 'comment', text: e.target.value}))} /></label>
+  </section>
 }
