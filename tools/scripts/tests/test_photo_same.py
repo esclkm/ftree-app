@@ -4,6 +4,7 @@
 """
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -409,6 +410,16 @@ else:
             names = [sorted(Path(f).name for f in g["files"]) for g in res["groups"]["same"]]
             self.assertEqual(names, [["a.jpg", "b.jpg"]])
             self.assertEqual([Path(p).name for p, _ in res["broken"]], ["bad.jpg"])
+            # снимок удалили: память о сверенных парах не пропадает, старые со старыми заново не сверяются
+            gone = self.put("photos/gone.jpg", shoot(scene(seed=90, person=20), 0, 6))
+            quiet = {"say": lambda *a, **k: None}
+            ps.find([d], [], 2, **quiet)
+            gone.unlink()
+            memo = ps.CACHE / f"v{ps.VERSION}" / "rough.json"
+            before = memo.read_text()
+            self.put("photos/late.jpg", shoot(scene(seed=95, person=25), 0, 7))
+            ps.find([d], [], 2, **quiet)
+            self.assertEqual(len(json.loads(memo.read_text())["keys"]), len(json.loads(before)["keys"]) + 1)
             new = self.put("new.jpg", glare(shoot(scene(seed=30, person=40), .03, 4), 200, 200, 100))
             res = ps.find([d], [new], 2, say=lambda *a, **k: None)
             self.assertEqual([sorted(Path(f).name for f in g["files"]) for g in res["groups"]["same"]], [["c.jpg", "new.jpg"]])

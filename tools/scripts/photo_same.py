@@ -12,8 +12,10 @@
       --checked — пару из группы «посмотреть глазами» человек или помощник посмотрел: это один кадр;
       --prints — на снимках два разных бумажных отпечатка: в листе сравнения так и будет написано;
       --base — основу выбрали глазами: числа не знают, что блик на пустом фоне лучше блика на лице
-  rodo photo-same pair <снимок> <снимок> --out <файл.jpg> --kind same|copy|look
+  rodo photo-same pair <снимок> <снимок> --out <файл.jpg> --kind same|copy|look [--no-draft]
       для программы: который лучше, черновик сведения, если он есть, и лист сравнения; ответ — JSON (так зовёт photo_watch.py)
+  rodo photo-same looks <снимок> <снимок> [ещё пара…] --out <лист.jpg>
+      один лист на все пары, которые надо посмотреть глазами
   rodo photo-same decide <снимок> <снимок> [ещё…] --best <снимок> | --different | --merged <файл>
       запомнить решение; хранится в дереве (3_research/tree_data/photo_same.tsv), карточек не меняет. Передумали — позвать ещё раз
 
@@ -265,16 +267,16 @@ def find(where: list[Path], new: list[Path], jobs: int, say=print) -> dict:
     # грубый отсев пар помнит, кого с кем уже сверял: второй раз считаем только новые файлы
     memo = CACHE / f"v{VERSION}" / "rough.json"
     old = json.loads(memo.read_text()) if memo.exists() else {"keys": [], "pairs": []}
-    known = set(old["keys"])
+    known = {k for k in old["keys"] if _feature_file(k).exists()}
+    # файл удалили или переписали — признаки его остались: с ними новый сверяем тоже, иначе память о парах была бы дырявой
+    now, keys = set(keys), keys + sorted(known - set(keys))
     keys.sort(key=lambda k: k in known)
     unseen = sum(k not in known for k in keys)
     if unseen:   # известный файл со всеми известными сверен — значит, строк столько, сколько незнакомых
         with pool(jobs, _set_all, (np.stack([_strong(k) for k in keys]),)) as P:
             old["pairs"] += [[keys[i], keys[j]] for i, js in enumerate(P.imap(_rough, range(unseen), 2)) for j in js]
-        # старые, которых сейчас не смотрели, с новыми не сверены: помнить можно, только если смотрели всех
-        if known <= set(keys):
-            _write(memo, json.dumps({"keys": keys, "pairs": old["pairs"]}))
-    now = set(keys)
+        _write(memo, json.dumps({"keys": keys, "pairs": old["pairs"]}))
+    keys = [k for k in keys if k in now]
     pairs = [(a, b) for a, b in old["pairs"] if a in now and b in now and (not new or a in fresh or b in fresh)]
     with pool(jobs) as P:
         say(f"Похожих на вид пар: {len(pairs)}, {time.time() - t0:.0f} с", file=sys.stderr)
@@ -383,6 +385,10 @@ def main(argv=None) -> int:
     p.add_argument("photos", nargs=2, type=Path)
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--kind", choices=("same", "copy", "look"), default="same", help="что ответил find; look и copy не сводим")
+    p.add_argument("--no-draft", action="store_true", help="не сводить, только назвать лучший")
+    k = sub.add_parser("looks", help="один лист на несколько пар")
+    k.add_argument("photos", nargs="+", type=Path)
+    k.add_argument("--out", required=True, type=Path)
     d = sub.add_parser("decide", help="запомнить решение о паре")
     d.add_argument("photos", nargs="+", type=Path)
     how = d.add_mutually_exclusive_group(required=True)
@@ -404,7 +410,10 @@ def main(argv=None) -> int:
     sys.modules.setdefault("photo_same", sys.modules[__name__])   # _photo_merge берёт приговор отсюда, а не из второй копии
     import _photo_merge
     if a.cmd == "pair":
-        print(json.dumps(_photo_merge.pair(*a.photos, a.out, a.kind), ensure_ascii=False))
+        print(json.dumps(_photo_merge.pair(*a.photos, a.out, a.kind, a.no_draft), ensure_ascii=False))
+        return 0
+    if a.cmd == "looks":
+        _photo_merge.looks(a.photos, a.out)
         return 0
     return _photo_merge.command(a.photos, a.out, a.checked, a.prints, a.base)
 

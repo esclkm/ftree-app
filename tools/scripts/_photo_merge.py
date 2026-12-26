@@ -403,8 +403,8 @@ def whole_faces(mask, boxes, lk_a, lk_b, seen_b):
 
 # ── Вся работа ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def merge(paths_in: list[Path], checked=False, chosen: int | None = None):
-    """Свести; chosen — номер основы, если её выбрал человек. Возвращает (итог, карта источников, номер основы, наложенные снимки, отчёт). Refuse — почему нельзя."""
+def merge(paths_in: list[Path], checked=False, chosen: int | None = None, only_best=False):
+    """Свести; chosen — номер основы, если её выбрал человек; only_best — назвать лучший и остановиться (отказ с report). Возвращает (итог, карта источников, номер основы, наложенные снимки, отчёт). Refuse — почему нельзя."""
     imgs = [read(p) for p in paths_in]
     small = [shrink(lum(i), al.WORK) for i in imgs]
     feats = [al.features(g) for g in small]
@@ -450,6 +450,8 @@ def merge(paths_in: list[Path], checked=False, chosen: int | None = None):
         m["score"] = score(m, *top)
     base = int(np.argmax([m["score"] for m in marks])) if chosen is None else chosen
     report = {"marks": marks, "base": base, "taken": {}, "fit": {}, "light": 0.}
+    if only_best:
+        raise Refuse("черновик не делался: вышло время на пачку", report)
 
     # 2. остальные — на основу, в полном разрешении
     A = imgs[base]
@@ -540,8 +542,24 @@ def explain(names, rep) -> str:
 
 
 def sheet(tiles: list[tuple[str, np.ndarray]], out: Path) -> None:
-    """Лист сравнения: картинки одного роста в ряд, над каждой — подпись."""
-    high = min(1400, max(t.shape[0] for _, t in tiles))
+    row(tiles, min(1400, max(t.shape[0] for _, t in tiles))).save(out, quality=90)
+
+
+def looks(photos: list[Path], out: Path) -> None:
+    """Один лист на все сомнительные пары пачки: пары пронумерованы, по две в ряду."""
+    tiles = [(f"{i // 2 + 1}{'аб'[i % 2]}. {p.name}", read(p)) for i, p in enumerate(photos)]
+    rows = [row(tiles[i:i + 4], 620) for i in range(0, len(tiles), 4)]
+    page = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows)), "white")
+    y = 0
+    for r in rows:
+        page.paste(r, (0, y))
+        y += r.height
+    out.parent.mkdir(parents=True, exist_ok=True)
+    page.save(out, quality=88)
+
+
+def row(tiles: list[tuple[str, np.ndarray]], high: int) -> Image.Image:
+    """Картинки одного роста в ряд, над каждой — подпись."""
     ims = [Image.fromarray(cv2.cvtColor(cv2.resize(t, (max(1, int(t.shape[1] * high / t.shape[0])), high), interpolation=cv2.INTER_AREA),
                                         cv2.COLOR_BGR2RGB)) for _, t in tiles]
     page = Image.new("RGB", (sum(i.width for i in ims) + 16 * (len(ims) + 1), high + 70), "white")
@@ -558,7 +576,7 @@ def sheet(tiles: list[tuple[str, np.ndarray]], out: Path) -> None:
                 name = "…" + name[2:]
             pen.text((x, 14), name, fill="black", font=font)
         x += im.width + 16
-    page.save(out, quality=90)
+    return page
 
 
 def command(photos: list[Path], out: Path, checked: bool, prints: bool = False, base: Path | None = None) -> int:
@@ -625,7 +643,7 @@ def write(out: Path, names: list[str], result, who, main: int, warped: dict, rep
     sheet([(("основа: " if j == main else "") + names[j], warped[j]) for j in order] + [("итог" + (" — из двух разных отпечатков" if prints else ""), result), ("цветное — с другого снимка", colored)], table)
 
 
-def pair(a: Path, b: Path, out: Path, kind: str) -> dict:
+def pair(a: Path, b: Path, out: Path, kind: str, only_best: bool) -> dict:
     """Для photo_watch.py: {"best": номер лучшего или None, "draft": черновик или None, "sheet": лист, "why": почему}.
     kind — ответ find: сводим только «один кадр»; у копии лучше та, где больше точек; сомнительную пару только показываем.
     Черновик прошлого раза перезаписывается."""
@@ -637,7 +655,7 @@ def pair(a: Path, b: Path, out: Path, kind: str) -> dict:
         best, why = int(size[1] > size[0]), "у лучшего больше точек или меньше сжатие"
     elif kind == "same":
         try:
-            result, who, best, warped, rep = merge([a, b])
+            result, who, best, warped, rep = merge([a, b], only_best=only_best)
             write(out, names, result, who, best, warped, rep, False)
             return {"best": best, "draft": str(out), "sheet": str(table), "why": "с другого снимка закрыты дефекты лучшего"}
         except Refuse as e:

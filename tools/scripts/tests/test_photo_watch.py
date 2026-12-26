@@ -83,12 +83,13 @@ class Watching(unittest.TestCase):
         shutil.rmtree(pw.DRAFTS, ignore_errors=True)
         self.told, self.asked = [], []
         for target, name, new in ((_watch, "notify", self.told.append), (pw, "WAIT", 0), (pw.os, "nice", lambda n: 0),
-                                  (pw.WATCH, "install", lambda *a: self.asked.append(a) or "")):
+                                  (pw, "start", lambda: None), (pw.WATCH, "install", lambda *a: self.asked.append(a) or "")):
             patch = mock.patch.object(target, name, new)
             patch.start()
             self.addCleanup(patch.stop)
         self.old = self.put("old", "old.jpg")
         self.quiet(pw.cmd_install)
+        pw.WATCH.save(pw.load() | {"ready": True})   # прежние снимки в кэш заранее — отдельный тест
 
     def put(self, pic, name):
         out = self.box / name
@@ -175,6 +176,44 @@ class Watching(unittest.TestCase):
         self.assertEqual(pw.cmd_run(), 0, pw.load()["error"])
         self.assertEqual(self.answers(), {"again.jpg": "old"})
         self.assertEqual(pw.load()["error"], "")
+
+    def test_first_run_prepares_old_photos(self):
+        """После установки прежние снимки готовятся один раз; не вышло — попробует в следующий проход."""
+        pw.WATCH.save(pw.load() | {"ready": False})
+        with mock.patch.object(pw, "find", side_effect=RuntimeError("нет места")) as find:
+            self.assertEqual(pw.cmd_run(), 1)
+        self.assertEqual((pw.load()["ready"], pw.load()["error"]), (False, "нет места"))
+        with mock.patch.object(pw, "find") as find:
+            pw.cmd_run()
+            pw.cmd_run()
+        find.assert_called_once()
+
+    def test_late_batch_names_the_best_without_a_draft(self):
+        """Вышло время на пачку — черновика нет, но лучший назван; прежний снимок отдан для людей и года."""
+        again = self.put("again", "again.jpg")
+        with mock.patch.multiple(pw, LIMIT=0, LIMIT_EACH=0):
+            pw.cmd_run()
+        [row] = pw.waiting(pw.load())
+        self.assertEqual((row["answer"], row["draft"]), ("old", None))
+        self.assertIn("вышло время", row["why"])
+        got = json.loads(self.quiet(pw.cmd_status, "--json"))
+        self.assertEqual(got, {"new": [], "same": {paths.rel(again): paths.rel(self.old)}, "look": {}})
+
+    def test_unsure_pairs_share_one_sheet_shown_once(self):
+        for name in ("again", "other"):
+            self.put(name, f"{name}.jpg")
+        files = [paths.rel(self.box / f"{n}.jpg") for n in ("again", "other")]
+        found = {k: [] for k in ("same", "copy", "look")}
+        found["look"] = [{"files": [paths.rel(self.old), f], "why": "сомнительно"} for f in files]
+        with mock.patch.object(pw, "find", return_value={"groups": found, "broken": []}):
+            pw.cmd_run()
+        rows = pw.waiting(pw.load())
+        self.assertEqual([r["number"] for r in rows], [1, 2])
+        [sheet] = {r["sheet"] for r in rows}
+        self.assertTrue(Path(sheet).is_file())
+        self.quiet(pw.cmd_looked, "разные", "лица")
+        self.assertIn("уже смотрели: разные лица", self.quiet(pw.cmd_status))
+        self.assertEqual(len(pw.waiting(pw.load())), 2)   # решает человек, а не лист
 
     def test_second_run_steps_aside(self):
         self.put("again", "again.jpg")
