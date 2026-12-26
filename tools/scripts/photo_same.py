@@ -6,12 +6,16 @@
 
   rodo photo-same find [папка или файлы] [--new <файлы>] [--json ФАЙЛ]
       без папки — все семейные снимки (messages и photos_family); --new — сверить только эти снимки с остальными
-  rodo photo-same merge <снимок> <снимок> [ещё…] --out <файл.jpg> [--checked]
+  rodo photo-same merge <снимок> <снимок> [ещё…] --out <файл.jpg> [--checked] [--prints] [--base <снимок>]
       рядом с итогом ложатся «…_карта.png» (что с какого снимка взято) и «…_сравнение.jpg» (исходники и итог);
-      --checked — пару из группы «посмотреть глазами» человек или помощник посмотрел: это один кадр
+      --checked — пару из группы «посмотреть глазами» человек или помощник посмотрел: это один кадр;
+      --prints — на снимках два разных бумажных отпечатка: в листе сравнения так и будет написано;
+      --base — основу выбрали глазами: числа не знают, что блик на пустом фоне лучше блика на лице
 
-find делит найденное на пять групп: копия файла; одна карточка (можно сводить); вырезка из большого снимка; посмотреть
-глазами; другой кадр той же сцены (не сводить). Признаки снимков хранятся по содержимому файла: второй запуск — секунды.
+find делит найденное на пять групп: копия файла; один кадр (можно сводить); вырезка из большого снимка; посмотреть
+глазами; другой кадр той же сцены (не сводить). Одна это карточка или два отпечатка
+с одного негатива, по числам не отличить: общие соринки бывают и у отпечатков, — это решают глазами, по заломам и пятнам бумаги.
+Признаки снимков хранятся по содержимому файла: второй запуск — секунды.
 Не больше пяти процессов (--jobs). Нужен OpenCV — он в окружении для фото (tools/setup/photo.sh), команда уходит туда сама.
 """
 import argparse
@@ -49,10 +53,11 @@ import _photo_align as al  # noqa: E402
 
 IMG = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff"}
 CACHE = paths.CACHE / "photo_same"
-VERSION = "4"        # поменял признаки или сверку — подними: старый кэш не подойдёт
+VERSION = "6"        # поменял признаки или сверку — подними: старый кэш не подойдёт
 STRONG = 200         # сколько самых сильных точек смотрит грубый отсев
 QUICK = 900          # сколько — быстрая прикидка перед полной сверкой
-KINDS = {"copy": "Тот же файл или его сжатая копия", "same": "Одна карточка, снятая ещё раз, — можно сводить",
+FACE = .96           # у повторов лица сходятся на 0,98 и выше; у пары с другим выражением — 0,91
+KINDS = {"copy": "Тот же файл или его сжатая копия", "same": "Один кадр: карточка снята ещё раз или второй отпечаток — можно сводить",
          "crop": "Вырезка из большого снимка — не повтор, оставить", "look": "Посмотреть глазами",
          "other": "Другой кадр той же сцены или похожий бланк — не сводить"}
 
@@ -64,6 +69,8 @@ def verdict(r: dict) -> tuple[str, str]:
     small, big = sorted((r["cover_a"], r["cover_b"]))
     if r["cells"] < 20 or r["seen"] < .15:
         return "look", "мало деталей, чтобы сравнить"
+    if r["face"] < FACE and r["match"] >= .45 and r["clash"] <= .25:
+        return "look", f"кадр совпал, а лицо — нет (сходство {r['face']:.2f}): другое выражение или лицо испорчено; не сводить"
     if r["corr"] >= .995 and r["diff"] < 3 and small > .97:
         return "copy", "яркость совпадает точка в точку"
     if r["match"] < .45 or r["clash"] > .25:
@@ -178,7 +185,9 @@ def compare_gray(ga, fa, gb, fb) -> dict | None:
         if H is None:
             return None
     r = al.compare(ga, gb, H)
-    r["points"] = n
+    r["points"], r["face"] = n, 1.
+    if verdict(r)[0] in ("copy", "same", "look"):   # распознавание лиц небыстрое — только там, где оно решает
+        r["face"] = al.face_match(ga, gb, H)
     return r
 
 
@@ -335,6 +344,8 @@ def main(argv=None) -> int:
     m.add_argument("photos", nargs="+", type=Path)
     m.add_argument("--out", required=True, type=Path)
     m.add_argument("--checked", action="store_true", help="пару посмотрели глазами: это один кадр")
+    m.add_argument("--prints", action="store_true", help="это два разных отпечатка одного негатива — так подписать лист")
+    m.add_argument("--base", type=Path, help="какой снимок взять основой (иначе выберет по числам)")
     a = ap.parse_args(argv)
     if a.cmd == "find":
         res = find(a.where or [paths.FAMILY / "messages", paths.PHOTOS_FAMILY], a.new, max(1, min(5, a.jobs)))
@@ -344,7 +355,7 @@ def main(argv=None) -> int:
         return 0
     sys.modules.setdefault("photo_same", sys.modules[__name__])   # _photo_merge берёт приговор отсюда, а не из второй копии
     import _photo_merge
-    return _photo_merge.command(a.photos, a.out, a.checked)
+    return _photo_merge.command(a.photos, a.out, a.checked, a.prints, a.base)
 
 
 if __name__ == "__main__":

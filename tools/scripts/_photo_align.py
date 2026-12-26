@@ -207,6 +207,27 @@ def compare(ga, gb, H) -> dict:
     return out
 
 
+def face_match(ga, gb, H) -> float:
+    """Худшее сходство лица с тем же местом другого снимка (от 0 до 1; лиц нет — 1). Поза и фон могут совпасть целиком,
+    а выражение — нет: это уже другой кадр или испорченное лицо. Где под бликом рисунка нет, там и не сравниваем."""
+    w, m, _ = align(ga, gb, H)
+    (a, ca), (b, cb) = [[x.astype("f4") for x in even_light(g, 1.5)] for g in (ga, w)]
+    worst = 1.
+    for x, y, fw, fh in faces(ga):
+        x, y, fw, fh = int(x), int(y), int(fw), int(fh)
+        face, around = np.s_[y:y + fh, x:x + fw], np.s_[y - 4:y + fh + 4, x - 4:x + fw + 4]   # запас на сдвиг в пару точек
+        if fw < 30 or min(x, y) < 4 or y + fh + 4 > a.shape[0] or x + fw + 4 > a.shape[1] or m[around].mean() < .9:
+            continue
+        ratio = np.log2((ca[face] + 1) / (cb[face] + 1))
+        clear = np.abs(ratio - np.median(ratio)) < .5
+        if clear.mean() < .3:
+            continue
+        there = b[around]
+        worst = min(worst, max(float(np.corrcoef(a[face][clear], there[dy:dy + fh, dx:dx + fw][clear])[0, 1])
+                               for dy in range(9) for dx in range(9)))
+    return worst
+
+
 def _found_aside(a, b, m, at, far=130) -> bool:
     """Пятно не легло на своё место. Нашлась ли рядом хотя бы половина его клеток с одним и тем же
     сдвигом? Остальные — фон, который человек закрыл или открыл: его рядом и не будет."""

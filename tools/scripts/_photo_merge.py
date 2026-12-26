@@ -15,6 +15,8 @@ import _photo_align as al
 import paths
 import photo_same as ps
 
+DIRT = 15            # пятно на сотой доле карточки перевешивает разницу в резкости на 15 %
+UNEVEN = .08         # свет правим, только если он неровен хотя бы на такой доле кадра: мелкая правка — сама пятно
 MEASURE = 1600       # длинная сторона, на которой меряем качество
 COLORS = [(90, 90, 90), (0, 140, 255), (255, 120, 0), (0, 200, 0), (200, 0, 200), (0, 200, 200)]   # BGR: первая, серая, — основа
 
@@ -104,16 +106,19 @@ def rate(imgs, seen, detail) -> list[dict]:
         wrong = np.min([fault(even[i], even[j], detail) for j in others], 0) > .4
         less = np.min([con[j] - con[i] for j in others], 0)   # насколько хуже видно рисунок, чем на лучшем из других
         faded = (less > .35) | ((less > -.1) & wrong)
-        out.append({"sharp": sharpness(x["g"][box]), "full": float(seen[i].sum() / whole),
+        mine = imgs[i].astype("f4")
+        dirt = min(blemishes(mine, np.clip(same_tone(mine, imgs[j], common), 0, 255), common, detail).mean() for j in others)
+        out.append({"dirt": float(dirt), "sharp": sharpness(x["g"][box]), "full": float(seen[i].sum() / whole),
                     "blown": float((x["blown"] > .5)[common].mean()), "glare": float(((brighter > .15) & faded)[common].mean()),
                     "shadow": float(((darker > .3) | (darker > .12) & wrong)[common].mean()), "contrast": float(np.median(x["con"][common]))})
     return out
 
 
 def score(r, best_sharp, best_con) -> float:
-    """Полнота весит меньше резкости: лишним часто оказывается стол вокруг карточки. Блик дороже всего: под ним пусто."""
+    """Полнота весит меньше резкости: лишним часто оказывается стол вокруг карточки. Блик дороже всего: под ним пусто.
+    dirt — пятна, которых на другом снимке нет; выше 3 % — скорее чужой фон вокруг карточки, дальше не растёт."""
     return (r["sharp"] / best_sharp + r["contrast"] / best_con + .7 * r["full"]
-            - 5 * (r["blown"] + r["glare"]) - 2 * r["shadow"])
+            - 5 * (r["blown"] + r["glare"]) - 2 * r["shadow"] - DIRT * min(r["dirt"], .03))
 
 
 # ── Точное наложение ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -151,7 +156,7 @@ def lay_exact(base, other, H, bend, ka, kb):
         u, v = cv2.remap(u, xx, yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), cv2.remap(v, xx, yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     big = np.sqrt(abs(np.linalg.det(H[:2, :2]))) * ka / kb   # другой снимок заметно крупнее — ужимаем без ряби
     src = cv2.GaussianBlur(other, (0, 0), .45 / big) if big < .7 else other
-    w, m = al.lay(src, u, v, how=cv2.INTER_LANCZOS4)
+    w, m = al.lay(src, u, v, 0, cv2.INTER_LANCZOS4)   # до самого края: иначе от блика у края останется полоска
     sure = np.zeros((a.shape[0] // step + 1, a.shape[1] // step + 1), "u1")
     fit = P[:, 5] > .7
     sure[(P[fit, 1] / step).astype(int), (P[fit, 0] / step).astype(int)] = 1
@@ -169,7 +174,13 @@ def lay_exact(base, other, H, bend, ka, kb):
     sure = cv2.copyMakeBorder(sure, 9, 9, 9, 9, cv2.BORDER_CONSTANT)   # иначе закрытие дыр прилипает к краю листа
     sure = cv2.morphologyEx(cv2.morphologyEx(sure, cv2.MORPH_CLOSE, _disk(1)), cv2.MORPH_OPEN, _disk(1))   # без одиночек
     sure = cv2.morphologyEx(sure, cv2.MORPH_CLOSE, _disk(8))[9:-9, 9:-9].copy()
-    edges(sure)   # ещё раз: блик у самого края листа закрылся только сейчас
+    # дыра открыта в край листа (лампа сверху): круг её не закроет, но с боков она зажата проверенными местами. Стол вокруг
+    # карточки тянется вдоль всего края и так не закрывается
+    wide = np.ones((1, 17), "u1")
+    for side in (sure, sure[::-1], sure.T, sure.T[::-1]):
+        strip = cv2.copyMakeBorder(side[:8].copy(), 0, 0, 9, 9, cv2.BORDER_CONSTANT)
+        side[:8] |= cv2.morphologyEx(strip, cv2.MORPH_CLOSE, wide)[:, 9:-9]
+    edges(sure)   # ещё раз: блик у самого края закрылся только сейчас
     sure = cv2.resize(sure, (sure.shape[1] * step, sure.shape[0] * step), interpolation=cv2.INTER_NEAREST)[:a.shape[0], :a.shape[1]]
     return w, m & (sure > 0), float(np.median(P[good, 4])), float(np.quantile(off, .8))
 
@@ -217,13 +228,17 @@ def blemishes(a, b, sure, detail):
     n, lab, st, _ = cv2.connectedComponentsWithStats(differ)
     ga, gb = fa.mean(2), fb.mean(2)
     fine_a, fine_b = [np.abs(g - cv2.GaussianBlur(g, (0, 0), detail / 4)) for g in (ga, gb)]
-    keep, pad = np.zeros(n, bool), int(detail) + 2
+    keep, halo, pad = np.zeros(n, bool), np.zeros(n, bool), int(detail) + 2
     for i in range(1, n):
         x, y, w, h, area = st[i]
         spot = np.s_[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
         own = lab[spot] == i
         ring = (cv2.dilate(own.astype("u1"), _disk(detail * .8)) > 0) & (lab[spot] == 0) & sure[spot]
         if area > .15 * lab.size or ring.sum() < 50:
+            continue
+        # полоса вдоль края кадра — это край карточки или стол, и окружение у неё видно только с одной стороны
+        along, deep = (w, h) if y == 0 or y + h == lab.shape[0] else (h, w) if x == 0 or x + w == lab.shape[1] else (0, 1)
+        if along > 2 * deep:
             continue
         around_a, around_b = fine_a[spot][ring].mean(), fine_b[spot][ring].mean()
         if around_a > 3 and around_b < .7 * around_a:   # до 3 — зерно и пыль, не рисунок
@@ -236,7 +251,17 @@ def blemishes(a, b, sure, detail):
         depth = np.median(step_a - step_b)
         lamp = depth > 15 and np.median(step_a) > 2 * abs(np.median(step_b)) and fine_a[spot][own].mean() < .8 * fine_b[spot][own].mean()
         keep[i] = plain or lamp
-    return keep[lab] & sure
+        halo[i] = keep[i] and depth > 15 and area > detail**2
+    found = keep[lab] & sure
+    if halo.any():   # вокруг лампы — ореол слабее порога: без него на чистом месте осталось бы рыжее пятно
+        soft = cv2.GaussianBlur(ga - gb, (0, 0), detail / 5)
+        soft -= smooth(soft, detail * 6, sure & (np.abs(d).max(2) < 25))
+        core = halo[lab]
+        glow = (soft > max(3, 1.5 * noise)) & sure & (cv2.dilate(core.astype("u1"), _disk(detail * 1.5)) > 0) | core
+        glow = cv2.morphologyEx(glow.astype("u1"), cv2.MORPH_OPEN, _disk(detail / 4)) | core.astype("u1")
+        _, parts = cv2.connectedComponents(glow)
+        found |= np.isin(parts, np.unique(parts[core])) & (parts > 0) & sure
+    return found
 
 
 def good_seams(a, b, mask, detail):
@@ -259,7 +284,7 @@ def good_seams(a, b, mask, detail):
         drawing = fa[spot][ring].std()
         depth = np.median(np.abs((fa - fb)[spot][own > 0] - np.median(tone[ring])))   # насколько заметен сам дефект
         # свет вокруг тоже должен расходиться одинаково: иначе с одной стороны кусок ляжет ровно, с другой — ступенью
-        keep[i] = np.quantile(gap, .8) < max(5, .3 * drawing, .35 * depth) and np.ptp(np.quantile(tone[ring], (.1, .9))) < 25
+        keep[i] = np.quantile(gap, .8) < max(5, .3 * drawing, .4 * depth) and np.ptp(np.quantile(tone[ring], (.1, .9))) < 25
     return keep[lab]
 
 
@@ -349,18 +374,18 @@ def whole_faces(mask, boxes, lk_a, lk_b, seen_b):
 
 # ── Вся работа ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def merge(paths_in: list[Path], checked=False):
-    """Свести. Возвращает (итог, карта источников, номер основы, наложенные снимки, отчёт). Refuse — почему нельзя."""
+def merge(paths_in: list[Path], checked=False, chosen: int | None = None):
+    """Свести; chosen — номер основы, если её выбрал человек. Возвращает (итог, карта источников, номер основы, наложенные снимки, отчёт). Refuse — почему нельзя."""
     imgs = [read(p) for p in paths_in]
     small = [shrink(lum(i), al.WORK) for i in imgs]
     feats = [al.features(g) for g in small]
     n = len(imgs)
-    links = {}
     for i in range(n):
         for j in range(i + 1, n):
             r = ps.compare_gray(small[i], feats[i], small[j], feats[j])
             kind, why = ps.verdict(r) if r else ("other", "общих точек нет")
-            links[i, j] = kind
+            if r and r["face"] < ps.FACE:   # и с --checked: чужое выражение лица в итог попасть не должно
+                raise Refuse(f"«{paths_in[i].name}» и «{paths_in[j].name}»: {why}")
             if kind in ("other", "crop") or (kind == "look" and not checked):
                 hint = " Если глазами видно, что это один кадр, — повторить с --checked." if kind == "look" else ""
                 raise Refuse(f"«{paths_in[i].name}» и «{paths_in[j].name}»: {ps.KINDS[kind].lower()} ({why}).{hint}")
@@ -394,7 +419,7 @@ def merge(paths_in: list[Path], checked=False):
     top = max(m["sharp"] for m in marks), max(m["contrast"] for m in marks)
     for m in marks:
         m["score"] = score(m, *top)
-    base = int(np.argmax([m["score"] for m in marks]))
+    base = int(np.argmax([m["score"] for m in marks])) if chosen is None else chosen
     report = {"marks": marks, "base": base, "taken": {}, "fit": {}, "light": 0.}
 
     # 2. остальные — на основу, в полном разрешении
@@ -414,7 +439,7 @@ def merge(paths_in: list[Path], checked=False):
         warped[j], full[j] = B, m
     for j, B in warped.items():
         m = full[j]
-        inside = cv2.erode(m.astype("u1"), _disk(2), borderType=cv2.BORDER_CONSTANT, borderValue=1) > 0
+        inside = m
         la, raw = look(np.clip(out, 0, 255).astype("u1"), detail), look(B, detail)
         ok = inside & (la["blown"] < .05) & (raw["blown"] < .05)
         if ok.mean() < .1:
@@ -428,11 +453,13 @@ def merge(paths_in: list[Path], checked=False):
         good = ok & ~(cv2.dilate(bad.astype("u1"), _disk(detail)) > 0)
         if good.mean() > .1:
             shift, gain = level(out, T, la, lb, good, detail * 5, rough, inside)
-            report["light"] = max(report["light"], float((np.abs(shift).max(2) > .06).mean()))
-            calm = smooth(out, detail)
-            new = (calm + 8) * np.exp(shift) - 8 + (out - calm) * np.exp(shift) * gain[..., None]
-            new = np.where((new > 200) & (new > out), np.maximum(out, np.minimum(200 + (new - 200) * .4, 235)), new)   # светлое не выжигать
-            out = np.clip(new, 0, 255)
+            uneven = float((np.abs(shift).max(2) > .06).mean())
+            if uneven > UNEVEN:
+                report["light"] = max(report["light"], uneven)
+                calm = smooth(out, detail)
+                new = (calm + 8) * np.exp(shift) - 8 + (out - calm) * np.exp(shift) * gain[..., None]
+                new = np.where((new > 200) & (new > out), np.maximum(out, np.minimum(200 + (new - 200) * .4, 235)), new)   # светлое не выжигать
+                out = np.clip(new, 0, 255)
             T = same_tone(out, B, good)
         bad = good_seams(lum(np.clip(out, 0, 255).astype("u1")).astype("f4"), lum(np.clip(T, 0, 255).astype("u1")).astype("f4"), bad, detail)
         dirt = specks(lum(np.clip(out, 0, 255).astype("u1")).astype("f4"), lum(np.clip(T, 0, 255).astype("u1")).astype("f4"),
@@ -449,7 +476,7 @@ def merge(paths_in: list[Path], checked=False):
         report["taken"][j] = {"places": float(bad.mean()), "dirt": float(dirt.mean())}
     moved = float((who != base).mean())
     report["changed"] = moved
-    if moved < .0005 and report["light"] < .08:
+    if moved < .0008 and not report["light"]:
         raise Refuse(f"сводить незачем: на других снимках нет ничего, что улучшило бы лучший — «{paths_in[base].name}»", report)
     result = np.clip(out + .5, 0, 255).astype("u1")
     before, after = sharpness(shrink(lum(A), MEASURE)), sharpness(shrink(lum(result), MEASURE))
@@ -461,15 +488,15 @@ def merge(paths_in: list[Path], checked=False):
 
 
 def explain(names, rep) -> str:
-    lines = ["Снимок | резкость | контраст | полнота карточки | пересвет | блик | тень | итог"]
+    lines = ["Снимок | резкость | контраст | полнота карточки | пятна | пересвет | блик | тень | итог"]
     for i, (nm, m) in enumerate(zip(names, rep["marks"])):
-        lines.append(f"{'→' if i == rep['base'] else ' '} {nm} | {m['sharp']:.3f} | {m['contrast']:.0f} | {m['full']:.0%} | "
+        lines.append(f"{'→' if i == rep['base'] else ' '} {nm} | {m['sharp']:.3f} | {m['contrast']:.0f} | {m['full']:.0%} | {m['dirt']:.1%} | "
                      f"{m['blown']:.1%} | {m['glare']:.1%} | {m['shadow']:.1%} | {m['score']:.2f}")
     return "\n".join(lines)
 
 
 def sheet(tiles: list[tuple[str, np.ndarray]], out: Path) -> None:
-    """Лист сравнения: картинки одного роста в ряд, под каждой — подпись."""
+    """Лист сравнения: картинки одного роста в ряд, над каждой — подпись."""
     high = min(1400, max(t.shape[0] for _, t in tiles))
     ims = [Image.fromarray(cv2.cvtColor(cv2.resize(t, (max(1, int(t.shape[1] * high / t.shape[0])), high), interpolation=cv2.INTER_AREA),
                                         cv2.COLOR_BGR2RGB)) for _, t in tiles]
@@ -490,8 +517,11 @@ def sheet(tiles: list[tuple[str, np.ndarray]], out: Path) -> None:
     page.save(out, quality=90)
 
 
-def command(photos: list[Path], out: Path, checked: bool) -> int:
+def command(photos: list[Path], out: Path, checked: bool, prints: bool = False, base: Path | None = None) -> int:
     photos = list(dict.fromkeys(p.resolve() for p in photos))
+    if base and base.resolve() not in photos:
+        print("--base — один из сводимых снимков.")
+        return 2
     out = out.resolve()
     if missing := [p for p in photos if not p.is_file()]:
         print("Нет файла: " + ", ".join(map(str, missing)))
@@ -511,28 +541,30 @@ def command(photos: list[Path], out: Path, checked: bool) -> int:
         return 2
     names = [p.name for p in photos]
     try:
-        result, who, base, warped, rep = merge(photos, checked)
+        result, who, main, warped, rep = merge(photos, checked, photos.index(base.resolve()) if base else None)
     except Refuse as e:
         if e.report:
             print(explain(names, e.report))
         print(f"Не свожу: {e}")
         return 1
     print(explain(names, rep))
-    print(f"Основа — {names[base]}: у неё лучшая сумма резкости, контраста и полноты за вычетом бликов и тени.")
+    print(f"Основа — {names[main]}: " + ("выбрана глазами (--base)." if base else "лучшая сумма резкости, контраста и полноты за вычетом бликов, пятен и тени."))
     for j, t in rep["taken"].items():
         f = rep["fit"][j]
         print(f"С {names[j]} взято: испорченные места — {t['places']:.1%} площади, соринки — {t['dirt']:.2%} "
               f"(наложение: сходство {f['match']:.2f}, расхождение {f['shift']:.1f} точки)")
+    if prints:
+        print("Это разные бумажные отпечатки одного негатива: взятое с другого могло закрыть и грязь самой бумаги.")
     print(f"Свет выровнен на {rep['light']:.0%} площади. Лиц: {rep['faces']}. "
           f"Резкость: лучший исходник {rep['sharp_before']:.3f}, итог {rep['sharp_after']:.3f}")
     out.parent.mkdir(parents=True, exist_ok=True)
     back = cv2.cvtColor(lum(result), cv2.COLOR_GRAY2BGR)
-    order = [base] + [j for j in range(len(photos)) if j != base]
+    order = [main] + [j for j in range(len(photos)) if j != main]
     tint = np.array([COLORS[order.index(i) % len(COLORS)] for i in range(len(photos))], "f4")[who]   # серая — всегда основа
-    share = np.where(who == base, .15, .6)[..., None]
+    share = np.where(who == main, .15, .6)[..., None]
     colored = (back * (1 - share) + tint * share).astype("u1")
     ps.save_image(out, result)
     ps.save_image(chart, colored)
-    sheet([(("основа: " if j == base else "") + names[j], warped[j]) for j in order] + [("итог", result), ("цветное — с другого снимка", colored)], table)
+    sheet([(("основа: " if j == main else "") + names[j], warped[j]) for j in order] + [("итог" + (" — из двух разных отпечатков" if prints else ""), result), ("цветное — с другого снимка", colored)], table)
     print(f"Итог: {out}\nКарта: {chart}\nСравнение: {table}\nПосмотреть лист сравнения: лица, швы, не пропало ли что-то нужное.")
     return 0

@@ -132,11 +132,11 @@ else:
 
         def test_each_bound(self):
             """Каждая граница приговора решает сама: всё хорошо, испорчено только одно."""
-            good = dict(cells=300, seen=.9, corr=.97, diff=6, match=.95, clash=.02, hole=0, moved=0, cover_a=.95, cover_b=.95)
+            good = dict(cells=300, seen=.9, corr=.97, diff=6, match=.95, clash=.02, hole=0, moved=0, face=.99, cover_a=.95, cover_b=.95)
             self.assertEqual(ps.verdict(good)[0], "same")
             for bad, want in ((dict(corr=.999, diff=1, cover_a=1, cover_b=1), "copy"), (dict(cells=10), "look"), (dict(seen=.1), "look"),
                               (dict(match=.4), "other"), (dict(clash=.3), "other"), (dict(hole=.2), "other"), (dict(moved=.03), "other"),
-                              (dict(moved=.01), "look"), (dict(match=.6), "look"), (dict(clash=.2), "look"), (dict(hole=.1), "look"),
+                              (dict(moved=.01), "look"), (dict(match=.6), "look"), (dict(clash=.2), "look"), (dict(hole=.1), "look"), (dict(face=.91), "look"),
                               (dict(cover_a=.3), "crop"), (dict(cover_a=.5, cover_b=.5), "look")):
                 with self.subTest(**bad):
                     self.assertEqual(ps.verdict({**good, **bad})[0], want)
@@ -187,6 +187,24 @@ else:
             a, b = np.float32(self.stain), np.float32(self.wall)
             self.assertTrue(pm.good_seams(a, b, mask, 15)[350, 350])
             self.assertFalse(pm.good_seams(a, b + np.float32(30 * noise(12, 6)), mask, 15).any())
+
+        def test_stained_photo_scores_lower(self):
+            pics = [cv2.merge([np.clip(x, 0, 255).astype("u1")] * 3) for x in (self.stain, self.wall)]
+            marks = pm.rate(pics, [self.sure, self.sure], 15)
+            self.assertGreater(marks[0]["dirt"], .005)
+            self.assertEqual(marks[1]["dirt"], 0)
+            same = dict(marks[1], dirt=marks[0]["dirt"])
+            self.assertLess(pm.score(same, 1, 1), pm.score(marks[1], 1, 1) - .05)
+
+        def test_strip_along_the_edge_is_not_a_blemish(self):
+            """Полоса у края кадра — край карточки или стол, а не пятно; лампа у того же края — пятно."""
+            strip, lamp = self.wall.copy(), self.wall.copy()
+            strip[:30, 200:500] = 60
+            cv2.circle(lamp, (350, 0), 45, 230., -1)
+            for pic, want in ((strip, 0), (lamp, .9)):
+                bad = pm.blemishes(*[cv2.merge([np.float32(x)] * 3) for x in (pic, self.wall)], self.sure, 15)
+                self.assertGreaterEqual(bad[2:20, 330:370].mean(), want)
+                self.assertTrue(want or not bad.any())
 
         def test_speck_goes_only_from_base(self):
             dirty = self.wall.copy()
@@ -255,6 +273,31 @@ else:
                 rough = np.abs(gap - cv2.GaussianBlur(gap, (0, 0), 3))[cv2.erode(part.astype("u1"), np.ones((25, 25))) > 0]
                 self.assertLess(float(np.median(rough)), 1.5, f"снимок {j}")
 
+        def test_other_expression_is_refused(self):
+            """Всё совпало, кроме лица: выражение другое. Не повтор, и свести нельзя даже с --checked."""
+            other = scene()
+            other[265:320, 265:335] = scene(person=60)[265:320, 265:335]
+            a, b = self.put("a.jpg", shoot(scene(), 0, 1)), self.put("b.jpg", shoot(other, .01, 2))
+            al.faces = lambda img: [(250, 240, 100, 100)]
+            grays = [al.gray(p) for p in (a, b)]
+            self.assertEqual(judge(*grays), "look")
+            code, said, got = self.merge(a, b, checked=True)
+            self.assertEqual((code, got), (1, None))
+            self.assertIn("лицо", said)
+
+        def test_base_can_be_chosen_by_eye(self):
+            a, b = self.put("a.jpg", glare(shoot(scene(), 0, 1), 520, 200, 130)), self.put("b.jpg", glare(shoot(scene(), .02, 2, .1), 150, 750, 130))
+            self.assertEqual([pm.merge([a, b], chosen=k)[2] for k in (0, 1)], [0, 1])
+
+        def test_two_prints_are_named(self):
+            a, b = self.put("a.jpg", glare(shoot(scene(), 0, 1), 520, 200, 130)), self.put("b.jpg", glare(shoot(scene(), .02, 2, .1), 150, 750, 130))
+            said, names = io.StringIO(), []
+            real, pm.sheet = pm.sheet, lambda tiles, out: names.extend(t for t, _ in tiles)
+            self.addCleanup(setattr, pm, "sheet", real)
+            with contextlib.redirect_stdout(said):
+                self.assertEqual(pm.command([a, b], self.dir / "two.jpg", False, True), 0, said.getvalue())
+            self.assertIn("итог — из двух разных отпечатков", names)
+
         def test_nothing_to_gain(self):
             code, said, got = self.merge(self.put("a.jpg", shoot(scene(), 0, 1)), self.put("b.jpg", shoot(scene(), .01, 2)))
             self.assertEqual((code, got), (1, None))
@@ -265,6 +308,13 @@ else:
             code, said, got = self.merge(self.put("a.jpg", shoot(scene(), 0, 1)), self.put("b.jpg", shoot(scene(360), .01, 2)), checked=True)
             self.assertEqual((code, got), (1, None), said)
             self.assertIn("другой кадр", said)
+
+        def test_lamp_at_the_edge_goes(self):
+            """Лампа у верхнего края: вокруг неё сверху сверять нечего, но с боков снимки совпали."""
+            clean = shoot(scene(), 0, 1)
+            a, b = self.put("a.jpg", glare(clean, 400, 10, 230)), self.put("b.jpg", shoot(scene(), 0, 2))
+            res, who, _, _, _ = pm.merge([a, b], chosen=0)
+            self.assertGreater((who[:60, 370:430] == 1).mean(), .95)
 
         def test_soft_shadow_is_evened(self):
             """Тень от руки на трети лучшего снимка: пиксели остаются свои, тень слабеет хотя бы на треть."""
