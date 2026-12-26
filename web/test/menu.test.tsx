@@ -37,7 +37,7 @@ const closed = () => { expect(list()).toBeNull(); expect(button().getAttribute('
 
 describe('какой раздел отмечен', () => {
   it.each([
-    ['/ru', 'nav_home'], ['/ru/', 'nav_home'], ['/ru/tree', 'nav_tree'], ['/es/people/', 'nav_people'], ['/ru/people/x', 'nav_people'], ['/ru/gallery/houses', 'nav_gallery'],
+    ['/ru', 'nav_home'], ['/ru/', 'nav_home'], ['/ru/tree', 'nav_tree'], ['/es/people/', 'nav_people'], ['/ru/people/x', 'nav_people'], ['/ru/gallery/houses', 'nav_gallery'], ['/ru/who', 'nav_who'], ['/pl/who/1a2b3c4d', 'nav_who'],
     ['/ru/sources', 'nav_sources'], ['/ru/sources/audio-01', 'nav_sources'], ['/ru/sources/review', 'nav_sources'], ['/ru/sources/next', 'research_title'],
     ['/ru/settings', 'set_title'], ['/ru/places/x', undefined], ['/ru/peoples', undefined],
   ])('%s — %s', (path, label) => expect(sectionOf(path)?.label).toBe(label))
@@ -55,7 +55,7 @@ describe('список разделов', () => {
     expect(present(SECTIONS, {time_machine: true}).map(s => s.to)).toContain('/time')
   })
   it('ряд широкого экрана — по порядку', () =>
-    expect(ROW.map(s => s.to)).toEqual(['/tree', '/map', '/people', '/lifelines', '/time', '/gallery', '/sources', '/news']))
+    expect(ROW.map(s => s.to)).toEqual(['/tree', '/map', '/people', '/lifelines', '/time', '/gallery', '/who', '/sources', '/news']))
 })
 
 describe('меню телефона', () => {
@@ -73,7 +73,7 @@ describe('меню телефона', () => {
     expect(button().getAttribute('aria-expanded')).toBe('true')
     expect(button().getAttribute('aria-controls')).toBe(list()!.id)
     expect([...list()!.querySelectorAll('section')].map(s => [s.querySelector('h2')!.textContent, ...[...s.querySelectorAll('a')].map(a => a.textContent)])).toEqual([
-      ['Семья', 'Главная', 'Дерево', 'Веер', 'Люди', 'Линии жизни'],
+      ['Семья', 'Главная', 'Дерево', 'Веер', 'Люди', 'Линии жизни', 'Кто на фото?'],
       ['Места и история', 'Карта', 'Хроника'],
       ['Поиски', 'Источники', 'Что ещё искать', 'Новое', 'Состояние дерева'],
     ])
