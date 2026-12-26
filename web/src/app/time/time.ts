@@ -3,7 +3,9 @@
 import type {Id, TimeEvent, TimeFile, TimePair, TimePerson, TimePhoto, TimeShot} from '../../data/schema.gen'
 import type {Kinship} from '../../kin/graph'
 
-export const STEP = 5
+/** Сколько лет на экране: чем дальше в прошлое, тем реже записи. Границы отрезков считаем от 1850: 1830–1849, 1850–1859, 1920–1924 */
+const EPOCH = 1850
+const stepAt = (y: number): number => (y >= 1920 ? 5 : y >= EPOCH ? 10 : 20)
 /** Младше — ребёнок: взрослое фото ему не ставим */
 export const ADULT = 16
 /** Снимок дальше от выбранных лет, чем столько, — с подписью года */
@@ -12,7 +14,15 @@ export const FAR = 10
 const LIFE = 90
 
 export interface Years { from: number; to: number }
-export const yearsAt = (y: number): Years => ({from: y, to: y + STEP - 1})
+export const yearsAt = (y: number): Years => ({from: y, to: y + stepAt(y) - 1})
+/** Отрезок, в который попадает год */
+export const periodAt = (y: number): Years => yearsAt(EPOCH + Math.floor((y - EPOCH) / stepAt(y)) * stepAt(y))
+/** Все отрезки подряд, от года до года, — деления шкалы */
+export function periods(first: number, last: number): Years[] {
+  const out = [periodAt(first)]
+  while (out.at(-1)!.to < last) out.push(yearsAt(out.at(-1)!.to + 1))
+  return out
+}
 
 // ---------- чей род ----------
 

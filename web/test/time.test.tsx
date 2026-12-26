@@ -10,7 +10,7 @@ import type {Sex, TreePerson} from '../src/data'
 import {provide} from '../src/data'
 import type {GalleryFile, SiteIndex, TimeFile, TimePerson} from '../src/data/schema.gen'
 import {Kinship, type Person} from '../src/kin/graph'
-import {ageIn, branches, familyEvents, families, lineage, mainSpouse, personEvents, portrait, rootsOf, shotsIn, stateIn, undated, yearsAt} from '../src/app/time/time'
+import {ageIn, branches, familyEvents, families, lineage, mainSpouse, periodAt, periods, personEvents, portrait, rootsOf, shotsIn, stateIn, undated, yearsAt} from '../src/app/time/time'
 import {APART, gather} from '../src/app/time/mapGroups'
 import {byPlace, insideOf, kinHome, statesIn, trips, whereabouts} from '../src/app/time/where'
 
@@ -67,7 +67,7 @@ describe('кто жив в эти годы', () => {
   it('ни одного года — отдельный список', () => expect(stateIn(get('old'), yearsAt(1936))).toBe('nodate'))
   it('года рождения нет, но упомянут: виден, пока упомянут; раньше — неизвестно', () => {
     const p: TimePerson = {id: 'x', seen: [1875, 1905], last: 1905, until: 1965}
-    expect([1870, 1876, 1906, 1966, 1700].map(y => stateIn(p, yearsAt(y)))).toEqual(['nodate', 'alive', 'unknown', 'hidden', 'hidden'])
+    expect([1860, 1876, 1906, 1966, 1700].map(y => stateIn(p, yearsAt(y)))).toEqual(['nodate', 'alive', 'unknown', 'hidden', 'hidden'])
   })
   it('возраст: от и до, у умершего — до смерти', () => {
     expect(ageIn(get('dad'), yearsAt(1936))).toEqual([6, 10])
@@ -274,8 +274,22 @@ const tiles = () => [...box.querySelectorAll('.tm-families .tm-tile')].map(x => 
 const button = (text: string) => [...box.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
 const click = (x: HTMLElement) => act(() => x.click())
 
+describe('отрезки шкалы', () => {
+  it('с 1920 — по 5 лет, с 1850 — по 10, раньше — по 20; год попадает в свой отрезок', () => {
+    const got = (y: number) => { const w = periodAt(y); return `${w.from}–${w.to}` }
+    expect([1941, 1924, 1920, 1919, 1850, 1849, 1830, 1829, 1700].map(got)).toEqual(
+      ['1940–1944', '1920–1924', '1920–1924', '1910–1919', '1850–1859', '1830–1849', '1830–1849', '1810–1829', '1690–1709'])
+  })
+  it('идут подряд: без дыр и повторов', () => {
+    const all = periods(1700, 2026)
+    expect(all[0].from).toBe(1690)
+    expect(all.at(-1)).toEqual({from: 2025, to: 2029})
+    for (const [i, x] of all.entries()) if (i) expect(x.from).toBe(all[i - 1].to + 1)
+  })
+})
+
 describe('страница', () => {
-  it('1936–1940: живые по семьям, годы и родство; без года — отдельно', () => {
+  it('1935–1939: живые по семьям, годы и родство; без года — отдельно', () => {
     open('?y=1936')
     expect(tiles()).toEqual(['Игнат Ясенев', 'Ульяна Клён', 'Прокоп Ясенев'])
     expect([...box.querySelectorAll('.tm-guess')].map(x => x.textContent)).toEqual(['Женаты не позже 1930 года', 'Дальше по линии: Прокоп Ясенев → Савва Ясенев'])
@@ -284,18 +298,29 @@ describe('страница', () => {
     expect(box.querySelector('.tm-nodate')!.textContent).toContain('Велимир Ясенев')
     const tile = (name: string) => [...box.querySelectorAll('.tm-tile')].find(b => b.textContent!.includes(name))!
     expect(tile('Ульяна Клён').className).toContain('approx')
-    expect(tile('Прокоп Ясенев').textContent).toMatch(/отец.*6–10 лет/)
+    expect(tile('Прокоп Ясенев').textContent).toMatch(/отец.*5–9 лет/)
     expect(box.querySelector('.tm-families img')).toBeNull()  // снимок 1955 года десятилетнему не подходит
   })
   it('шаг в годах, братья и сёстры и человек попадают в адрес', () => {
     open('?y=1936')
     click(button('позже'))
-    expect(where).toContain('y=1941')
+    expect(where).toContain('y=1940')
     click(box.querySelector<HTMLElement>('input[type=checkbox]')!)
     expect(tiles()).toContain('Агния Ясенева')
     click(button('Прокоп Ясенев'))
     expect(new URLSearchParams(where).get('p')).toBe('dad-slug')
     expect(new URLSearchParams(where).get('sib')).toBe('1')
+  })
+  it('кнопки и ползунок идут по отрезкам шкалы: перед 1920–1924 — десять лет', () => {
+    open('?y=1922')
+    const years = () => box.querySelector('.tm-years')!.textContent
+    const slider = box.querySelector<HTMLInputElement>('.tm-scale input')!
+    expect(years()).toBe('1920–1924')
+    click(button('раньше'))
+    expect([years(), new URLSearchParams(where).get('y')]).toEqual(['1910–1919', '1910'])
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, slider.max); slider.dispatchEvent(new Event('input', {bubbles: true})) })
+    expect(button('позже').disabled).toBe(true)
+    expect(slider.getAttribute('aria-valuetext')).toBe(years())
   })
   it('карточка: ничего из более позднего', () => {
     open('?y=1936&p=dad-slug')
@@ -317,7 +342,7 @@ describe('страница', () => {
     expect(tiles()).toHaveLength(3)
   })
   it('кто где был: место без координат — в списке; стрелка словами; кого нет — «неизвестно»', () => {
-    open('?y=1941')
+    open('?y=1940')
     const part = box.querySelector('.tm-where')!.textContent!
     expect(part).toContain('Вербичи → Заречинск · переезд')
     expect(part).toMatch(/Заречинск.*Прокоп Ясенев.*с 1941/)
@@ -325,7 +350,7 @@ describe('страница', () => {
     expect(part).not.toContain('Стрелка —')  // у Заречинска нет координат: стрелок на карте нет — и в легенде тоже
     act(() => root.unmount()); root = createRoot(box)
     open('?y=1936')
-    expect(box.querySelector('.tm-where')!.textContent).toMatch(/Игнат Ясенев.*предположительно, по записям родни: своей записи за 1936–1940 нет/)
+    expect(box.querySelector('.tm-where')!.textContent).toMatch(/Игнат Ясенев.*предположительно, по записям родни: своей записи за 1935–1939 нет/)
     expect(box.querySelector('.tm-where')!.textContent).not.toMatch(/Заречинск|переезд ·|Заморск/)
   })
   it('место и человек — один выбор: место отмечает своих, человек — своё место', () => {
@@ -347,7 +372,7 @@ describe('страница', () => {
       open(`?y=${y}&p=dad-slug`)
       const inList = box.querySelector('.tm-places li li small')!.textContent!
       expect(box.querySelector('.tm-person .tm-part li .life')!.textContent!.split(' · ')[0]).toBe(inList)
-      expect(inList).toBe(y === 1936 ? 'с 1930' : 'предположительно: жил здесь до этого (1950), записи за 1956–1960 нет')
+      expect(inList).toBe(y === 1936 ? 'с 1930' : 'предположительно: жил здесь до этого (1950), записи за 1955–1959 нет')
       act(() => root.unmount()); root = createRoot(box)
     }
   })
@@ -360,9 +385,9 @@ describe('страница', () => {
   })
   it('предположительно жив — в счёте отдельно, на плитке — словами; разброс года виден', () => {
     const people = file.people.map(x => (x.id === 'grandma' ? {...x, likely: 1965, born: {...x.born!, spread: 20}} : x))
-    open('?y=1941', 'me', 'ru', {...file, people})
+    open('?y=1940', 'me', 'ru', {...file, people})
     expect(box.querySelector('.tm-scale')!.textContent).toMatch(/Живы в эти годы: 2 · ещё предположительно: 1/)
-    expect(button('Ульяна Клён').closest('.tm')!.querySelector('.tm-families')!.textContent).toMatch(/≈ 36–40 лет \(±20\).*предположительно ещё жива/)
+    expect(button('Ульяна Клён').closest('.tm')!.querySelector('.tm-families')!.textContent).toMatch(/≈ 35–39 лет \(±20\).*предположительно ещё жива/)
   })
   it('снимки этих лет — и без отмеченного лица; фото места — только где тогда жили и тех лет', async () => {
     const shots = [{url: '/media/s1.jpg', year: 1937, text: 'У крыльца'}, {url: '/media/s2.jpg', year: 1968}]

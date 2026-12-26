@@ -1,4 +1,4 @@
-// «Машина времени», /<язык>/time: пять лет жизни рода — кто жил, сколько ему было, где он жил и что случилось. Что показать, решает time.ts;
+// «Машина времени», /<язык>/time: несколько лет жизни рода — кто жил, сколько ему было, где он жил и что случилось. Что показать, решает time.ts;
 // годы, род и выбранный человек — в адресе: y, of=me|spouse|both|<человек>, sib=1, p — человек или at — место. Пункт меню — в sections.ts.
 import {type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState} from 'react'
 import {Link, useSearchParams} from 'react-router'
@@ -16,7 +16,7 @@ import {Status} from '../Layout'
 import {Md} from '../Md'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
 import {ageIn, branches, eventText, families, familyEvents, isApprox, lineage, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
-  type State, stateIn, STEP, type Told, undated, type Years, yearsAt} from './time'
+  periods, type State, stateIn, type Told, undated, type Years} from './time'
 import {Shots, Views} from './Shots'
 import './time.scss'
 import {insideOf, kinHome, statesIn, type Was, whereabouts} from './where'
@@ -53,16 +53,16 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
   const [root, second] = roots, last = THIS_YEAR
   const line = useMemo(() => new Set([root, second].flatMap(r => (r ? [...lineage(kin, r, siblings)] : []))), [root, second, siblings])
   const born = root ? by.get(root)?.born?.year : undefined
-  const asked = Number(params.get('y')), start = born ? Math.floor((born - 50) / STEP) * STEP + 1 : 1936
+  const asked = Number(params.get('y')), start = born ? born - 50 : 1940
   const y = Number.isInteger(asked) && asked >= 1000 && asked <= last ? asked : start
-  const w = yearsAt(y)
   const first = Math.min(y, ...[...line].flatMap(id => by.get(id)?.born?.year ?? []))
-  const min = y - Math.ceil((y - first) / STEP) * STEP, max = y + Math.floor((last - y) / STEP) * STEP
+  const scale = periods(first, last), at = scale.findIndex(x => x.to >= y), w = scale[at]
 
   const set = (patch: Record<string, string | null>) => setParams(old => {
     for (const [k, v] of Object.entries(patch)) if (v === null) old.delete(k); else old.set(k, v)
     return old
   }, {replace: true, preventScrollReset: true})
+  const go = (i: number) => set({y: String(scale[i].from)})
   const pick = (id: Id) => { const slug = kin.P[id].x.slug; set({p: slug === picked ? null : slug, at: null}) }
   const spot = ix.placeBySlug.get(params.get('at') ?? '')?.id
   const pickPlace = (id: Id) => set({at: id === spot ? null : ix.places.get(id)!.slug, p: null})
@@ -86,11 +86,11 @@ export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
     {note === 'no_spouse' && <p className="card status">{t('tm_no_spouse')}</p>}
     {root && <>
       <section className="card tm-scale">
-        <button className="btn tonal" disabled={y - STEP < min} onClick={() => set({y: String(y - STEP)})}>← {t('tm_earlier')}</button>
+        <button className="btn tonal" disabled={at === 0} onClick={() => go(at - 1)}>← {t('tm_earlier')}</button>
         <b className="tm-years">{w.from}–{w.to}</b>
-        <button className="btn tonal" disabled={y + STEP > max} onClick={() => set({y: String(y + STEP)})}>{t('tm_later')} →</button>
-        <input type="range" min={min} max={max} step={STEP} value={y} aria-label={t('tm_years')} aria-valuetext={`${w.from}–${w.to}`}
-          onChange={e => set({y: e.target.value})} />
+        <button className="btn tonal" disabled={at === scale.length - 1} onClick={() => go(at + 1)}>{t('tm_later')} →</button>
+        <input type="range" min={0} max={scale.length - 1} value={at} aria-label={t('tm_years')} aria-valuetext={`${w.from}–${w.to}`}
+          onChange={e => go(Number(e.target.value))} />
         <span className="life">{t('tm_count', alive)}{there.length > alive && ` · ${t('tm_count_likely', there.length - alive)}`}{shown.some(id => states.get(id) !== 'alive' || isApprox(by.get(id)!)) && ` · ${t('tm_dashed')}`}</span>
       </section>
       <div className="tm-cols">
