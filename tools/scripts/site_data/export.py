@@ -19,6 +19,7 @@ import re
 
 import dates
 from cards.notes import as_list, link_target
+from cards.houses import states_in
 from cards.kinship import ROOT as HOME_GEDCOM, levels as kinship_levels
 from cards.places import about_of, states_of, text_of as place_text_md
 from . import eras
@@ -411,6 +412,8 @@ class Export:
     def place(self, pl):
         own = pl.states or None
         states = own or states_of(pl, self.tree.places)
+        if pl.house and not own:  # доставшееся от города — только за годы самого дома
+            states = states_in(states, pl.house, self.tree.residents.get(pl.id, []))
         src = None if own else next((x.id for x in self._up(pl) if x.states), None)
         return _drop_empty({
             "schema": "place/1", "id": pl.id, "slug": self.slugs[pl.id], "names": self.place_names[pl.id],
