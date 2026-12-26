@@ -974,6 +974,52 @@ nr_from|Откуда|Skąd|De dónde|Source
 nr_file|Файл|Plik|Archivo|File
 nr_write|Дописать словами|Dopisz słowami|Escribir con palabras|Add in words
 nr_keys|← → листать · 1–6 оценить и дальше · Enter — написать, что именно не так|← → przewijaj · 1–6 oceń i dalej · Enter — napisz, co dokładnie jest nie tak|← → pasar · 1–6 valorar y seguir · Enter: escribir qué está mal exactamente|← → browse · 1–6 rate and move on · Enter — write what exactly is wrong
+tm_title|Машина времени|Wehikuł czasu|Máquina del tiempo|Time machine
+tm_who|Кто вы в этом дереве?|Kim jesteś w tym drzewie?|¿Quién es usted en este árbol?|Who are you in this tree?
+tm_mine|Мой род|Mój ród|Mi familia|My family
+tm_wife|Род жены|Ród żony|Familia de mi esposa|My wife's family
+tm_husband|Род мужа|Ród męża|Familia de mi esposo|My husband's family
+tm_spouse|Род супруга|Ród małżonka|Familia de mi cónyuge|My spouse's family
+tm_both|Оба рода|Oba rody|Las dos familias|Both families
+tm_other|Другой человек…|Inna osoba…|Otra persona…|Someone else…
+tm_line_of|Род: {0}|Ród: {0}|Familia: {0}|Family: {0}
+tm_siblings|с братьями и сёстрами|z rodzeństwem|con hermanos y hermanas|with brothers and sisters
+tm_no_spouse|Супруг или супруга в дереве не записаны|W drzewie nie ma zapisanego małżonka|En el árbol no figura ningún cónyuge|No spouse is recorded in the tree
+tm_years|Годы|Lata|Años|Years
+tm_earlier|раньше|wcześniej|antes|earlier
+tm_later|позже|później|después|later
+tm_count|Живы в эти годы: {0}|Żyjący w tych latach: {0}|Vivos en estos años: {0}|Alive in these years: {0}
+tm_dashed|пунктир — годы примерные|linia przerywana — lata przybliżone|línea discontinua: años aproximados|dashed — years are approximate
+tm_nobody|За эти годы в этом роду никого не знаем|Z tych lat nie znamy nikogo z tego rodu|No conocemos a nadie de esta familia en estos años|We know of no one in this family in these years
+tm_pair_by|Женаты не позже {0} года|Małżeństwo najpóźniej od {0} roku|Casados a más tardar en {0}|Married no later than {0}
+tm_pair_unknown|Год свадьбы неизвестен|Rok ślubu nieznany|Año de la boda desconocido|Wedding year unknown
+tm_nodate|Когда жил, неизвестно|Nie wiadomo, kiedy żyli|No se sabe cuándo vivieron|Not known when they lived
+tm_events|События семьи за эти годы|Wydarzenia rodzinne w tych latach|Sucesos familiares de estos años|Family events in these years
+tm_no_events|Записей за эти годы нет|Brak zapisów z tych lat|No hay registros de estos años|No records from these years
+tm_age_one|{0} год|{0} rok|{0} año|{0} year old
+tm_age_few|{0} года|{0} lata|{0} años|{0} years old
+tm_age_many|{0} лет|{0} lat|{0} años|{0} years old
+tm_born_m|родился в {0}|urodzony w {0}|nacido en {0}|born in {0}
+tm_born_f|родилась в {0}|urodzona w {0}|nacida en {0}|born in {0}
+tm_died_m|умер в {0}|zmarł w {0}|falleció en {0}|died in {0}
+tm_died_f|умерла в {0}|zmarła w {0}|falleció en {0}|died in {0}
+tm_fate|судьба в эти годы неизвестна|losy w tych latach nieznane|no se sabe qué fue de su vida en estos años|fate in these years unknown
+tm_photo_year|снимок {0} года|zdjęcie z {0} roku|foto de {0}|photo from {0}
+tm_photo_undated|год снимка неизвестен|rok zdjęcia nieznany|año de la foto desconocido|photo year unknown
+tm_not_here|За эти годы о человеке ничего сказать нельзя — выберите другие|O tych latach nic nie można powiedzieć — wybierz inne|No se puede decir nada de estos años; elija otros|Nothing can be said about these years — pick others
+tm_basis_card|Год рождения в источнике примерный|Rok urodzenia w źródle jest przybliżony|El año de nacimiento en la fuente es aproximado|The birth year in the source is approximate
+tm_basis_kin|Год рождения — оценка по годам близкой родни|Rok urodzenia oszacowany według lat bliskich krewnych|Año de nacimiento estimado por los años de parientes cercanos|Birth year estimated from the years of close relatives
+tm_basis_none|Год рождения неизвестен: известно только, что тогда человек жил|Rok urodzenia nieznany: wiadomo tylko, że wtedy żył|Año de nacimiento desconocido: solo se sabe que vivía entonces|Birth year unknown: we only know the person was alive then
+tm_lived|Где жил|Gdzie mieszkał|Dónde vivía|Where they lived
+tm_work|Чем занимался|Czym się zajmował|A qué se dedicaba|What they did
+tm_now|Что случилось за эти годы|Co się wydarzyło w tych latach|Qué ocurrió en estos años|What happened in these years
+tm_before|Что было раньше: {0}|Co było wcześniej: {0}|Qué hubo antes: {0}|What came before: {0}
+tm_since|с {0}|od {0}|desde {0}|since {0}
+tm_last_known|последнее известное место: {0}|ostatnie znane miejsce: {0}|último lugar conocido: {0}|last known place: {0}
+tm_unknown|Неизвестно|Nie wiadomo|No se sabe|Not known
+tm_more|Показать ещё {0}|Pokaż jeszcze {0}|Mostrar {0} más|Show {0} more
+tm_find|Имя человека|Imię i nazwisko|Nombre de la persona|Person's name
+tm_low|источник ненадёжный|źródło niepewne|fuente poco fiable|unreliable source
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward

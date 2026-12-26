@@ -1,0 +1,55 @@
+// «Машина времени» (TimePage.tsx). Пунктир — год примерный или неизвестен; бледный — судьба в эти годы неизвестна.
+@use '../../styles/mixins' as *;
+
+.tm {
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  .chip { cursor: pointer; font: inherit; font-size: 14px;
+    &.active { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; } }
+  .psearch { max-width: 480px; margin: 8px 0; }
+}
+.tm-whose { margin-bottom: 12px; .set-check { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; } }
+.tm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tm-scale { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 14px;
+  .tm-years { text-align: center; font: 30px/1.1 var(--f-mono); font-variant-numeric: tabular-nums; }
+  input { grid-column: 1 / -1; width: 100%; accent-color: var(--primary); }
+  .life { grid-column: 1 / -1; margin: 0; }
+  .btn { border: 0; cursor: pointer; font: inherit; font-size: 14px; &:disabled { opacity: .45; cursor: default; } }
+}
+.tm-families { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; margin-block: 12px;
+  .card { margin: 0; padding: 12px; } }
+.tm-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px;
+  &.kids { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--outline); } }
+.tm-guess { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.tm-tile { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--surface-1); border: 1px solid transparent; border-radius: 12px;
+  &:hover { background: var(--surface-2); }
+  &.approx { border: 1px dashed var(--muted); .tm-face { outline: 2px dashed var(--muted); outline-offset: 1px; } }
+  &.faint { > * { opacity: .65; } }
+  &.on { border: 1px solid var(--primary); background: var(--primary-container); color: var(--on-primary-container); .tm-kin, small { color: inherit; } }
+}
+.tm-text { display: flex; flex-direction: column; min-width: 0; font-size: 14px; line-height: 1.35; b { overflow-wrap: anywhere; font-size: 15px; } }
+.tm-kin, .tm small { color: var(--muted); font-size: 13px; }
+.tm-face { --face: 56px; position: relative; overflow: hidden; flex: none; width: var(--face); height: var(--face); border-radius: 50%; background: var(--surface-2);
+  &.ph { display: grid; place-items: center; font-size: calc(var(--face) * .36); @include ph-colors; }
+  img { position: absolute; max-width: none; &.whole { inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; } }
+}
+.tm-person { position: relative; scroll-margin-top: 110px; border-left: 4px solid var(--primary);
+  h2 { margin: 0; padding-right: 90px; }
+  .tm-close { position: absolute; top: 12px; right: 12px; border: 0; cursor: pointer; }
+  .tm-head { display: flex; gap: 14px; align-items: flex-start; .tm-face { --face: 88px; } > div { display: flex; flex-direction: column; min-width: 0; } }
+  details { margin-top: 12px; > summary { cursor: pointer; color: var(--primary); } }
+}
+.tm-part { margin-top: 14px; h3 { margin: 0 0 4px; font-size: 15px; } ul { margin: 0; padding: 0; list-style: none; } p { margin: 0; } }
+.tm-events { list-style: none; margin: 0; padding: 0;
+  li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 2px 14px; padding: 6px 0; border-bottom: 1px solid var(--surface-2); overflow-wrap: anywhere;
+    &:last-child { border-bottom: 0; } }
+  .tm-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+  + .btn { margin-top: 10px; border: 0; cursor: pointer; }
+}
+.tm-nodate { .tm-tile { padding: 6px; } .tm-face { --face: 36px; } }
+
+@include phone {
+  .tm-scale { padding: 12px; .tm-years { font-size: 24px; } .btn { padding: 8px 10px; } }
+  .tm-events li { grid-template-columns: minmax(0, 1fr); }
+  .tm-person .tm-head .tm-face { --face: 64px; }
+}

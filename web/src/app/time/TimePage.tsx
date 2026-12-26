@@ -1,0 +1,235 @@
+// «Машина времени», /<язык>/time: пять лет жизни рода — кто жил, сколько ему было, где он жил и что случилось. Что показать, решает time.ts;
+// годы, род и выбранный человек — в адресе: y, of=me|spouse|both|<человек>, sib=1, p. Пункта в меню нет, вход по ссылке.
+import {type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState} from 'react'
+import {Link, useSearchParams} from 'react-router'
+import {Icon} from '../../components/Icon'
+import {PersonSearch} from '../../components/PersonSearch'
+import {tree} from '../../data'
+import type {Id, TimeEvent, TimeFile, TimePerson, TimePhoto} from '../../data/schema.gen'
+import {fmtGed} from '../../gdate'
+import {kin, relation} from '../../kin'
+import {setMe, useMe} from '../../me'
+import {useTimeQuery} from '../api'
+import {plural} from '../FamilyDates'
+import {nameIn, useLang, useT} from '../i18n'
+import {Status} from '../Layout'
+import {Md} from '../Md'
+import {type Lookup, useIndex, useLinks} from '../useIndex'
+import {ageIn, eventText, families, familyEvents, isApprox, lineage, lived, type Lived, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
+  type State, stateIn, STEP, type Told, type Years, yearsAt} from './time'
+import './time.scss'
+
+const parents = (id: Id): Id[] => kin.P[id]?.p ?? []
+const SHORT = 12, THIS_YEAR = new Date().getFullYear()
+/** Сдвиг снимка в кружке: центр лица — в середине, но край снимка внутрь кружка не заходит */
+const shift = (centre: number, full: number) => `${Math.min(0, Math.max(100 - full, 50 - centre * full))}%`
+
+export function TimePage() {
+  const t = useT(), {ix} = useIndex(), q = useTimeQuery(ix?.index.built ?? '', {skip: !ix})
+  useEffect(() => { document.title = `${t('tm_title')} — ${t('site')}` }, [t])
+  if (q.isError) return <Status state="error" />
+  if (!ix || !q.data) return <Status state="loading" />
+  return <Time ix={ix} file={q.data} />
+}
+
+export function Time({ix, file}: {ix: Lookup; file: TimeFile}) {
+  const t = useT(), lang = useLang(), me = useMe(), [params, setParams] = useSearchParams()
+  const of = params.get('of') ?? 'me', siblings = params.get('sib') === '1', picked = params.get('p')
+  const by = useMemo(() => new Map(file.people.map(p => [p.id, p])), [file])
+  const {roots, note} = rootsOf(kin, me, of)
+  const [root, second] = roots, last = THIS_YEAR
+  const line = useMemo(() => new Set([root, second].flatMap(r => (r ? [...lineage(kin, r, siblings)] : []))), [root, second, siblings])
+  const born = root ? by.get(root)?.born?.year : undefined
+  const asked = Number(params.get('y')), start = born ? Math.floor((born - 50) / STEP) * STEP + 1 : 1936
+  const y = Number.isInteger(asked) && asked >= 1000 && asked <= last ? asked : start
+  const w = yearsAt(y)
+  const first = Math.min(y, ...[...line].flatMap(id => by.get(id)?.born?.year ?? []))
+  const min = y - Math.ceil((y - first) / STEP) * STEP, max = y + Math.floor((last - y) / STEP) * STEP
+
+  const set = (patch: Record<string, string | null>) => setParams(old => {
+    for (const [k, v] of Object.entries(patch)) if (v === null) old.delete(k); else old.set(k, v)
+    return old
+  }, {replace: true, preventScrollReset: true})
+  const pick = (id: Id) => { const slug = kin.P[id].x.slug; set({p: slug === picked ? null : slug}) }
+
+  const states = new Map([...line].flatMap(id => { const p = by.get(id); return p ? [[id, stateIn(p, w)] as const] : [] }))
+  const shown = [...states].filter(([, s]) => s === 'alive' || s === 'unknown').map(([id]) => id)
+  const nodate = [...states].filter(([, s]) => s === 'nodate').map(([id]) => id)
+  const alive = shown.filter(id => states.get(id) === 'alive').length
+  const person = picked ? by.get(kin.bySlug[picked] ?? '') : undefined
+  // сначала те, о ком знаем, что живы; семьи, где у всех судьба неизвестна, — в конце
+  const homes = families(shown, file, by, w, parents), known = [true, false].flatMap(sure => homes.filter(f => sure === [...f.adults, ...f.children].some(id => states.get(id) === 'alive')))
+  const tile = (id: Id) => <Tile key={id} p={by.get(id)!} state={states.get(id)!} w={w} ix={ix} me={me} on={id === person?.id} onPick={pick} />
+
+  return <div className="tm" key={lang}>
+    <h1 className="page-title">{t('tm_title')}</h1>
+    <Whose me={me} of={of} siblings={siblings} set={set} ix={ix} />
+    {!me && <section className="card tm-who"><h2><Icon name="person" />{t('tm_who')}</h2><p className="life">{t('set_me_hint')}</p>
+      <PersonSearch people={tree() ?? []} placeholder={t('set_me_find')} onPick={setMe} /></section>}
+    {note === 'no_spouse' && <p className="card status">{t('tm_no_spouse')}</p>}
+    {root && <>
+      <section className="card tm-scale">
+        <button className="btn tonal" disabled={y - STEP < min} onClick={() => set({y: String(y - STEP)})}>← {t('tm_earlier')}</button>
+        <b className="tm-years">{w.from}–{w.to}</b>
+        <button className="btn tonal" disabled={y + STEP > max} onClick={() => set({y: String(y + STEP)})}>{t('tm_later')} →</button>
+        <input type="range" min={min} max={max} step={STEP} value={y} aria-label={t('tm_years')} aria-valuetext={`${w.from}–${w.to}`}
+          onChange={e => set({y: e.target.value})} />
+        <span className="life">{t('tm_count', alive)}{shown.some(id => states.get(id) === 'unknown' || isApprox(by.get(id)!)) && ` · ${t('tm_dashed')}`}</span>
+      </section>
+      {picked && <PersonCard key={picked} p={person} state={person && stateIn(person, w)} w={w} ix={ix} file={file} me={me} close={() => set({p: null})} />}
+      <section className="tm-families">
+        {known.map(f => <div key={f.key} className="card tm-family">
+          {f.adults.length > 0 && <div className="tm-row">{f.adults.map(tile)}</div>}
+          {f.pair && f.pair.basis !== 'card' && <p className="tm-guess">{f.pair.year ? t('tm_pair_by', f.pair.year) : t('tm_pair_unknown')}</p>}
+          {f.children.length > 0 && <div className="tm-row kids">{f.children.map(tile)}</div>}
+        </div>)}
+        {!shown.length && <p className="card status">{t('tm_nobody')}</p>}
+      </section>
+      {nodate.length > 0 && <section className="card tm-nodate"><h2>{t('tm_nodate')}</h2><div className="tm-row">{nodate.map(tile)}</div></section>}
+      <Events title={t('tm_events')} rows={familyEvents(shown, file, w, parents)} w={w} ix={ix} names />
+    </>}
+  </div>
+}
+
+type Set = (patch: Record<string, string | null>) => void
+function Whose({me, of, siblings, set, ix}: {me: Id | null; of: string; siblings: boolean; set: Set; ix: Lookup}) {
+  const t = useT(), lang = useLang(), [other, setOther] = useState(false)
+  const main = me && mainSpouse(kin, me), rest = me ? kin.P[me].s.filter(id => id !== main && kin.P[id]) : []
+  const someone = personOf(kin, of)
+  const name = (id: Id) => nameIn(ix.people.get(id)!.names, lang)
+  const chip = (value: string, text: string) => <button key={value} className={`chip${of === value ? ' active' : ''}`} aria-pressed={of === value}
+    onClick={() => { setOther(false); set({of: value === 'me' ? null : value}) }}>{text}</button>
+  return <section className="tm-whose">
+    <div className="tm-chips">
+      {me && <>{chip('me', t('tm_mine'))}
+        {chip('spouse', t(main && kin.P[main].g === 'M' ? 'tm_husband' : main ? 'tm_wife' : 'tm_spouse'))}
+        {rest.map(id => chip(kin.P[id].x.slug, t('tm_line_of', name(id))))}
+        {chip('both', t('tm_both'))}</>}
+      <button className={`chip${someone && !rest.includes(someone) ? ' active' : ''}`} aria-expanded={other} onClick={() => setOther(!other)}>
+        {someone && !rest.includes(someone) ? t('tm_line_of', name(someone)) : t('tm_other')}</button>
+    </div>
+    {other && <PersonSearch autoFocus people={tree() ?? []} placeholder={t('tm_find')}
+      onPick={id => { setOther(false); set({of: kin.P[id].x.slug}) }} />}
+    <label className="set-check"><input type="checkbox" checked={siblings} onChange={e => set({sib: e.target.checked ? '1' : null})} /> {t('tm_siblings')}</label>
+  </section>
+}
+
+/** Лицо в кружке: вырезка — целиком, со снимка — по рамке лица. Дорисовывать нечем и незачем: нет снимка — инициалы */
+function Portrait({photo, id, ix}: {photo?: TimePhoto; id: Id; ix: Lookup}) {
+  const lang = useLang(), p = ix.people.get(id)!, [size, setSize] = useState<[number, number]>()
+  if (!photo) return <span className={`tm-face ph c${p.color ?? 0}`} aria-hidden="true">{p.initials ? nameIn(p.initials, lang) : '?'}</span>
+  if (!photo.box) return <span className="tm-face"><img className="whole" src={photo.url} alt="" loading="lazy" /></span>
+  const [x1, y1, x2, y2] = photo.box
+  let style: CSSProperties = {visibility: 'hidden'}
+  if (size) {
+    const side = Math.min(Math.max((x2 - x1) * size[0], (y2 - y1) * size[1]) * 1.6, ...size), [wide, high] = size.map(n => n / side * 100)
+    style = {width: `${wide}%`, height: `${high}%`, left: shift((x1 + x2) / 2, wide), top: shift((y1 + y2) / 2, high)}
+  }
+  return <span className="tm-face"><img src={photo.url} alt="" style={style} onLoad={e => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} /></span>
+}
+
+function useAge() {
+  const t = useT(), lang = useLang()
+  return (p: TimePerson, w: Years): string | null => {
+    const age = ageIn(p, w)
+    if (!age) return null
+    return (isApprox(p) ? '≈ ' : '') + t(`tm_age_${plural(lang, age[1])}`, age[0] === age[1] ? age[1] : `${age[0]}–${age[1]}`)
+  }
+}
+
+/** «Родился в 1938» — если это было в эти годы; «умер в 1940» — тоже. Более позднего года не называем */
+function useLifeNotes() {
+  const t = useT()
+  return (p: TimePerson, w: Years): string[] => {
+    const g = kin.P[p.id].g === 'F' ? 'f' : 'm', out: string[] = []
+    if (p.born?.basis === 'card' && p.born.year >= w.from) out.push(t(`tm_born_${g}`, (p.born.approx ? '≈ ' : '') + p.born.year))
+    if (p.died && p.died.year <= w.to) out.push(t(`tm_died_${g}`, (p.died.approx ? '≈ ' : '') + p.died.year))
+    return out
+  }
+}
+
+function usePhotoNote() {
+  const t = useT()
+  return (got: ReturnType<typeof portrait>): string | null => !got?.note ? null
+    : got.note === 'undated' ? t('tm_photo_undated') : t('tm_photo_year', (got.photo.approx ? '≈ ' : '') + got.photo.year)
+}
+
+interface TileProps { p: TimePerson; state: State; w: Years; ix: Lookup; me: Id | null; on: boolean; onPick: (id: Id) => void }
+function Tile({p, state, w, ix, me, on, onPick}: TileProps) {
+  const t = useT(), lang = useLang(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote(), got = state === 'nodate' ? null : portrait(p, w)
+  const lines = [state === 'nodate' ? null : age(p, w), ...(state === 'nodate' ? [] : notes(p, w)), state === 'unknown' ? t('tm_fate') : null].filter(Boolean)
+  return <button className={`tm-tile${isApprox(p) ? ' approx' : ''}${state === 'unknown' ? ' faint' : ''}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onPick(p.id)}>
+    <Portrait photo={got?.photo} id={p.id} ix={ix} />
+    <span className="tm-text"><b>{nameIn(ix.people.get(p.id)!.names, lang)}</b>
+      <Kin me={me} id={p.id} />
+      {lines.map(s => <span key={s}>{s}</span>)}
+      {got?.note && <small>{photoNote(got)}</small>}</span>
+  </button>
+}
+
+function Kin({me, id}: {me: Id | null; id: Id}) {
+  const t = useT()
+  const term = me && (id === me ? t('kin_self') : relation(me, id)?.term?.nom)
+  return term ? <span className="tm-kin">{term}</span> : null
+}
+
+function PersonCard({p, state, w, ix, file, me, close}: {p?: TimePerson; state?: State; w: Years; ix: Lookup; file: TimeFile; me: Id | null; close: () => void}) {
+  const t = useT(), lang = useLang(), href = useLinks(), age = useAge(), notes = useLifeNotes(), photoNote = usePhotoNote()
+  const x = p && ix.people.get(p.id), box = useRef<HTMLElement>(null)
+  useEffect(() => { void box.current?.scrollIntoView({block: 'nearest'}) }, [])  // нажали внизу страницы — карточка вверху
+  if (!p || !x) return null
+  const shut = <button className="btn tonal small tm-close" onClick={close}>{t('lb_close')}</button>
+  const name = <h2><Link to={href.person(x.slug)}>{nameIn(x.names, lang)}</Link></h2>
+  if (state !== 'alive' && state !== 'unknown')  // не говорим, почему: «ещё не родился» и «уже умер» — тоже сведения из других лет
+    return <section className="card tm-person" ref={box}>{shut}<div>{name}<p className="life">{t('tm_not_here')}</p></div></section>
+  const got = portrait(p, w), {work, now, before} = personEvents(p, file, w, parents), home = lived(p, w)
+  return <section className="card tm-person" ref={box}>
+    {shut}
+    <div className="tm-head"><Portrait photo={got?.photo} id={p.id} ix={ix} />
+      <div>{name}<Kin me={me} id={p.id} />
+        <span>{[age(p, w), ...notes(p, w), state === 'unknown' ? t('tm_fate') : null].filter(Boolean).join(' · ')}</span>
+        {isApprox(p) && <small>{t(!p.born ? 'tm_basis_none' : p.born.basis === 'card' ? 'tm_basis_card' : 'tm_basis_kin')}</small>}
+        {got?.note && <small>{photoNote(got)}</small>}</div></div>
+    <Part title={t('tm_lived')}>{home.now.length > 0 ? <ul>{home.now.map(s => <Home key={`${s.place} ${s.from}`} s={s} ix={ix} file={file} />)}</ul>
+      : home.before ? <ul><Home s={home.before} ix={ix} file={file} last /></ul> : <p className="life">{t('tm_unknown')}</p>}</Part>
+    <Part title={t('tm_work')}>{work.length > 0 ? <EventList rows={work} w={w} /> : <p className="life">{t('tm_unknown')}</p>}</Part>
+    <Events title={t('tm_now')} rows={now} w={w} ix={ix} />
+    {before.length > 0 && <details><summary>{t('tm_before', before.length)}</summary><EventList rows={before} w={w} /></details>}
+  </section>
+}
+
+const Part = ({title, children}: {title: string; children: ReactNode}) => <div className="tm-part"><h3>{title}</h3>{children}</div>
+
+function Home({s, ix, file, last}: {s: Lived; ix: Lookup; file: TimeFile; last?: boolean}) {
+  const t = useT(), lang = useLang(), href = useLinks(), place = ix.places.get(s.place)
+  if (!place) return null
+  const years = s.open ? t('tm_since', s.from) : s.to ? `${s.from}–${s.to}` : String(s.from)
+  return <li><Link to={href.place(place.slug)}>{nameIn(place.names, lang)}</Link>{' '}
+    <span className="life">{last ? t('tm_last_known', years) : years}{s.states.length > 0 && ` · ${s.states.map(n => nameIn(file.states[n], lang)).join(' → ')}`}</span></li>
+}
+
+function When({e, w}: {e: TimeEvent; w: Years}) {
+  const t = useT(), lang = useLang()
+  return <span className="tm-when">{ongoing(e, w) ? t('tm_since', e.from) : fmtGed(e.date + (e.words && lang === 'ru' ? ` (${e.words})` : ''), lang)}</span>
+}
+function EventText({e, w}: {e: TimeEvent; w: Years}) {
+  const t = useT(), lang = useLang()
+  return <><Md text={eventText(e, w, lang)} />{e.low && <span className="life"> ({t('tm_low')})</span>}</>
+}
+const EventList = ({rows, w}: {rows: TimeEvent[]; w: Years}) =>
+  <ul className="tm-events">{rows.map((e, i) => <li key={i}><When e={e} w={w} /><span><EventText e={e} w={w} /></span></li>)}</ul>  // eslint-disable-line react/no-array-index-key
+
+function Events({title, rows, w, ix, names}: {title: string; rows: Told[]; w: Years; ix: Lookup; names?: boolean}) {
+  const t = useT(), lang = useLang(), href = useLinks(), [all, setAll] = useState(false)
+  const who = (id: Id) => { const p = ix.people.get(id)!; return <Link to={href.person(p.slug)}>{nameIn(p.names, lang)}</Link> }
+  const what = (r: Told) => {
+    if (r.kind === 'event') return <>{names && <>{who(r.id)}: </>}<EventText e={r.event!} w={w} /></>
+    if (r.pair) return <>{who(r.pair.a)} {t('fd_and')} {who(r.pair.b)} — {t('ev_marriage').toLowerCase()}</>
+    return <>{who(r.id)} — {t(`${r.kind}_${kin.P[r.id].g === 'F' ? 'f' : 'm'}`).toLowerCase()}</>
+  }
+  const body = rows.length ? <ul className="tm-events">{(all ? rows : rows.slice(0, SHORT)).map((r, i) => <li key={i} /* eslint-disable-line react/no-array-index-key */>
+    {r.event ? <When e={r.event} w={w} /> : <span className="tm-when">{r.date ? fmtGed(r.date, lang) : r.year}</span>}<span>{what(r)}</span></li>)}</ul>
+    : <p className="life">{t('tm_no_events')}</p>
+  const more = rows.length > SHORT && <button className="btn tonal small" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('fd_less') : t('tm_more', rows.length - SHORT)}</button>
+  return names ? <section className="card"><h2>{title}</h2>{body}{more}</section> : <Part title={title}>{body}{more}</Part>
+}
