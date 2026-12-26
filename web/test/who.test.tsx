@@ -10,10 +10,12 @@ import type {WhoFile} from '../src/data/schema.gen'
 import type {Payload} from '../src/app/notes/outbox'
 import {FamilyPhotos, WhoList, WhoPage} from '../src/app/pages/Who'
 import {type AppStore, makeStore} from '../src/app/store'
-import {boxAt, toNote} from '../src/app/who/answers'
+import {toNote} from '../src/app/who/answers'
+import {boxAt, HANDLES, pull, span} from '../src/app/who/box'
 import {provide} from '../src/data'
+import {treeFromIndex} from '../src/app/fromIndex'
 
-const index = inject('sampleIndex'), [anna, ivan] = index.people.filter(p => !p.unknown)
+const index = inject('sampleIndex'), [anna, ivan, maria] = index.people.filter(p => !p.unknown)
 const pair: WhoFile['photos'][number] = {id: '0a1b2c3d', url: '/media/l/a.jpg', thumb: '/media/s/a.jpg', w: 1000, h: 500, title: 'Двое на скамье', when: 'около 1968', state: 'guess', collection: 'aaaaaaaa', ask: ['where'],
   people: [{n: 1, box: [0.1, 0.2, 0.2, 0.4], status: 'guess', person: anna.id, basis: 'по платью'}, {n: 2, box: [0.6, 0.2, 0.7, 0.4], status: 'unknown'}], others: [ivan.id]}
 const crowd: WhoFile['photos'][number] = {id: '11111111', url: '/media/l/b.jpg', thumb: '/media/s/b.jpg', w: 800, h: 600, state: 'todo', people: [{n: 1, box: [0.1, 0.1, 0.2, 0.2], status: 'unknown'}]}
@@ -73,6 +75,22 @@ async function type(x: Element | null, text: string) {
   })
 }
 const PAGE = '/ru/who/0a1b2c3d'
+const layer = () => document.querySelector<HTMLElement>('.who-draw')!
+/** Включить отметку; снимок на экране — width × width/2 точек от левого верхнего угла (left, top) */
+async function marking(width = 1000, left = 0, top = 0) {
+  await press(document, 'Отметить ещё одного человека')
+  vi.spyOn(layer(), 'getBoundingClientRect').mockReturnValue({left, top, width, height: width / 2} as DOMRect)
+}
+const pointer = (type: string, [clientX, clientY]: number[], on: Element = layer(), more: PointerEventInit = {}) =>
+  act(async () => { on.dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, clientX, clientY, pointerId: 1, pointerType: 'mouse', ...more})) })
+async function drag(from: number[], to: number[], on?: Element, more?: PointerEventInit) {
+  await pointer('pointerdown', from, on, more)
+  await pointer('pointermove', to, layer(), more)
+  await pointer('pointerup', to, layer(), more)
+}
+const drawn = () => { const s = document.querySelector<HTMLElement>('.who-box')?.style; return s && [s.left, s.top, s.width, s.height].map(v => Math.round(parseFloat(v) * 100) / 100) }
+const grip = (g: string) => document.querySelector(`.who-grip.${g}`)!
+const added = () => store.getState().who[pair.id]?.added.map(x => x.box)
 
 describe('страница снимка', () => {
   it('догадка с опорой; «Да», «может быть, это», слова — и всё помнится после закрытия', async () => {
@@ -80,31 +98,29 @@ describe('страница снимка', () => {
     expect(row('1').textContent).toContain(`Это ${anna.names.ru}?`)
     expect(row('1').textContent).toContain('по платью')
     await press(row('1'), 'Да')
-    await press(row('2'), 'Это…')
     await press(row('2'), ivan.names.ru)
     await reopen(PAGE)
     expect(row('1').textContent).toContain(`да, это ${anna.names.ru}`)
     expect(row('2').textContent).toContain(`это ${ivan.names.ru}`)
     await press(row('2'), 'Изменить')
-    await press(row('2'), 'Это…')
-    await type(row('2').querySelector('input[type=text]'), 'Анна, соседка')
-    await press(row('2'), 'Готово')
-    expect(store.getState().who[pair.id].people[2]).toEqual({answer: 'is', label: 'Анна, соседка'})
+    await type(row('2').querySelector('.psearch input'), 'Зина, соседка')
+    const words = [...row('2').querySelectorAll('.psearch-list li')].at(-1)!
+    expect(words.textContent).toBe('Записать словами: «Зина, соседка»')
+    await act(async () => { words.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true})) })
+    expect(store.getState().who[pair.id].people[2]).toEqual({answer: 'is', label: 'Зина, соседка'})
   })
   it('«Нет» — и сразу можно сказать, кто это', async () => {
     await mount(PAGE)
     await press(row('1'), 'Нет')
     expect(row('1').textContent).toContain(`нет, это не ${anna.names.ru}`)
-    await press(row('1'), 'Это…')
     await press(row('1'), ivan.names.ru)
     expect(store.getState().who[pair.id].people[1]).toEqual({answer: 'is', person: ivan.id, label: ivan.names.ru})
   })
   it('отметить пропущенное лицо; снимок без ответов из памяти уходит', async () => {
     await mount(PAGE)
-    await press(document, 'Отметить ещё одного человека')
-    const pic = document.querySelector<HTMLElement>('.who-pic')!
-    vi.spyOn(pic, 'getBoundingClientRect').mockReturnValue({left: 0, top: 0, width: 1000, height: 500} as DOMRect)
-    await act(async () => { pic.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 400, clientY: 250})) })
+    await marking()
+    await drag([400, 250], [402, 251])
+    await press(document, 'Готово')
     const [added] = store.getState().who[pair.id].added
     expect(added.box[0]).toBeLessThan(0.4)
     expect(added.box[2]).toBeGreaterThan(0.4)
@@ -138,6 +154,107 @@ describe('страница снимка', () => {
     expect(document.querySelector('.who')!.textContent).toContain('Снимок распознан')
     expect(document.querySelector('.who-solved ul')!.textContent).toBe(anna.names.ru)
     expect(document.querySelector('.who-solved a.btn')!.getAttribute('href')).toBe('/ru/gallery/family?c=bbbbbbbb')
+  })
+  it('без имени: одно нажатие на имя — ответ; названного больше не предлагаем; поле само клавиатуру не открывает', async () => {
+    await mount(PAGE)
+    const names = (k: string) => [...row(k).querySelectorAll('.who-btn.name')].map(x => x.textContent)
+    expect(names('2')).toEqual([anna.names.ru, ivan.names.ru])  // догадка о соседе — тоже имя: их могли перепутать
+    expect(names('1')).toEqual([ivan.names.ru])  // о ней самой уже спрашиваем «Да / Нет»
+    expect(document.activeElement).toBe(document.body)
+    expect(row('2').textContent).not.toContain('Это…')
+    await press(row('2'), ivan.names.ru)
+    expect(store.getState().who[pair.id].people).toEqual({2: {answer: 'is', person: ivan.id, label: ivan.names.ru}})
+    expect(names('1')).toEqual([])
+    await press(row('1'), 'Нет')
+    await press(row('2'), 'Изменить')
+    expect(names('2')).toEqual([anna.names.ru, ivan.names.ru])
+  })
+  it('поиск по дереву: Enter — найденный человек, стрелка вниз до конца — свои слова', async () => {
+    provide({tree: treeFromIndex(index)})
+    await mount(PAGE)
+    const find = () => row('2').querySelector<HTMLInputElement>('.psearch input')!
+    const key = (k: string) => act(async () => { find().dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true})) })
+    await type(find(), maria.names.ru)
+    await key('Enter')
+    expect(store.getState().who[pair.id].people[2]).toMatchObject({answer: 'is', person: maria.id})
+    await press(row('2'), 'Изменить')
+    await type(find(), maria.names.ru)
+    for (let i = 0; i < 10; i++) await key('ArrowDown')
+    await key('Enter')
+    expect(store.getState().who[pair.id].people[2]).toEqual({answer: 'is', label: maria.names.ru})
+    provide({tree: undefined})
+  })
+  it('рамка: протянул — видна, пока тянешь; тянется за угол и сторону, двигается целиком; «Готово» — отметка', async () => {
+    await mount(PAGE)
+    await marking()
+    await pointer('pointerdown', [500, 300])
+    await pointer('pointermove', [400, 100])  // вверх и влево — тоже можно
+    expect(drawn()).toEqual([40, 20, 10, 40])
+    await pointer('pointerup', [400, 100])
+    expect(added()).toBeUndefined()  // ещё не отметка
+    await drag([500, 300], [600, 350], grip('se'))
+    expect(drawn()).toEqual([40, 20, 20, 50])
+    await drag([400, 200], [300, 480], grip('edge.w'))  // сторона двигается только поперёк себя
+    expect(drawn()).toEqual([30, 20, 30, 50])
+    await drag([450, 200], [500, 250], document.querySelector('.who-box')!)
+    expect(drawn()).toEqual([35, 30, 30, 50])
+    await press(document, 'Готово')
+    expect(added()).toEqual([[0.35, 0.3, 0.65, 0.8]])
+    expect(layer()).toBeNull()
+  })
+  it('рамка: край снимка, увеличение, щелчок, палец, «Отмена»', async () => {
+    await mount(PAGE)
+    await press(document, '+ Крупнее')
+    await marking(1600, -300, -100)  // увеличен и прокручен
+    await drag([500, 300], [5000, 5000])
+    expect(drawn()).toEqual([50, 50, 50, 50])
+    await drag([700, 400], [-5000, -5000], document.querySelector('.who-box')!)
+    expect(drawn()).toEqual([0, 0, 50, 50])
+    await press(document, 'Отмена')
+    expect(store.getState().who).toEqual({})
+    await marking(300)  // телефон: лицо — 30 точек, рамка по щелчку — 72, чтобы за неё взяться пальцем
+    const touch = {pointerType: 'touch', pointerId: 7}
+    await drag([150, 75], [152, 76], undefined, touch)
+    expect(drawn()![2]).toBe(24)
+    await pointer('pointerdown', [10, 10], layer(), touch)
+    await pointer('pointerdown', [200, 100], layer(), {...touch, pointerId: 8})  // второй палец рамку не ломает
+    await pointer('pointermove', [299, 149], layer(), {...touch, pointerId: 8})
+    await pointer('pointermove', [160, 85], layer(), touch)
+    expect(drawn()!.slice(2)).toEqual([50, 50])
+    await pointer('pointercancel', [160, 85], layer(), touch)
+    expect(drawn()![2]).toBe(24)  // звонок посреди жеста — рамка прежняя
+    await drag([30, 30], [30, 30], undefined, touch)  // щелчок в другом месте переносит рамку, размер тот же
+    expect(drawn()).toEqual([0, 0, 24, drawn()![3]])
+  })
+  it('рамка с клавиатуры', async () => {
+    await mount(PAGE)
+    await marking()
+    expect(document.activeElement).toBe(layer())
+    const key = (k: string, shiftKey = false) => act(async () => { layer().dispatchEvent(new KeyboardEvent('keydown', {key: k, shiftKey, bubbles: true, cancelable: true})) })
+    await key('Enter')
+    const was = drawn()!
+    await key('ArrowRight')
+    await key('ArrowDown', true)
+    expect(drawn()).toEqual([was[0] + 2, was[1], was[2], was[3] + 2])
+    await key('Enter')
+    expect(added()).toHaveLength(1)
+    await marking()
+    await key('Escape')
+    expect(layer()).toBeNull()
+  })
+  it('вырезка лица у вытянутой рамки: вся рамка внутри, середина на месте', async () => {
+    await mount(PAGE)
+    await marking()
+    await drag([400, 50], [500, 450])  // 100 × 400 точек снимка 1000 × 500
+    await press(document, 'Готово')
+    const s = row('+0').querySelector<HTMLElement>('.who-crop')!.style, k = 72 / (400 * 1.6)
+    expect(s.backgroundSize.split(' ').map(parseFloat)).toEqual([expect.closeTo(1000 * k, 1), expect.closeTo(500 * k, 1)])
+    expect(s.backgroundPosition.split(' ').map(parseFloat)).toEqual([expect.closeTo(36 - 450 * k, 1), expect.closeTo(36 - 250 * k, 1)])
+  })
+  it('рамка в долях: ни одно движение не выводит за край и не делает её тоньше наименьшей', () => {
+    const min = [0.05, 0.1], ok = (b: number[]) => b[0] >= 0 && b[1] >= 0 && b[2] <= 1 && b[3] <= 1 && b[2] - b[0] > 0.0499 && b[3] - b[1] > 0.0999
+    for (const g of [...HANDLES, 'move'] as const) for (const x of [-2, 0.3, 2]) for (const y of [-2, 0.3, 2]) expect(ok(pull([0.4, 0.4, 0.6, 0.6], g, x, y, min)), `${g} ${x} ${y}`).toBe(true)
+    for (const a of [[0, 0], [1, 1], [0.5, 0.5]]) for (const b of [[0, 0], [1, 1], [0.51, 0.5], [3, -3]]) expect(ok(span(a, b, min)), `${a} ${b}`).toBe(true)
   })
   it('рамка отметки не выходит за край', () => {
     for (const [x, y] of [[0, 0], [1, 1], [0.5, 0.99]]) {

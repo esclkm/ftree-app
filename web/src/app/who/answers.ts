@@ -93,11 +93,3 @@ export const plainText = (s = ''): string => s.replace(/\[([^\]]+)\]\([^)]+\)/g,
 
 /** На сколько номеров уже ответили — вместе со своими отметками */
 export const answered = (p: WhoPhoto, a?: PhotoAnswer): number => a ? p.people.filter(f => a.people[f.n]).length + a.added.filter(x => x.said).length : 0
-
-/** Рамка вокруг точки, куда нажали: размером со среднее лицо на снимке, а нет лиц — двенадцатая часть ширины; за край не выходит */
-export function boxAt(p: Pick<WhoPhoto, 'people' | 'w' | 'h'>, x: number, y: number): number[] {
-  const sizes = p.people.map(f => f.box[2] - f.box[0]).sort((a, b) => a - b)
-  const w = Math.min(0.5, sizes.length ? sizes[sizes.length >> 1] : 1 / 12), h = Math.min(0.5, w * 1.2 * p.w / p.h)
-  const x0 = Math.min(Math.max(x - w / 2, 0), 1 - w), y0 = Math.min(Math.max(y - h / 2, 0), 1 - h)
-  return [x0, y0, x0 + w, y0 + h].map(v => Math.round(v * 1e4) / 1e4)
-}

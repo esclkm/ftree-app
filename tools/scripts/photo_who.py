@@ -15,7 +15,7 @@
 Документы, могилы, повторы («как на № 13») и снимки не из семьи (1_sources/found, others_trees) — нет.
 
 Кто под номером — по порядку: имя на лице в самом jpg (узнан) → запись описи с номером «3 — [[Имя]]» → записи описи
-по порядку слева направо, если их столько же, сколько лиц без имени (догадка). Не сошлось — номер без догадки, а люди из
+по порядку слева направо, если их столько же, сколько лиц без имени (догадка; «[[А]], [[Б]]» — две записи). Не сошлось — номер без догадки, а люди из
 описи предлагаются кнопками.
 
 Номера. Выдаются один раз, слева направо, и хранятся в 3_research/tree_data/photo_people.json (в git дерева): родня уже
@@ -58,6 +58,7 @@ ASKS = ("what", "when", "where")
 REPEAT = re.compile(r"^\W*как на (?:№|снимк|\d)", re.I)
 WHEN = ("когда", "год", "дата", "датировка")
 LINK = re.compile(r"\[\[([^\]|\\]+)(?:\\?\|([^\]]*))?\]\]")
+LISTED = re.compile(rf"(?:{LINK.pattern}\s*(?:,|и\s|$|(?=\())\s*){{2,}}(?:\([^()]*\))?$")  # одни имена: «[[А]], [[Б]] и [[В]] (со слов …)»
 NUMBER = re.compile(r"^(?:№\s*)?(\d{1,3})\s*[—–:]\s+")
 # документ, а не люди: паспорт, метрика, прописка. «Фото на документ» — люди.
 PAPER = re.compile(r"паспорт|свидетельств|аттестат|удостоверен|диплом|трудов\w*[- ]книж|военн\w*[- ]билет|cédula|cedula|\bdni\b|"
@@ -169,7 +170,8 @@ def plain(s: str) -> str:
 
 def segments(who: str) -> list[dict]:
     """Столбец «Кто» → по записи на человека: «🟡 слева — вероятно, [[Имя]]; ❓ справа — возможно, Зося (карточки нет)».
-    {"n": номер или None, "label": «слева», "links": [имена карточек], "name": имя словами, "doubt": не наверняка?, "text"}"""
+    {"n": номер или None, "label": «слева», "links": [имена карточек], "name": имя словами, "doubt": не наверняка?, "text"}
+    Одни имена через запятую — тоже по записи на каждого, с пометкой listed: кто из них где, не сказано."""
     out = []
     for raw in re.split(rf";|(?=[{MARKS}])", who):
         raw = raw.strip()
@@ -181,6 +183,9 @@ def segments(who: str) -> list[dict]:
         if num and NOT_HIM.match(rest):
             continue
         links = [N(m[1].strip()) for m in LINK.finditer(rest)]
+        if not num and LISTED.match(body):
+            out += [{"n": None, "label": "", "links": [x], "name": "", "doubt": bool(DOUBT.search(raw)), "listed": True, "text": body} for x in links]
+            continue
         label, dash, after = rest.partition(" — ") if not num else ("", "", rest)
         if not dash:
             label, after = "", rest
@@ -287,7 +292,7 @@ def people_on(entry: dict, regions: list[dict], segs: list[dict], ids: dict[str,
 
     def of_seg(p, s, status):
         card = ids.get(s["links"][0]) if len(s["links"]) == 1 else None
-        why = basis_of(basis, s["label"], labels) or s["text"]
+        why = "" if s.get("listed") else basis_of(basis, s["label"], labels) or s["text"]  # одни имена — не довод, они и так на странице
         put(p, status if card or s["name"] else "unknown", card, "" if card else s["name"], why)
 
     named = {}
@@ -315,7 +320,7 @@ def people_on(entry: dict, regions: list[dict], segs: list[dict], ids: dict[str,
     rest = [s for s in rest if s["links"] or s["name"] or s["doubt"] or NOBODY.search(s["text"])]  # просто замечание не мешает: снимок стоит в карточке
     if left and len(left) == len(rest) and all(len(s["links"]) < 2 for s in rest):
         for p, s in zip(sorted(left, key=lambda p: p["box"][0] + p["box"][2]), rest):
-            of_seg(p, s, "guess" if s["doubt"] or len(rest) > 1 else "known")  # порядок слева направо — тоже догадка
+            of_seg(p, s, "guess" if s["doubt"] or s.get("listed") or len(rest) > 1 else "known")  # порядок слева направо — тоже догадка
             used.update(s["links"])
     others = [ids[x] for s in segs for x in s["links"] if x in ids and x not in used]
     others += [ids[x] for x in sorted(owners) if x in ids and x not in used]
@@ -356,8 +361,8 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
         if doubt and people and all(p["status"] in ("known", "skip") for p in people):
             doubt = False  # все лица уже названы, а запись «вероятно» осталась в описи как история
         faceless = any(p["status"] == "unknown" for p in people)
-        # «слева [[А]], справа [[Б]]», обе записи твёрдые: номера розданы по порядку, но спрашивать тут нечего
-        guess = any(p["status"] == "guess" for p in people) and (doubt or not segs)
+        # «слева — [[А]]; справа — [[Б]]», обе записи твёрдые: номера розданы по порядку, но спрашивать тут нечего; одни имена через запятую — есть что
+        guess = any(p["status"] == "guess" for p in people) and (doubt or not segs or any(s.get("listed") for s in segs))
         text, ask = about(row, entry)
         done = not (doubt or faceless or guess or ask)
         if done and name not in known_files:

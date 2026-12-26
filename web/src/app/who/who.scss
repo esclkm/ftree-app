@@ -38,7 +38,18 @@
 .who-view { position: sticky; top: 76px; }
 .who-frame { overflow: hidden; border-radius: 12px; background: var(--surface-2); &.zoomed { overflow: auto; max-height: calc(100vh - 190px); } }
 .who-pic { position: relative; margin: 0 auto; img { display: block; width: 100%; height: auto; }
-  &.marking { cursor: crosshair; .who-mark { pointer-events: none; opacity: .5; } } }
+  &.marking .who-mark { pointer-events: none; opacity: .5; } }
+// слой, на котором рисуют рамку (who/Frame.tsx): под пальцем страница не прокручивается, снимок не тащится и не выделяется
+.who-draw { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline-offset: -3px; }
+.who-box { position: absolute; border: 3px solid #ff5a36; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; cursor: move; }
+.who-grip { position: absolute; touch-action: none;
+  // взяться можно и пальцем: место шире, чем видно; середина рамки остаётся, чтобы двигать её целиком
+  &.edge { &.n, &.s { left: 0; right: 0; height: 28px; cursor: ns-resize; } &.e, &.w { top: 0; bottom: 0; width: 28px; cursor: ew-resize; } }
+  &.corner { width: 40px; height: 40px; &::after { content: ''; position: absolute; inset: 12px; border: 2px solid #fff; border-radius: 50%; background: #ff5a36; } }
+  &.edge.n { top: -18px; } &.edge.s { bottom: -18px; } &.edge.w { left: -18px; } &.edge.e { right: -18px; }
+  &.nw, &.se { cursor: nwse-resize; } &.ne, &.sw { cursor: nesw-resize; }
+  &.nw, &.ne { top: -22px; } &.se, &.sw { bottom: -22px; } &.nw, &.sw { left: -22px; } &.ne, &.se { right: -22px; }
+}
 // рамка лица — кнопка; номер — под лицом, чтобы его не закрыть; золотой — ждёт ответа, белый — узнан, зелёный — ответили
 .who-mark {
   position: absolute; padding: 0; border: 2px solid #ffc53d; border-radius: 8px; background: none; cursor: pointer;
@@ -66,11 +77,13 @@
 .who-basis { font-size: 15px; color: var(--muted); }
 .who-said { display: flex; gap: 6px; font-weight: 500; color: var(--primary); }
 .who-remove { min-height: 44px; font-size: 15px; }
-.who-ask { display: flex; flex-direction: column; gap: 10px; p { margin: 0; }
+.who-say { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; > p { margin: 0; } .who-remove { align-self: flex-start; } }
+.who-btn.name { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+.who-ask { display: flex; flex-direction: column; gap: 8px;
   .psearch { min-width: 0; min-height: 48px; input { font-size: 16px; } }
   .psearch-list { min-width: 0; li { min-height: 48px; } small { font-size: 14px; } } }
-.who-ask label, .who-about label { display: block; span { display: block; font-weight: 500; margin-bottom: 4px; } small { display: block; font-size: 15px; color: var(--muted); margin-bottom: 4px; } }
-.who-ask input[type=text], .who-about textarea {
+.who-about label { display: block; span { display: block; font-weight: 500; margin-bottom: 4px; } small { display: block; font-size: 15px; color: var(--muted); margin-bottom: 4px; } }
+.who-about textarea {
   width: 100%; min-height: 48px; padding: 11px 12px; border: 1px solid var(--outline); border-radius: 12px; background: var(--card); color: var(--on-surface); font: 16px/1.4 var(--f-body);
 }
 .who-about { display: flex; flex-direction: column; gap: 14px; padding: 14px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); }
@@ -82,6 +95,11 @@
   .who-form { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .who-view { position: static; }
   .who-frame.zoomed { max-height: 70vh; }
+  // лицо и вопрос рядом, а кнопки — под ними во всю ширину: имён в ряд больше, строка ниже
+  .who-row { grid-template-rows: auto minmax(0, auto); column-gap: 14px; row-gap: 8px; }
+  .who-face { grid-row: 1 / span 2; }
+  .who-say { display: contents; > p { grid-column: 2; align-self: center; } > .who-btns, > .who-ask, > .who-remove { grid-column: 1 / -1; justify-self: stretch; } > .who-remove { justify-self: start; } }
+  .who-row .who-btn { padding: 8px 12px; }
   .who-title { font-size: 21px; }
   .who-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .who-tile { b, span { padding: 0 8px; } }

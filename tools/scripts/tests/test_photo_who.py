@@ -59,6 +59,13 @@ class Segments(unittest.TestCase):
                          [("слева", ["Сергей Ясенев"], "", False), ("в центре", ["Наталья Ясенева"], "", True), ("справа", [], "Зося", True)])
         self.assertEqual([(s["n"], s["links"]) for s in pw.segments("🟢 3 — [[Аким Ясенев]] (со слов Анна Дубова, 01.12.2026)")], [(3, ["Аким Ясенев"])])
 
+    def test_names_in_a_row(self):
+        """«[[А]], [[Б]] и [[В]]» — по записи на каждого; с «вероятно» или словами внутри — одна, как была."""
+        for text in ("[[Сергей Ясенев]], [[Наталья Ясенева|Ната]]", "🟢 [[Сергей Ясенев]] и [[Наталья Ясенева]] (со слов Анна Дубова)"):
+            self.assertEqual([(s["links"], s["listed"]) for s in pw.segments(text)], [(["Сергей Ясенев"], True), (["Наталья Ясенева"], True)], text)
+        for text in ("[[Сергей Ясенев]] и, вероятно, [[Наталья Ясенева]]", "[[Сергей Ясенев]] или [[Аким Ясенев]]", "[[Сергей Ясенев]]"):
+            self.assertEqual(len(pw.segments(text)), 1, text)
+
     def test_no_is_not_a_guess(self):
         self.assertEqual(pw.segments("2 — не [[Аким Ясенев]] (со слов Анна Дубова, 01.12.2026)"), [])
 
@@ -191,6 +198,16 @@ class List(Tree):
         self.assertEqual(pw.about(None, {})[1], [])  # строки описи нет — о месте и времени не спрашиваем
         both = {"header": ["Что", "Где и когда"], "cells": ["Сад", "—"]}
         self.assertEqual(pw.about(both, {"said": {"when": "1980"}})[1], ["where"])
+
+    def test_names_in_a_row_are_a_guess_for_each(self):
+        """Имён через запятую столько же, сколько лиц, — догадка каждому, и снимок ждёт «да»: кто где, опись не говорит."""
+        self.inventory("| 1 | Двое | [[Сергей Ясенев]], [[Наталья Ясенева]] | около 1985, Лесогорск | — | — | `пара.jpg` |",
+                       "| 2 | Трое | [[Сергей Ясенев]], [[Наталья Ясенева]] | 1985, Лесогорск | — | — | `трое.jpg` |")
+        got = self.collect()
+        self.assertEqual([(p["status"], p["person"]) for p in got["пара.jpg"]["people"]], [("guess", SERGEY), ("guess", NATALIA)])
+        self.assertEqual((got["пара.jpg"]["state"], got["пара.jpg"]["people"][0]["basis"]), ("guess", ""))
+        self.assertEqual({p["status"] for p in got["трое.jpg"]["people"]}, {"unknown"})  # лиц больше, чем имён
+        self.assertEqual(got["трое.jpg"]["others"], [SERGEY, NATALIA])
 
     def test_passer_by_does_not_hold_the_photo(self):
         self.collect()
