@@ -165,3 +165,108 @@ class SurnameLines(unittest.TestCase):
     def test_old_by_children(self):
         self.assertTrue(L.is_old((None, None), (None, None), [1890]))
         self.assertFalse(L.is_old((1950, 1950), (None, None), [1980]))
+
+
+class SpousesApart(unittest.TestCase):
+    @staticmethod
+    def life(born, died):
+        import dates
+        return tuple(L.years(dates.parse_card(d) if d else None) for d in (born, died))
+
+    def check(self, a, b):
+        """Порядок супругов не важен — ответ один и тот же."""
+        out = L.spouses_apart(self.life(*a), self.life(*b))
+        self.assertEqual(out, L.spouses_apart(self.life(*b), self.life(*a)))
+        return out
+
+    def test_born_after_other_died(self):
+        self.assertIn("не жили в одно время", self.check(("1800", "1850"), ("1855", "1900")))
+
+    def test_within_tolerance(self):
+        self.assertIsNone(self.check(("1800", "1850"), ("1854", "1900")))
+
+    def test_normal_couple(self):
+        self.assertIsNone(self.check(("1800", "1850"), ("1805", "1870")))
+
+    def test_no_dates(self):
+        self.assertIsNone(self.check((None, None), ("1855", "1900")))
+        self.assertIsNone(self.check(("1800", "1850"), (None, None)))
+
+    def test_open_bounds(self):
+        self.assertIsNone(self.check(("1800", "AFT 1850"), ("1900", None)))     # умер после 1850 — когда, неизвестно
+        self.assertIsNone(self.check(("1800", "1850"), ("BEF 1900", None)))     # родилась до 1900 — может, и в 1810
+
+    def test_known_side_of_open_date_counts(self):
+        self.assertIsNotNone(self.check((None, "BEF 1850"), ("AFT 1860", None)))
+
+    def test_range_uses_the_kindest_year(self):
+        self.assertIsNone(self.check((None, "BET 1840 AND 1850"), ("BET 1854 AND 1870", None)))
+        self.assertIsNotNone(self.check((None, "BET 1840 AND 1850"), ("BET 1855 AND 1870", None)))
+
+
+class AncestorLoops(unittest.TestCase):
+    def test_loop_once_with_chain(self):
+        # «низ» ведёт в круг, но сам в него не входит; «а» и «в» — один круг, а не три
+        loops = L.ancestor_loops({"низ": ["а"], "а": ["б"], "б": ["в", "м"], "в": ["а"], "м": []})
+        self.assertEqual(loops, [["а", "б", "в"]])
+
+    def test_own_parent(self):
+        self.assertEqual(L.ancestor_loops({"а": ["а"]}), [["а"]])
+
+    def test_two_separate_loops(self):
+        self.assertEqual(L.ancestor_loops({"а": ["б"], "б": ["а"], "в": ["г"], "г": ["в"]}), [["а", "б"], ["в", "г"]])
+
+    def test_ordinary_tree(self):
+        self.assertEqual(L.ancestor_loops({"сын": ["отец", "мать"], "отец": ["дед"], "мать": [], "дед": []}), [])
+
+    def test_common_ancestor_is_not_a_loop(self):
+        # родители — двоюродные: до прадеда два пути, но круга нет
+        self.assertEqual(L.ancestor_loops({"я": ["о", "м"], "о": ["д1"], "м": ["д2"], "д1": ["п"], "д2": ["п"], "п": []}), [])
+
+    def test_parent_without_card(self):
+        self.assertEqual(L.ancestor_loops({"а": ["нет карточки"]}), [])
+
+    def test_deep_tree_without_recursion(self):
+        n = 50_000
+        self.assertEqual(L.ancestor_loops({i: [i + 1] for i in range(n)}), [])
+        self.assertEqual(len(L.ancestor_loops({i: [(i + 1) % n] for i in range(n)})[0]), n)
+
+
+class RunOnCards(unittest.TestCase):
+    """Обе проверки — в общем прогоне по карточкам образца: ошибка доходит до списка ошибок (код выхода 1)."""
+
+    def setUp(self):
+        import cards
+        self.tree = cards.load()
+
+    def new_errors(self, change):
+        before = L.run(self.tree)[0]
+        change()
+        return [e for e in L.run(self.tree)[0] if e not in before]
+
+    def test_sample_is_clean(self):
+        errors = L.run(self.tree)[0]
+        self.assertFalse([e for e in errors if "собственный предок" in e or "в одно время" in e])
+
+    def test_couple_reported_once(self):
+        import dates
+        P = self.tree.people
+        p = next(p for p in P.values() if len(p.spouses) == 1 and P[p.spouses[0]].spouses == [p.id])
+        s = P[p.spouses[0]]
+
+        def change():
+            p.born, p.died = dates.parse_card("1700"), dates.parse_card("1750")
+            s.born, s.died = dates.parse_card("1800"), dates.parse_card("1850")
+        found = [e for e in self.new_errors(change) if "в одно время" in e]
+        self.assertEqual(len(found), 1)
+        self.assertTrue(p.stem in found[0] and s.stem in found[0])
+
+    def test_loop_reported_once_with_names(self):
+        kid = next(p for p in self.tree.people.values()
+                   if p.father and self.tree.people[p.father[0]].father)
+        dad = self.tree.people[kid.father[0]]
+        grandad = self.tree.people[dad.father[0]]
+        found = [e for e in self.new_errors(lambda: grandad.father.append(kid.id)) if "собственный предок" in e]
+        self.assertEqual(len(found), 1)
+        for p in (kid, dad, grandad):
+            self.assertIn(f"[[{p.stem}]]", found[0])

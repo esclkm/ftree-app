@@ -17,6 +17,9 @@
      нет, а «фамилия» — отчество (Ирина Прокопова — дочь Прокопа, Иван Прокопов — сын Прокопа). Отца заводим карточкой одинаково
      у мужчин и у женщин — иначе материнские линии обрываются на каждой жене.
   6. Года смерти нет у звена, родившегося до 1900 г., — ставим «после» последней даты, где он жив (died: AFT <год>).
+  7. Супруги не жили в одно время: один родился позже, чем умер другой, даже с допуском ±4, — ошибка в связи или дате.
+  8. Человек — собственный предок: по связям father/mother (номерам *_id) вверх пришли к нему же — ошибка в связи.
+     На каждый круг — одно сообщение с цепочкой имён.
 
 Подсказки 2, 5, 6 вносятся командой — правка и строка факта с обоснованием; решает человек, какие вносить:
   tools/py tools/scripts/check_family_logic.py            # ошибки и подсказки; код 1, если есть ошибки
@@ -100,6 +103,39 @@ def death_before_birth(parent_died, child_years, kind, tol=TOL):
     if clo - tol > dhi + gap:
         return f"ребёнок родился не раньше {clo}, а {kind} умер(ла) не позже {dhi} (допуск ±{tol})"
     return None
+
+
+def spouses_apart(a_years, b_years, tol=TOL):
+    """Один супруг родился позже, чем умер другой, даже с допуском — текст ошибки, иначе None.
+    a_years, b_years — (рождение, смерть), каждое — (ранний, поздний) год; неизвестная граница — не довод."""
+    for (born, _), (_, died) in ((a_years, b_years), (b_years, a_years)):
+        if born[0] is not None and died[1] is not None and born[0] - tol > died[1]:
+            return f"не жили в одно время: один родился не раньше {born[0]}, а другой умер не позже {died[1]} (допуск ±{tol})"
+    return None
+
+
+def ancestor_loops(parents):
+    """Круги «человек — собственный предок»: [[cr_id ребёнка, родителя, …]], каждый круг один раз.
+    parents — {cr_id: [cr_id родителей]}. Обход без рекурсии: каждого человека разбираем один раз, поэтому не зависает."""
+    loops, done = [], set()
+    for start in parents:
+        if start in done:
+            continue
+        path, on_path, stack = [start], {start}, [iter(parents[start])]
+        while stack:
+            par = next(stack[-1], None)
+            if par is None:                      # родители кончились — шаг назад
+                stack.pop()
+                last = path.pop()
+                on_path.discard(last)
+                done.add(last)
+            elif par in on_path:                 # вернулись к тому, от кого шли
+                loops.append(path[path.index(par):])
+            elif par in parents and par not in done:
+                path.append(par)
+                on_path.add(par)
+                stack.append(iter(parents[par]))
+    return loops
 
 
 def _patronymic_index(extra=()):
@@ -278,8 +314,17 @@ def run(tree, plan=None):
     P = tree.people
     lv = levels(tree)
     index = _patronymic_index(p.name.split()[0] for p in P.values() if p.name)
+    for loop in ancestor_loops({pid: p.father + p.mother for pid, p in P.items()}):
+        chain = " → ".join(f"[[{P[i].stem}]]" for i in loop + loop[:1])
+        errors.append(f"{P[loop[0]].stem}: собственный предок — круг по родителям: {chain}")
     for pid, p in P.items():
         cy = years(p.born)
+        for sid in p.spouses:
+            if sid in P and pid < sid:           # пара — один раз
+                s = P[sid]
+                msg = spouses_apart((cy, years(p.died)), (years(s.born), years(s.died)))
+                if msg:
+                    errors.append(f"{p.stem}: супруг(а) [[{s.stem}]] — {msg}")
         for kind, ids, limits in (("мать", p.mother, MOTHER), ("отец", p.father, FATHER)):
             for par in ids:
                 if par in P:
