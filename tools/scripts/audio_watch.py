@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Слежение за папкой с аудио: скопировал запись — дальше всё само, без Claude.
+"""Слежение за папкой с аудио: скопировал запись — она распознана и ждёт проверки на личное. Дальше — только с человеком.
 
 Что делает. macOS (launchd, WatchPaths) запускает этот скрипт, как только в 1_sources/family/audio что-то поменялось.
 Для каждой новой записи (.m4a, .wav, .mp3 …):
   1. ждёт, пока копирование закончится (размер перестал расти);
-  2. распознаёт по ОРИГИНАЛУ — asr_pipeline.py all … --ctc (на сжатой копии тихий голос в телефоне модели слышат
-     хуже, а дважды одно не распознаём); номер — следующий audioNN, черновик — 2_transcripts/audio/_raw_audioNN/;
-  3. сжимает в Opus 24 кбит/с, моно (как копия в облаке) — «<имя>.opus» рядом; оригинал — в Корзину macOS
-     (решение Павла 01.11.2026: оригинал звука не храним; из Корзины его ещё можно вернуть);
-  4. вносит .opus в опись медиа и отправляет в шифрованное облако (media.py push);
-  5. показывает уведомление. В сводке при старте сессии: «аудио распознано, ждёт разбора» — пока нет AudioNN_….md.
-Не распозналось — оригинал не трогает, пишет в лог и в сводку.
+  2. переносит её в скрытую папку 1_sources/family/audio/.на_проверке/ — оттуда её не берут ни опись, ни облако, ни git
+     (в папке лежит свой .gitignore «всё мимо git»);
+  3. распознаёт по ОРИГИНАЛУ — asr_pipeline.py all … --ctc (на сжатой копии тихий голос в телефоне модели слышат
+     хуже, а дважды одно не распознаём); номер — следующий audioNN, черновик — рядом, .на_проверке/_raw_audioNN/;
+  4. показывает уведомление и останавливается: статус «ждёт проверки» (check).
+Зачем остановка: в разговоре с роднёй бывает личное, а из истории GitHub стереть его почти нельзя. Поэтому сначала
+проверка (навык audio-interview), потом архив. Сжимает, вырезает лишнее и стирает оригинал только audio_cut.py — после
+«да» владельца дерева. Не распозналось — запись остаётся на проверке, причина — в логе и в сводке при старте сессии.
 
 Второй язык: имя файла подходит под file_words набора [asr.preset.<имя>] в ftree.toml — этот набор (второй язык и
 имена собеседника); иначе обычный проход с --ctc.
@@ -20,7 +21,8 @@
   audio_watch.py uninstall  — снять слежение
   audio_watch.py status     — что видит, что распознано, что ждёт
   audio_watch.py run        — один проход (так зовёт launchd; можно руками)
-  audio_watch.py compress-old — то, что уже лежит в папке, — в .opus, оригинал в Корзину, ссылки в .md — на .opus
+  audio_watch.py compress-old — записи, которые уже в архиве несжатыми, — в .opus, оригинал в Корзину, ссылки в .md —
+                              на .opus; записи, которых в описи нет, не трогает: им — проверка
 Лог — tools/.cache/audio_watch.log, состояние — tools/.cache/audio_watch.json (только на этом Mac).
 """
 import datetime
@@ -42,6 +44,7 @@ ROOT = paths.ROOT
 AUDIO = paths.AUDIO
 TRANSCRIPTS = paths.TRANSCRIPTS_AUDIO
 EXT = {".m4a", ".wav", ".mp3", ".aac", ".ogg", ".flac", ".amr", ".caf", ".aiff"}  # .opus — уже сжатое, не трогаем
+STATUS = {"asr": "распознаётся", "check": "ждёт проверки", "ready": "проверено", "failed": "не распозналось"}
 WATCH = _watch.Watch("audio-watch")
 LOG = WATCH.log_file
 log, save_state, notify = WATCH.log, WATCH.save, _watch.notify
@@ -59,12 +62,14 @@ def preset_for(name):
     return None
 
 
-def recordings():
-    return sorted(p for p in AUDIO.iterdir() if p.suffix.lower() in EXT and not p.name.startswith("."))
+def recordings(folder=AUDIO):
+    return sorted(p for p in (folder.iterdir() if folder.is_dir() else ()) if p.suffix.lower() in EXT and not p.name.startswith("."))
 
 
 def next_slug(st):
-    nums = [int(m[1]) for d in TRANSCRIPTS.iterdir() if (m := re.match(r"(?:_raw_audio|Audio)(\d+)", d.name))]
+    review = paths.AUDIO_REVIEW.iterdir() if paths.AUDIO_REVIEW.is_dir() else ()
+    nums = [int(m[1]) for d in (*TRANSCRIPTS.iterdir(), *review)
+            if (m := re.match(r"(?:_raw_audio|Audio)(\d+)", d.name))]
     nums += [int(f["slug"][5:]) for f in st["files"].values() if f.get("slug", "").startswith("audio")]
     return f"audio{max(nums, default=0) + 1:02d}"
 
@@ -109,51 +114,75 @@ def to_trash(p):
     return dest
 
 
-def process(p, st):
-    name = p.name
-    slug = next_slug(st)
-    st["files"][name] = {"status": "asr", "slug": slug, "at": datetime.datetime.now().isoformat(timespec="seconds")}
+def mark(name, **fields):
+    """Дописать состояние записи. Файл каждый раз перечитываем: распознавание идёт час, а audio_cut.py за это время
+    мог закончить другую запись."""
+    st = load_state()
+    st["files"][name] = st["files"].get(name, {}) | fields
     save_state(st)
-    log(f"{name}: распознаю как {slug}")
+
+
+def forget(name):
+    """Запись стёрли целиком — и в состоянии о ней ни строки."""
+    st = load_state()
+    st["files"].pop(name, None)
+    save_state(st)
+
+
+def open_review():
+    """Папка проверки; .gitignore внутри закрывает её от git в любом дереве, что бы ни стояло в общем .gitignore."""
+    paths.AUDIO_REVIEW.mkdir(exist_ok=True)
+    guard = paths.AUDIO_REVIEW / ".gitignore"
+    if not guard.exists():
+        guard.write_text("*\n", encoding="utf-8")
+
+
+def free_name(name, st):
+    """Имя для записи на проверке; телефон мог дать новой записи имя прежней — тогда «имя_2»."""
+    p, n, new = Path(name), 2, name
+    while new in st["files"] or (paths.AUDIO_REVIEW / new).exists():
+        new, n = f"{p.stem}_{n}{p.suffix}", n + 1
+    return new
+
+
+def new_recordings(st):
+    """Записи, которые слежение ещё не забрало. Имя с пометкой review — та запись уже ушла на проверку, эта — другая."""
+    return [p for p in recordings() if p.name not in st["files"] or st["files"][p.name].get("review")]
+
+
+def process(p, st):
+    slug = next_slug(st)
+    open_review()
+    name = free_name(p.name, st)
+    record = paths.AUDIO_REVIEW / name
+    (paths.AUDIO_REVIEW / f"_raw_{slug}").mkdir()   # есть папка здесь — распознавание пишет черновик сюда
+    p.rename(record)
+    mark(name, status="asr", slug=slug, review=True, at=datetime.datetime.now().isoformat(timespec="seconds"))
+    log(f"{name}: на проверке, распознаю как {slug}")
     notify(f"Новая запись «{name}» — распознаю ({slug}); это может занять час")
-    cmd = ["nice", "-n", "10", str(paths.PY), str(paths.SCRIPTS / "asr_pipeline.py"), "all", str(p),
+    cmd = ["nice", "-n", "10", str(paths.PY), str(paths.SCRIPTS / "asr_pipeline.py"), "all", str(record),
            "--slug", slug, *(["--preset", preset] if (preset := preset_for(name)) else ["--ctc"])]
     with LOG.open("a", encoding="utf-8") as f:
         code = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
     if code:
-        st["files"][name]["status"] = "failed"
-        save_state(st)
-        log(f"{name}: распознавание упало (код {code}) — оригинал на месте")
+        mark(name, status="failed")
+        log(f"{name}: распознавание упало (код {code}) — запись цела, в папке проверки")
         notify(f"«{name}» не распозналось — см. tools/.cache/audio_watch.log")
         return
-    try:
-        opus = compress(p)
-    except Exception as e:  # сжатие не вышло — черновик есть, оригинал остаётся
-        st["files"][name] |= {"status": "ready", "note": f"не сжато: {e}"}
-        save_state(st)
-        log(f"{name}: распознано, но не сжато ({e})")
-        return
-    trashed = to_trash(p)
-    ctx = media.make_ctx(str(ROOT))
-    rel = p.relative_to(ROOT).as_posix()
-    with media.locked(ctx):  # оригинал мог попасть в опись коммитом, пока шло распознавание, — теперь его место у .opus
-        rows = media.load(ctx)
-        if rows.pop(rel, None) is not None:
-            media.save(ctx, rows)
-    subprocess.run([str(paths.PY), str(paths.SCRIPTS / "media.py"), "push"], cwd=ROOT,
-                   stdout=LOG.open("a", encoding="utf-8"), stderr=subprocess.STDOUT)
-    st["files"][name] |= {"status": "ready", "opus": opus.relative_to(ROOT).as_posix(), "trash": str(trashed)}
-    st["files"][opus.name] = {"status": "seeded"}
-    save_state(st)
-    log(f"{name}: готово — черновик _raw_{slug}, звук {opus.name}, оригинал в Корзине")
-    notify(f"«{name}» распознано ({slug}), сжато в {opus.name}. Разбор — навык audio-interview")
+    mark(name, status="check")
+    log(f"{name}: распознано ({slug}), ждёт проверки на личное")
+    notify(f"«{name}» распознано ({slug}) и ждёт проверки на личное. Дальше — навык audio-interview")
 
 
 def cmd_run():
     with WATCH.alone() as alone:
+        if alone:   # мы одни, а запись «распознаётся» — прошлый проход оборвался (Mac выключили)
+            for name, f in load_state()["files"].items():
+                if f.get("status") == "asr" and f.get("review"):
+                    mark(name, status="failed", note="распознавание оборвалось")
         while alone:   # не одни — уже идёт проход: он заберёт и новое (после каждой записи смотрит папку заново)
             st = load_state()
-            todo = [p for p in recordings() if p.name not in st["files"]]
+            todo = new_recordings(st)
             if not todo:
                 return 0
             p = todo[0]
@@ -174,6 +203,9 @@ def cmd_compress_old():
         with media.locked(ctx):
             rows = media.load(ctx)
         row = rows.get(rel, {})
+        if not row.get("pushed") or media.sha256(ctx, rel)[0] != row["sha256"]:   # второе — новая запись под старым именем
+            print(f"пропуск — {p.name} не в архиве: сначала проверка на личное (audio_cut.py)")
+            continue
         copy = row.get("copy") or {}
         cached = ctx.cache / "opus" / f"{row.get('sha256')}.opus"
         out = p.with_suffix(".opus")
@@ -224,7 +256,7 @@ def cmd_install():
     if err := WATCH.install(__file__, [AUDIO]):
         print(f"launchctl не принял: {err}")
         return 1
-    print(f"Слежение стоит: {AUDIO.relative_to(ROOT)} → распознать, сжать, в облако. "
+    print(f"Слежение стоит: {AUDIO.relative_to(ROOT)} → распознать и ждать проверки на личное. "
           f"Уже лежащее отмечено разобранным: {len(seeded)}. Лог: {LOG.relative_to(ROOT)}")
     return 0
 
@@ -240,10 +272,12 @@ def cmd_status():
     print(f"Слежение: {'стоит' if WATCH.on() else 'не стоит (audio_watch.py install)'}; папка {AUDIO.relative_to(ROOT)}")
     for name, f in st["files"].items():
         if f.get("status") != "seeded":
-            print(f"  {f['status']:7} {f.get('slug', ''):8} {name}  {f.get('note', '')}")
-    new = [p.name for p in recordings() if p.name not in st["files"]]
-    if new:
-        print(f"  ждут: {', '.join(new)}")
+            print(f"  {STATUS.get(f['status'], f['status']):15} {f.get('slug', ''):8} {name}  {f.get('note', '')}")
+    if new := [p.name for p in new_recordings(st)]:
+        print(f"  новые, ещё не распознаны: {', '.join(new)}")
+    hand = [p.name for p in recordings(paths.AUDIO_REVIEW) if not st["files"].get(p.name, {}).get("review")]
+    if hand:
+        print(f"  на проверке, положены туда руками: {', '.join(hand)}")
     return 0
 
 

@@ -6,7 +6,7 @@
 
 Запуск (из корня проекта):
     python3 tools/scripts/asr_spot.py --slug audio06 --langs ru,es  07:00-07:50 19:30-21:40 …
-Окна — «мм:сс-мм:сс». Результат — 2_transcripts/audio/_raw_<slug>/spot/spot_<время>.json и печать на экран.
+Окна — «мм:сс-мм:сс». Результат — <черновик записи>/spot/spot_<время>.json и печать на экран.
 """
 import argparse, json, pathlib, subprocess, sys, time
 
@@ -36,7 +36,7 @@ def main():
     p.add_argument("--slug", required=True); p.add_argument("--langs", default="ru,es")
     p.add_argument("windows", nargs="+")
     a = p.parse_args()
-    d = paths.TRANSCRIPTS_AUDIO / f"_raw_{a.slug}"; (d / "spot").mkdir(exist_ok=True)
+    d = paths.audio_draft(a.slug); (d / "spot").mkdir(exist_ok=True)
     spots = [(w, sec(w.split("-")[0]), sec(w.split("-")[1])) for w in a.windows]
     out = d / "spot" / f"spot_{time.strftime('%Y%m%d_%H%M%S')}.json"
     env = {"PATH": f"{BASE/'bin'}:/usr/bin:/bin"}

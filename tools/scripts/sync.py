@@ -19,7 +19,7 @@
                  переводы, которые пора сделать или не удалось, PDF старее своего текста (PDF собираем только по просьбе);
                  внешние копии дерева (MyHeritage, Familio, FamilySearch) и план поиска, отставшие от карточек и отчётов;
                  проверка GitHub (github_watch.py), если ей больше 30 дней;
-                 медиа, не ушедшее в облако (post-commit), и аудио, распознанное слежением за папкой, но не разобранное;
+                 медиа, не ушедшее в облако (post-commit), и аудио, распознанное слежением за папкой, но не проверенное на личное или не разобранное;
                  похожие снимки, которые ждут решения (photo_watch.py; несверенные — сверит в фоне).
                  Всё локально: без сети и без ИИ.
 
@@ -330,20 +330,26 @@ def media_lag():
 
 
 def audio_lag():
-    """Аудио, которое слежение за папкой (audio_watch.py) уже распознало, а расшифровки AudioNN_….md ещё нет."""
+    """Аудио, которое слежение за папкой (audio_watch.py) распознало: ждёт проверки на личное или, уже проверенное,
+    расшифровки AudioNN_….md."""
     import json
     st = paths.CACHE / "audio_watch.json"
     if not st.exists():
         return None
     files = json.loads(st.read_text(encoding="utf-8")).get("files", {})
-    waiting, failed = [], []
+    check, waiting, failed = [], [], []
     for name, f in files.items():
         slug = f.get("slug", "")
-        if f.get("status") == "ready" and not list(paths.TRANSCRIPTS_AUDIO.glob(f"{slug.capitalize()}_*.md")):
+        if f.get("status") == "check":
+            check.append(f"{slug} ({name})")
+        elif f.get("status") == "ready" and not list(paths.TRANSCRIPTS_AUDIO.glob(f"{slug.capitalize()}_*.md")):
             waiting.append(f"{slug} ({name})")
         elif f.get("status") == "failed":
             failed.append(name)
     out = []
+    if check:
+        out.append("аудио распознано, ждёт проверки на личное — до неё не в облаке и не в git "
+                   f"(навык audio-interview): {', '.join(check)}")
     if waiting:
         out.append(f"аудио распознано, ждёт разбора (навык audio-interview): {', '.join(waiting)}")
     if failed:
