@@ -389,6 +389,7 @@ def run(record: Path, slug: str, keep_file: Path | None, yes: bool) -> int:
 
     out = None
     if keep:
+        target.parent.mkdir(parents=True, exist_ok=True)   # в новом дереве папки расшифровок ещё нет
         if draft != old:
             draft.rename(old)
         elif target.exists():

@@ -396,10 +396,10 @@ def merge(d):
     same, total = agree(aw, ag), max(len(aw), len(ag))
     if C:
         ac = norm(" ".join(c["text"] for c in C))
-        print("GigaAM ↔ CTC: %.1f%%" % (100 * agree(ag, ac) / max(len(ag), len(ac))))
+        print("GigaAM ↔ CTC: %.1f%%" % (100 * agree(ag, ac) / max(len(ag), len(ac), 1)))
     if G3:
         a3 = norm(" ".join(c["text"] for c in G3))
-        print("Whisper ↔ GigaAM v3: %.1f%%" % (100 * agree(aw, a3) / max(len(aw), len(a3))))
+        print("Whisper ↔ GigaAM v3: %.1f%%" % (100 * agree(aw, a3) / max(len(aw), len(a3), 1)))
 
     lines = []
     prev = 0.0
