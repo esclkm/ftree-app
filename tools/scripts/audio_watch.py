@@ -67,8 +67,8 @@ def recordings(folder=AUDIO):
 
 
 def next_slug(st):
-    review = paths.AUDIO_REVIEW.iterdir() if paths.AUDIO_REVIEW.is_dir() else ()
-    nums = [int(m[1]) for d in (*TRANSCRIPTS.iterdir(), *review)
+    drafts = [d for folder in (TRANSCRIPTS, paths.AUDIO_REVIEW) if folder.is_dir() for d in folder.iterdir()]
+    nums = [int(m[1]) for d in drafts
             if (m := re.match(r"(?:_raw_audio|Audio)(\d+)", d.name))]
     nums += [int(f["slug"][5:]) for f in st["files"].values() if f.get("slug", "").startswith("audio")]
     return f"audio{max(nums, default=0) + 1:02d}"
@@ -131,7 +131,7 @@ def forget(name):
 
 def open_review():
     """Папка проверки; .gitignore внутри закрывает её от git в любом дереве, что бы ни стояло в общем .gitignore."""
-    paths.AUDIO_REVIEW.mkdir(exist_ok=True)
+    paths.AUDIO_REVIEW.mkdir(parents=True, exist_ok=True)
     guard = paths.AUDIO_REVIEW / ".gitignore"
     if not guard.exists():
         guard.write_text("*\n", encoding="utf-8")
@@ -150,7 +150,8 @@ def new_recordings(st):
     return [p for p in recordings() if p.name not in st["files"] or st["files"][p.name].get("review")]
 
 
-def process(p, st):
+def take(p, st):
+    """Перенести запись в папку проверки; возвращает имя там и номер. Зовёт и photo_story.py."""
     slug = next_slug(st)
     open_review()
     name = free_name(p.name, st)
@@ -160,6 +161,12 @@ def process(p, st):
     mark(name, status="asr", slug=slug, review=True, at=datetime.datetime.now().isoformat(timespec="seconds"))
     log(f"{name}: на проверке, распознаю как {slug}")
     notify(f"Новая запись «{name}» — распознаю ({slug}); это может занять час")
+    return name, slug
+
+
+def recognise(name, slug):
+    """Все проходы по записи из папки проверки; чем кончилось — в состоянии: check или failed."""
+    record = paths.AUDIO_REVIEW / name
     cmd = ["nice", "-n", "10", str(paths.PY), str(paths.SCRIPTS / "asr_pipeline.py"), "all", str(record),
            "--slug", slug, *(["--preset", preset] if (preset := preset_for(name)) else ["--ctc"])]
     with LOG.open("a", encoding="utf-8") as f:
@@ -187,7 +194,7 @@ def cmd_run():
                 return 0
             p = todo[0]
             if _watch.settled([p]):
-                process(p, st)
+                recognise(*take(p, st))
     return 0
 
 
