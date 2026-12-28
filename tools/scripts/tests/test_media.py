@@ -468,20 +468,21 @@ esac
 
     @unittest.skipUnless(FFMPEG, "нет ffmpeg")
     def test_audio_goes_as_opus_copy(self):
-        wav = self.root / f"{AUDIO}/Разговор.wav"
+        """Звук не из папки разговоров (там исходные ждут проверки на личное — test_audio_cut.py)."""
+        wav = self.root / f"{FAMILY_ARCHIVE}/Разговор.wav"
         wav.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([FFMPEG, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
                         str(wav)], check=True)
         code, out = run(self.ctx, "push")
         self.assertEqual(code, 0, out)
-        row = self.rows()[f"{AUDIO}/Разговор.wav"]
+        row = self.rows()[f"{FAMILY_ARCHIVE}/Разговор.wav"]
         self.assertEqual(row["kind"], "audio")
         self.assertTrue(row["remote"].endswith(".opus"))
         self.assertLess(row["copy"]["size"], row["size"])
         self.assertEqual(run(self.ctx, "verify", "--deep")[0], 0)
         dest = self.tmp / "restore"
         run(self.ctx, "pull", "--all", "--dest", str(dest))
-        self.assertTrue((dest / f"{AUDIO}/Разговор.opus").exists())
+        self.assertTrue((dest / f"{FAMILY_ARCHIVE}/Разговор.opus").exists())
 
 
 if __name__ == "__main__":

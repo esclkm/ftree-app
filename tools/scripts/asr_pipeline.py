@@ -64,13 +64,16 @@ def run(py, code, **kw):
 
 
 def workdir(slug):
-    d = paths.TRANSCRIPTS_AUDIO / f"_raw_{slug}"
+    d = paths.audio_draft(slug)   # запись на проверке — черновик рядом с ней, в git не попадёт
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 # ---------------------------------------------------------------- 0. подготовка
 def cmd_prepare(a):
+    d = paths.TRANSCRIPTS_AUDIO / f"_raw_{a.slug}"
+    if pathlib.Path(a.audio).resolve().parent == paths.AUDIO_REVIEW.resolve() and not d.exists():
+        (paths.AUDIO_REVIEW / d.name).mkdir(exist_ok=True)   # запись не проверена — и черновик держим рядом с ней
     d = workdir(a.slug)
     wav = d / "audio.wav"
     subprocess.run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
@@ -343,8 +346,12 @@ def cmd_rescue(a):
 
 
 def cmd_merge(a):
+    merge(workdir(a.slug))
+
+
+def merge(d):
+    """Собрать draft.txt из проходов, которые лежат в папке d (audio_cut.py зовёт это для вырезанного черновика)."""
     import difflib
-    d = workdir(a.slug)
     W = json.load(open(d / "whisper.json"))["segments"]
     G = json.load(open(d / "gigaam.json"))
     C = json.load(open(d / "gigaam_ctc.json")) if (d / "gigaam_ctc.json").exists() else None

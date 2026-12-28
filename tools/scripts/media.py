@@ -198,6 +198,12 @@ def icloud_copy(folder: Path, name: str) -> bool:
     return bool(m) and (folder / (m.group(1) + m.group(2))).exists()
 
 
+def unchecked_audio(rel: str) -> bool:
+    """Исходная запись в папке аудио (.m4a, .wav, .mp3): её ещё не проверили на личное. Забирает её слежение
+    (audio_watch.py), а в архив идёт только .opus, который сделал audio_cut.py после проверки."""
+    return rel.startswith(_R(paths.AUDIO) + "/") and Path(rel).suffix.lower() in AUDIO_EXT
+
+
 def scan(ctx: Ctx) -> list[str]:
     """Медиа на диске (пути от корня), которые должны быть в описи."""
     found = []
@@ -355,12 +361,15 @@ def new_row(rel: str, digest: str, size: int) -> dict:
 
 def refresh(ctx: Ctx, rows: dict[str, dict]) -> dict[str, list[str]]:
     """Сверить опись с диском: новое — внести, изменённое — обновить. Вернуть, что нашлось."""
-    report = {"new": [], "changed": [], "missing": []}
+    report = {"new": [], "changed": [], "missing": [], "unchecked": []}
     on_disk = scan(ctx)
     for rel in on_disk:
         digest, size = sha256(ctx, rel)
         row = rows.get(rel)
-        if row and row["sha256"] == digest:
+        if row and row["sha256"] == digest and (row.get("pushed") or not unchecked_audio(rel)):
+            continue
+        if unchecked_audio(rel):   # новая или другая запись под старым именем — сначала проверка на личное
+            report["unchecked"].append(rel)
             continue
         if row and size == 0 and row.get("size", 0) > 0:
             # пустой файл там, где в описи настоящий, — пустышка (media.py stub для проверок) или недокачанное: опись
@@ -554,6 +563,12 @@ def mb(rows_or_sizes) -> str:
     return f"{sum(r['size'] if isinstance(r, dict) else r for r in rows_or_sizes) / 1e6:.1f} МБ"
 
 
+def say_unchecked(rep: dict) -> None:
+    if rep["unchecked"]:
+        print(f"записи без проверки на личное — в опись и облако не идут: {len(rep['unchecked'])} "
+              "(их забирает слежение: rodo audio-watch status)")
+
+
 def only_on_mac(local: list[dict]) -> None:
     if local:
         print(f"только на Mac (скачано из сети, дерево на это не ссылается): {len(local)} файлов, {mb(local)}")
@@ -590,6 +605,7 @@ def cmd_status(ctx: Ctx, args) -> int:
     unsent = [p for p, r in rows.items() if not r.get("pushed") and p not in skip]
     no_site(rule)
     only_on_mac(local)
+    say_unchecked(rep)
     for label, items in (("не в описи (новые)", rep["new"]), ("изменились на диске", rep["changed"]),
                          ("не отправлены в облако", unsent), ("нет локально (media.py pull)", rep["missing"])):
         if items:
@@ -637,11 +653,13 @@ def cmd_push(ctx: Ctx, args) -> int:
             for r in history_rows(ctx, rows):
                 rows[r["path"]] = r
         print(f"новых {len(rep['new'])}, изменилось {len(rep['changed'])}, нет локально {len(rep['missing'])}")
+        say_unchecked(rep)
         usable = {s for s in ctx.configured() if not (s == CRYPT and blocked)}
         rule = cloud_rule(ctx)
         no_site(rule)
         todo = [r for r in rows.values() if not r.get("pushed") and r.get("store", CRYPT) in usable
-                and (r["kind"] == "history" or (ctx.root / r["path"]).exists())]
+                and (r["kind"] == "history" or (ctx.root / r["path"]).exists())
+                and r["path"] not in rep["unchecked"]]
         local = [r for r in todo if not wanted_in_cloud(ctx, r, rule)]
         skip = {r["path"] for r in local}
         todo = [r for r in todo if r["path"] not in skip]
@@ -1059,7 +1077,10 @@ def cmd_check_staged(ctx: Ctx, args) -> int:
     in_git = [p for p in staged if is_media(p) and not p.startswith(CODE_MEDIA)]
     for p in in_git[:20]:
         print(f"✋ медиа в коммите (им место в описи, не в git): {p}")
-    return 1 if in_git else 0
+    review = [p for p in staged if p.startswith(_R(paths.AUDIO_REVIEW) + "/")]
+    for p in review[:20]:
+        print(f"✋ черновик записи, которую ещё не проверили на личное: {p}")
+    return 1 if in_git or review else 0
 
 
 def cmd_stub(ctx: Ctx, args) -> int:

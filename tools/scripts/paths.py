@@ -154,6 +154,7 @@ FOUND = SOURCES / "found"
 OTHERS_TREES = SOURCES / "others_trees"
 FAMILY_ARCHIVE = FAMILY / "family_archive"           # PDF архива «Машинисты»
 AUDIO = FAMILY / "audio"                             # разговоры с родителями
+AUDIO_REVIEW = AUDIO / ".на_проверке"                # записи и их черновики до проверки на личное: ни в опись, ни в облако, ни в git
 PHOTOS_FAMILY = FAMILY / "photos_family"
 SOCIAL_EXPORT = FAMILY / "social" / "social_export"
 ARCHIVES_ONLINE = FOUND / "archives_online"          # Arolsen, ОБД, «Память народа», перепись 1921
@@ -167,6 +168,14 @@ INBOX = SOURCES / "inbox"                            # всё новое — с�
 # 2 — расшифровки
 TRANSCRIPTS = ROOT / "2_transcripts"
 TRANSCRIPTS_AUDIO = TRANSCRIPTS / "audio"
+
+
+def audio_draft(slug):
+    """Папка черновика записи: пока запись на проверке — рядом с ней (AUDIO_REVIEW), потом — в расшифровках."""
+    review = AUDIO_REVIEW / f"_raw_{slug}"
+    return review if review.is_dir() else TRANSCRIPTS_AUDIO / f"_raw_{slug}"
+
+
 TRANSCRIPTS_ARCHIVE = TRANSCRIPTS / "family_archive"
 DOCUMENTS = TRANSCRIPTS / "documents"                # документы людей: <карточка>/…
 PHOTOS_PROCESSED = TRANSCRIPTS / "photos_processed" # обработанные копии фото (оригинал — на этаже 1)
