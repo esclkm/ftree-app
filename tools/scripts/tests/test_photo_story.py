@@ -72,8 +72,9 @@ class Story(unittest.TestCase):
         p.write_bytes(data)
         return audio_watch.take(p, audio_watch.load_state())
 
-    def recognise(self, name, slug):
+    def recognise(self, name, slug, lang):
         self.heard.append(name)
+        self.assertEqual(lang, "ru")
         if self.broken:
             audio_watch.mark(name, status="failed")
             return
@@ -307,6 +308,23 @@ class Story(unittest.TestCase):
             media.main(["--root", str(paths.ROOT), "add"])
         self.assertFalse([p for p in media.load(media.make_ctx(str(paths.ROOT))) if "Рассказ" in p])
         self.assertNotIn("Тайноеслово", photo_story.STATE.read_text(encoding="utf-8"))
+
+
+class Language(unittest.TestCase):
+    def command(self, *lang):
+        """С чем слежение зовёт распознавание, когда имя записи подходит под набор со вторым языком."""
+        presets = {"asr.preset": {"two": {"file_words": "альбом", "lang2": "es"}}}
+        with (mock.patch.object(paths, "tree_conf", lambda key, default=None: presets.get(key, default)),
+              mock.patch.object(audio_watch, "notify"), mock.patch.object(audio_watch, "mark"),
+              mock.patch.object(audio_watch, "log"), mock.patch.object(audio_watch, "LOG", Path("/dev/null")),
+              mock.patch.object(audio_watch.subprocess, "run", return_value=mock.Mock(returncode=0)) as run):
+            audio_watch.recognise("Старый альбом.m4a", "audio01", *lang)
+        return run.call_args.args[0]
+
+    def test_story_is_heard_in_russian_only_whatever_the_folder_is_called(self):
+        self.assertEqual(self.command("ru")[-3:], ["--ctc", "--lang", "ru"])
+        self.assertNotIn("--preset", self.command("ru"))
+        self.assertIn("--preset", self.command(), "обычная запись — по-прежнему с набором")
 
 
 class Draft(unittest.TestCase):

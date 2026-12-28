@@ -447,6 +447,8 @@ def merge(d):
 
 
 def cmd_all(a):
+    if a.lang != "ru":   # GigaAM знает только русский, сборка черновика ждёт русский основной проход
+        sys.exit(f"all: основной язык пока только ru, а не {a.lang}; второй язык — --lang2")
     cmd_prepare(a)
     lang2, a.lang = a.lang2, "ru"; cmd_whisper(a)
     a.ctc = False; cmd_gigaam(a)

@@ -164,11 +164,14 @@ def take(p, st):
     return name, slug
 
 
-def recognise(name, slug):
-    """Все проходы по записи из папки проверки; чем кончилось — в состоянии: check или failed."""
+def recognise(name, slug, lang=None):
+    """Все проходы по записи из папки проверки; чем кончилось — в состоянии: check или failed. Задан lang — только этот
+    язык: набор собеседника со вторым языком по имени файла не включается."""
     record = paths.AUDIO_REVIEW / name
+    preset = None if lang else preset_for(name)
+    how = ["--preset", preset] if preset else ["--ctc", *(["--lang", lang] if lang else [])]
     cmd = ["nice", "-n", "10", str(paths.PY), str(paths.SCRIPTS / "asr_pipeline.py"), "all", str(record),
-           "--slug", slug, *(["--preset", preset] if (preset := preset_for(name)) else ["--ctc"])]
+           "--slug", slug, *how]
     with LOG.open("a", encoding="utf-8") as f:
         code = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
     if code:

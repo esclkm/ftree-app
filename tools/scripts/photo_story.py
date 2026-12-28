@@ -42,6 +42,7 @@ import paths  # noqa: E402
 ARCHIVE = paths.setting_path("FTREE_PHOTO_ARCHIVE", "~/PrivateProjects/photo-archive", toml="photo_story.archive")
 STATE = paths.CACHE / "photo_story.json"
 OUT = "рассказ_по_снимкам.json"
+LANGUAGE = "ru"    # на каком языке рассказывают; других проходов нет. Менять — здесь, и научить asr_pipeline.py all
 
 # Правила приложения (talkPlaces.ts): те же числа, чтобы куски здесь и на телефоне совпадали
 TOGETHER = 5.0     # снимки, снятые так близко, — одна страница альбома
@@ -183,7 +184,7 @@ def recognise(talk: dict) -> list[dict]:
             save_state(st)   # до распознавания: оборвётся — повтор возьмёт эту же запись
         for p in parts:
             if audio_watch.load_state()["files"].get(p["record"], {}).get("status") in ("asr", "failed"):
-                audio_watch.recognise(p["record"], p["slug"])
+                audio_watch.recognise(p["record"], p["slug"], LANGUAGE)
     return parts
 
 
