@@ -84,6 +84,7 @@ class SiteVideo(unittest.TestCase):
             subprocess.run([FFMPEG, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=10:duration=1",
                             "-metadata", "location=+52.1234+024.5678/", "-metadata", "title=СЕКРЕТ", str(folder / name)], check=True)
         subprocess.run([FFMPEG, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=16x16:rate=1:duration=3600",
+                        "-pix_fmt", "yuv444p",  # не готовый для сайта: готовый в пределах 25 МБ скопировался бы целиком
                         str(folder / LONG)], check=True)
         tree = cls.root / "3_research" / "tree"
         (tree / "sources" / "Видео — двор (2026).md").write_text(SOURCE, encoding="utf-8")

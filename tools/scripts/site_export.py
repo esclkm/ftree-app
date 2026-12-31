@@ -340,16 +340,28 @@ def video_plan(seconds):
     return side and (side, min(kbps, 5000))
 
 
-def video_seconds(src):
-    """Длина видео в секундах (ffmpeg -i) или None."""
-    info = subprocess.run([media.ffmpeg(), "-nostdin", "-i", str(src)], capture_output=True, text=True).stderr
+def video_info(src):
+    """Что ffmpeg говорит о файле: обёртка, длина, дорожки."""
+    return subprocess.run([media.ffmpeg(), "-nostdin", "-i", str(src)], capture_output=True, text=True, errors="replace").stderr
+
+
+def video_ready(src, info):
+    """Файл уже такой, какой нужен сайту: mp4, H.264 (yuv420p), звук AAC или без звука, не больше MAX_FILE. Его не пережимаем."""
+    pic, sound = (re.search(rf"Stream #0:\d+.*?: {k}: (.*)", info) for k in ("Video", "Audio"))
+    return (src.suffix.lower() == ".mp4" and src.stat().st_size <= MAX_FILE and bool(pic)
+            and bool(re.match(r"h264\b.*?, yuv420p\b", pic[1])) and (not sound or bool(re.match(r"aac\b", sound[1]))))
+
+
+def video_seconds(info):
+    """Длина видео в секундах (из video_info) или None."""
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
     return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
 
 
 def video(name):
     """Видео для сайта: {"src", "url", "poster"} или None. Не оригинал, а копия H.264 (video_plan): .mov с телефона играет не
-    каждый браузер, и внутри файла бывают координаты съёмки (-map_metadata -1 их стирает). Заставка — кадр из видео."""
+    каждый браузер, и внутри файла бывают координаты съёмки (-map_metadata -1 их стирает). Готовый mp4 (video_ready) — та же
+    картинка и звук без пережатия, только без скрытых меток. Заставка — кадр из видео."""
     src = video_index.get(N(link_target(name)))
     if not src or not src.stat().st_size or unpublished(src.relative_to(paths.ROOT).as_posix()):  # 0 байт — media.py stub
         return None
@@ -359,24 +371,36 @@ def video(name):
     if rel in skipped_videos:
         return None
     fresh = all(x.exists() and x.stat().st_mtime >= src.stat().st_mtime for x in (dst, poster))
-    seconds = None if fresh else video_seconds(src)
+    info = "" if fresh else video_info(src)
+    seconds = video_seconds(info)
     plan = None if fresh else video_plan(seconds) if seconds else (1280, 5000)  # длины в файле нет — размер проверим ниже
-    if not fresh and not plan:
+    marks = ["-map_metadata", "-1", "-map_chapters", "-1"]
+
+    def make(out, how):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_name("part_" + out.name)
+        r = subprocess.run([media.ffmpeg(), "-nostdin", "-loglevel", "error", "-y", "-i", str(src), *marks, *how, str(tmp)],
+                           capture_output=True, text=True, errors="replace")
+        if r.returncode:
+            tmp.unlink(missing_ok=True)
+            return r.stderr[-1500:] or "ffmpeg не справился"
+        tmp.replace(out)
+        return None
+
+    # не скопировалось или копия вдруг больше предела — пережимаем, как любое другое видео
+    copied_as_is = not fresh and video_ready(src, info) and not make(
+        dst, ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart"]) and dst.stat().st_size <= MAX_FILE
+    if not fresh and not plan and not copied_as_is:
+        dst.unlink(missing_ok=True)
         skipped_videos[rel] = f"{seconds / 60:.0f} мин — и сжатым не уместится в {MAX_FILE >> 20} МБ (предел хостинга); нарежьте на части до 12 мин"
         return None
-    side, kbps = plan or (0, 0)
+    side, kbps = plan or (1280, 0)
     fit = f"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
     for out, how in ((dst, ["-map", "0:v:0", "-map", "0:a:0?", "-vf", fit, "-c:v", "libx264", "-crf", "25", "-maxrate", f"{kbps}k",
                             "-bufsize", f"{kbps}k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"]),
                      (poster, ["-vf", f"thumbnail=50,{fit}", "-frames:v", "1", "-q:v", "4"])):
-        if not fresh:
-            out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_name("part_" + out.name)
-            r = subprocess.run([media.ffmpeg(), "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-map_metadata", "-1",
-                                "-map_chapters", "-1", *how, str(tmp)], capture_output=True, text=True)
-            if r.returncode:
-                raise SystemExit(f"видео не пережалось: {rel}\n{r.stderr[-1500:]}")
-            tmp.replace(out)
+        if not fresh and not (out == dst and copied_as_is) and (err := make(out, how)):
+            raise SystemExit(f"видео не пережалось: {rel}\n{err}")
     if dst.stat().st_size > MAX_FILE:
         skipped_videos[rel] = f"и сжатым больше {MAX_FILE >> 20} МБ (предел хостинга); нарежьте короче"
         return None
@@ -543,6 +567,7 @@ photo_from|Откуда подпись|Skąd podpis|Origen del pie de foto|Capti
 photo_legend|🟢 сказано прямо · 🟡 понято из разговора, не наверняка · ❓ не сказано|🟢 powiedziane wprost · 🟡 wynika z rozmowy, niepewne · ❓ nie powiedziano|🟢 dicho directamente · 🟡 deducido de la conversación, no seguro · ❓ no se dijo|🟢 said directly · 🟡 inferred from the conversation, not certain · ❓ not said
 gal_photos_n|{0} фото|{0} zdjęć|{0} fotos|{0} photos
 gal_decade|{0}-е|lata {0}.|años {0}|{0}s
+gal_videos_n|Видео: {0}|Filmy: {0}|Vídeos: {0}|Videos: {0}
 gal_noyear|Год неизвестен|Rok nieznany|Año desconocido|Year unknown
 gal_folk|Связаны с местом: {0}|Związani z miejscem: {0}|Vinculados al lugar: {0}|Linked to the place: {0}
 gal_folk_more|и ещё {0}|i jeszcze {0}|y {0} más|and {0} more
@@ -1718,6 +1743,7 @@ album_place = {k: next(iter(v)) for k, v in album_place.items() if len(v) == 1}
 
 # Альбомы «Хроники → События» — tree/albums.toml: один альбом — история одного человека или семьи. Снимок берём по
 # куску имени файла (files), потом отбрасываем лишнее (skip), потом — вся папка (folders); папки не переименовать.
+# Семейное видео (videos) и семейные снимки (shots) — по точному имени файла; их ищет SiteExtras.gallery().
 import tomllib  # noqa: E402
 _alb_file = paths.TREE / "albums.toml"
 _alb = tomllib.loads(_alb_file.read_text(encoding="utf-8")) if _alb_file.exists() else {}
@@ -1767,6 +1793,11 @@ for root, kind in ((paths.PHOTOS_PLACES, "place"), (paths.PHOTOS_HISTORY, "theme
         if ti and r.get("section") and (not re.match(r"\d+[а-я]?\. ", r["section"])
                                         or (ti.get("folders") and N(folder) not in [N(x) for x in ti["folders"]])):
             r["section"] = ""  # заголовок описи или раздел чужой папки — не раздел этой истории: по десятилетиям
+for ti in theme_albums:  # альбом из одного видео или семейных снимков: в photos_history для него ничего нет
+    if ti.get("videos") or ti.get("shots"):
+        a = albums.setdefault(ti["slug"], {"slug": ti["slug"], "title": ti["ru"], "kind": "theme", "place": None, "photos": [], "info": ti})
+        if a["info"] is not ti:
+            sys.exit(f"albums.toml: альбом {ti['slug']}: такой slug уже есть у другого альбома")
 if theme_unplaced:
     print(f"albums.toml: снимков событий без альбома (на сайт не идут) — {len(theme_unplaced)}: " + ", ".join(theme_unplaced[:8]))
 for a in albums.values():
@@ -1925,14 +1956,53 @@ class SiteExtras(export.Extras):
                 if r.get("like") else None,  # «≈ не наше»; без имени по образцу — только «≈» в exact
                 "path": r["path"]}  # исходный файл — по его имени ищется перевод подписи (translations/<язык>/photos/)
 
+    def album_shots(self, a):
+        """Семейные снимки альбома событий (albums.toml, shots) — записи, как у снимков галереи. Подпись и год — как у этих
+        снимков в профилях (photo_info). Файлы проверяем здесь, а не при чтении albums.toml: проверкам карточек медиа не нужны."""
+        import photo_info
+        out = []
+        for name in as_list((a.get("info") or {}).get("shots")):
+            n = N(link_target(name))
+            if not (u := photo(name)):
+                sys.exit(f"albums.toml: альбом {a['slug']}: нет снимка «{n}» (shots — точное имя файла)")
+            if "/" + N(u) in self.private:
+                sys.exit(f"albums.toml: альбом {a['slug']}: «{n}» — скан документа живого, он закрыт паролем и в альбом не идёт")
+            p = media_index.get(n) or file_by_name[n]
+            if any(r["path"] == p for r in (*a["photos"], *out)):  # уже взят по files или folders
+                continue
+            inf = photo_info.info(n, p) or {}
+            y = photo_info.year(n, inf)
+            r = photo_record(p, {}, a)
+            out.append({**r, "year": y or year(a["info"].get("year")), "year_txt": f"{'ок. ' if photo_info.year_is_rough(n, y, inf) else ''}{y}" if y else "",
+                        "desc": inf.get("caption") or r["desc"], "era_place": None})
+        return out
+
+    def album_videos(self, a):
+        """Видео альбома событий (albums.toml, videos): [(адрес, по паролю?)] — закрыто по тому же правилу, что везде."""
+        ti = a.get("info") or {}
+        names = as_list(ti.get("videos"))
+        for name in names:
+            if N(link_target(name)) not in video_index:
+                sys.exit(f"albums.toml: альбом {a['slug']}: нет видео «{N(link_target(name))}» (videos — точное имя файла)")
+        if names and not year(ti.get("year")):
+            sys.exit(f"albums.toml: альбом {a['slug']}: у альбома с видео нужен год события (year = 1985)")
+        return self._videos(names)
+
     def gallery(self):
         out = []
+        for a in albums.values():
+            if shots := self.album_shots(a):
+                a["photos"] = photo_groups.arrange([*a["photos"], *shots], name=lambda r: r["path"].name, year=lambda r: r["year"])
         for a in sorted(albums.values(), key=lambda a: (-len(a["photos"]), a["title"])):
+            vs = self.album_videos(a)
+            if not a["photos"] and not vs:  # видео на сайт не вошло (skipped_videos) — пустой альбом не показываем
+                continue
             nm_ = a["nm"]
             ti = a.get("info") or {}
             out.append({"slug": a["slug"], "names": {c: nm_[c] for c in ("ru", "pl", "es", "en") if nm_.get(c)}, "kind": a["kind"],
                         "place": places[a["place"]]["id"] if a["place"] else None,
                         "about": ti.get("about"), "people": [people[n]["id"] for n in ti.get("people", [])],
+                        "year": year(ti.get("year")), "videos": vs,
                         "photos": [self.photo(r) for r in a["photos"]]})
         return out
 
