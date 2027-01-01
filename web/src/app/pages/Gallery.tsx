@@ -2,7 +2,7 @@
 // События (/gallery/events, альбомы времени и событий); каждый альбом и дом — своя страница. Альбом — по десятилетиям
 // (/gallery/<slug>). Поиск (?q=) — по названию и описанию альбома, людям, месту и подписям снимков; во вкладке «Дома» — по
 // дому и городу.
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {useCallback, useEffect, useMemo} from 'react'
 import {matchesName, queryWords} from '../../nameSearch'
 import {Link, NavLink, useParams, useSearchParams} from 'react-router'
 import type {GalleryFile} from '../../data/schema.gen'
@@ -21,7 +21,7 @@ import type {NotePhoto} from '../notes/model'
 import {PhotoPin} from '../notes/Pin'
 import {NoteScope} from '../notes/scope'
 import {PhotoTimeline} from '../PhotoTimeline'
-import {Videos} from '../Videos'
+import {Poster, useVideoText, videoShot, VideoTile} from '../VideoTile'
 
 type Album = GalleryFile['albums'][number]
 type Photo = Album['photos'][number]
@@ -150,12 +150,6 @@ export function GalleryIndex({tab = 'places'}: {tab?: Tab}) {
   </>
 }
 
-/** Обложка из заставки видео. Закрытую посетителю без входа не отдают (403) — тогда вместо битой картинки поле со значком. */
-function VideoCover({src}: {src?: string}) {
-  const [ok, setOk] = useState(!!src)
-  return <div className="cover-video">{ok && <img loading="lazy" src={src} alt="" onError={() => setOk(false)} />}<Icon name="play" /></div>
-}
-
 function AlbumTile({a, ps, vs, ix, to, on, lang}: {a: Album; ps: Photo[]; vs: Video[]; ix?: Lookup; to: string; on: boolean; lang: ReturnType<typeof useLang>}) {
   const t = useT()
   const ys = [...(vs.length ? [a] : []), ...ps].flatMap(p => (p.year ? [p.year] : []))
@@ -163,7 +157,7 @@ function AlbumTile({a, ps, vs, ix, to, on, lang}: {a: Album; ps: Photo[]; vs: Vi
   const count = [a.photos.length > 0 && (on ? t('gal_in_period', ps.length, a.photos.length) : t('gal_photos_n', a.photos.length)),
     vs.length > 0 && t('gal_videos_n', vs.length), ys.length > 0 && (first === last && !a.photos.length ? first : `${first}–${last}`)]
   return <Link className="album" to={to}>
-    <figure className="cover">{ps[0] ? <img loading="lazy" src={ps[0].thumb} alt="" /> : vs[0] && <VideoCover src={vs[0].thumb} />}
+    <figure className="cover">{ps[0] ? <img loading="lazy" src={ps[0].thumb} alt="" /> : vs[0] && <Poster src={vs[0].thumb} seconds={vs[0].seconds} />}
       {ix && a.people && <Faces ids={a.people} ix={ix} />}</figure>
     <div><b>{nameIn(a.names, lang)}</b>
       {a.about && <span className="album-about"><Md text={nameIn(a.about, lang)} /></span>}
@@ -174,6 +168,7 @@ function AlbumTile({a, ps, vs, ix, to, on, lang}: {a: Album; ps: Photo[]; vs: Vi
 export function AlbumPage() {
   const href = useLinks()
   const t = useT(), lang = useLang(), {slug} = useParams(), q = useGallery(), {ix} = useIndex(), period = usePeriod()
+  const open = useLightbox(), videoText = useVideoText()
   const a = q.data?.albums.find(x => x.slug === cleanSlug(slug))
   const has = period.has
   const groups = useMemo(() => {
@@ -190,6 +185,9 @@ export function AlbumPage() {
   if (!q.data) return <Status state="loading" />
   if (!a) return <Status state="not_found" />
   const place = a.place ? ix?.places.get(a.place) : undefined
+  // одно окно на весь альбом: сначала видео, за ними снимки по порядку страницы
+  const films = (a.videos ?? []).map(m => videoShot(m, videoText(m)))
+  const openFilm = (i: number) => open([...films, ...groups.flatMap(([, ps]) => ps).map(p => shotOf(trIn(p, lang)))], i)
   const about = [a.videos && a.year, a.photos.length > 0 && t('gal_photos_n', a.photos.length), a.videos && t('gal_videos_n', a.videos.length)].filter(Boolean)
   return <NoteScope subject={{type: 'album', id: a.slug, name: t('nw_album', a.names.ru), path: `/gallery/${a.slug}`}}>
     <section className="hero card"><span className="avatar ph P"><Icon name="pics" /></span>
@@ -198,12 +196,16 @@ export function AlbumPage() {
       {place && <Link className="btn tonal" to={href.place(place.slug)}><Icon name="place" />{t('gal_place_page')}</Link>}
     </section>
     {a.about && <section className="card prose"><p><Md text={nameIn(a.about, lang)} /></p></section>}
-    <Videos media={a.videos} />
+    {a.videos && a.videos.length > 0 && <section className="card">
+      <h2><Icon name="play" />{t('videos')}</h2>
+      <VideoTile m={a.videos[0]} big onOpen={() => openFilm(0)} />
+      {a.videos.length > 1 && <div className="gallery more">{a.videos.slice(1).map((m, i) => <VideoTile key={m.url} m={m} onOpen={() => openFilm(i + 1)} />)}</div>}
+    </section>}
     <PeriodPicker period={period} items={a.photos} />
     {period.on && a.photos.length > 0 && !groups.length && <p className="note">{t('gal_none_in_period')}</p>}
     {pl && <PlaceAbout pl={pl} />}
     {groups.length > 0 && <section className="card flat">
-      <PhotoTimeline photos={groups.flatMap(([, ps]) => ps)} tags={a.kind === 'place'} where={t('nw_album', a.names.ru)}
+      <PhotoTimeline photos={groups.flatMap(([, ps]) => ps)} lead={films} tags={a.kind === 'place'} where={t('nw_album', a.names.ru)}
         slices={groups.map(([k, ps]) => ({key: k, photos: ps, state: commonEra(ps, lang),
           years: k === 'none' ? t('gal_noyear') : k.startsWith('d:') ? t('gal_decade', k.slice(2)) : <Md text={trIn(ps[0], lang).section || k.slice(2)} />}))} />
     </section>}

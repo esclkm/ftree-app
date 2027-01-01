@@ -608,6 +608,15 @@ export interface Media {
    * Уменьшенная копия; у видео — кадр-заставка (закрыт вместе с видео).
    */
   thumb?: string;
+  /**
+   * Длина видео в секундах — подпись «6:23» на заставке.
+   */
+  seconds?: number;
+  /**
+   * Ширина кадра видео: место под заставку известно до её загрузки.
+   */
+  width?: number;
+  height?: number;
   kind: "photo" | "video" | "scan" | "audio" | "pdf";
   caption?: LangText;
   /**

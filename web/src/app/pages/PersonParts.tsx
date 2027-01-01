@@ -5,8 +5,8 @@ import {Link} from 'react-router'
 import type {Lang, PersonFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
 import {BioMd} from '../BioMd'
-import {useLightbox} from '../Lightbox'
-import {type Media, photosOf} from '../Videos'
+import {type Shot, useLightbox} from '../Lightbox'
+import {type Media, photosOf, useVideoText, videoShot, videosOf, VideoTile} from '../VideoTile'
 import {dateIn, nameIn, titleIn, useLang, useT} from '../i18n'
 import {Md} from '../Md'
 import {PersonMap} from '../PersonMap'
@@ -108,31 +108,34 @@ export function Recollections({bio}: {bio: Bio}) {
 
 export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
   const t = useT()
-  const shown = photosOf(p.media)
+  const shown = photosOf(p.media), videos = videosOf(p.media)
   // одно фото — уже в шапке; но если в шапке лицо, вырезанное из общего снимка, сам снимок показываем здесь
   const inHeader = !p.avatar || p.avatar.private || p.avatar.url === shown[0]?.url
-  if (!shown.length || (shown.length < 2 && inHeader)) return null
-  return <MediaGallery media={shown} ix={ix} title={t('photos')} />
+  const photos = shown.length < 2 && inHeader ? [] : shown
+  return <MediaGallery media={[...photos, ...videos]} ix={ix} title={t('photos')} />
 }
 
-/** Сетка снимков из media карточки (человека или места) с окном просмотра: подпись, кто где, всё о снимке.
- *  Порядок — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year),
+/** Снимки и видео из media карточки (человека, места, источника, заметки) одной сеткой с окном просмотра: подпись, кто где,
+ *  всё о снимке. Видео — после снимков; одно видео без снимков — большой заставкой. cards — сетка рамками, как у мест.
+ *  Порядок снимков — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year),
  *  снимки одной съёмки и одного события — подряд (photo_groups.toml). */
-export function MediaGallery({media, ix, title}: {media: Media[]; ix: Lookup; title: string}) {
-  const t = useT(), lb = useLightbox(), lang = useLang()
-  const shown = photosOf(media)
-  if (!shown.length) return null
+export function MediaGallery({media, ix, title, cards}: {media: Media[] | undefined; ix: Lookup; title?: string; cards?: boolean}) {
+  const t = useT(), lb = useLightbox(), lang = useLang(), text = useVideoText()
+  const shown = photosOf(media), videos = videosOf(media)
+  if (!shown.length && !videos.length) return null
   // кто где на общем фото: рамки с именами (на сайте только те, кто есть в списке людей)
-  const shots = shown.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
+  const shots: Shot[] = [...shown.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
     info: m.details?.length || m.origin ? <PhotoAbout m={m} /> : undefined, faces: (m.faces ?? []).flatMap(f => {
     const x = ix.people.get(f.person)
     return x ? [{name: `${nameIn(x.names, lang)}${x.life ? ` ${x.life}` : ''}`, box: f.region, body: f.body}] : []
-  })}))
+  })})), ...videos.map(m => videoShot(m, text(m)))]
+  const head = !shown.length ? t('videos') : videos.length && title === t('photos') ? t('photos_videos') : title
   return <section className="card">
-    <h2><Icon name="pics" />{title}</h2>
-    <div className="gallery">{shown.map((m, i) =>
-      <a key={m.url} href={m.url} className="pin-host" onClick={e => { e.preventDefault(); lb(shots, i) }}><img loading="lazy" src={m.url} alt="" />
-        <PhotoPin photo={{url: m.url, family: true}} where={t('nw_media')} /></a>)}</div>
+    {head && <h2><Icon name={shown.length ? 'pics' : 'play'} />{head}</h2>}
+    <div className={shots.length === 1 && videos.length ? undefined : cards ? 'ph-grid' : 'gallery'}>{shown.map((m, i) =>
+      <a key={m.url} href={m.url} className={`pin-host${cards ? ' ph-card' : ''}`} onClick={e => { e.preventDefault(); lb(shots, i) }}><img loading="lazy" src={m.url} alt="" />
+        <PhotoPin photo={{url: m.url, family: true}} where={t('nw_media')} /></a>)}
+      {videos.map((m, i) => <VideoTile key={m.url} m={m} big={shots.length === 1} onOpen={() => lb(shots, shown.length + i)} />)}</div>
   </section>
 }
 

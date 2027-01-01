@@ -326,7 +326,7 @@ def thumb(src, small=False):
     return dst.relative_to(OUT).as_posix()
 
 
-videos = {}  # видео в этой выгрузке: адрес копии → {"src", "url", "poster"}; остальное в media/v/ в конце удаляется
+videos = {}  # видео в этой выгрузке: адрес копии → то, что вернула video(); остальное в media/v/ в конце удаляется
 
 
 skipped_videos = {}  # видео, которое на сайт не вошло: путь → почему; печатает run() в конце выгрузки
@@ -358,16 +358,42 @@ def video_seconds(info):
     return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
 
 
+def poster_time(x):
+    """Секунда кадра для заставки: 95, 95.5 или «1:35» → число; не время — None."""
+    m = re.fullmatch(r"(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)", str(x).strip())
+    return m and int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + float(m[3])
+
+
+@functools.cache
+def poster_seconds():
+    """Какой кадр взять на заставку: имя видео → секунда. Поле `poster_at` карточки человека, места, источника или альбома
+    (albums.toml); список — по порядку видео этой карточки, одно число — первому видео. Альбом главнее карточек."""
+    heads = [(d["stem"], d["f"], d["f"].get("media")) for d in (*people.values(), *places.values())]
+    heads += [(N(p.stem), f, f.get("media")) for p in sorted((paths.TREE / "sources").rglob("*.md")) for f in (read_note(p)[0],)]
+    heads += [(f"albums.toml: альбом {a['slug']}", a["info"], a["info"].get("videos")) for a in albums.values() if a.get("info")]
+    out = {}
+    for where, f, ms in heads:
+        names = [n for m in as_list(ms) if Path(n := N(link_target(m))).suffix.lower() in media.VIDEO_EXT]
+        at = as_list(f.get("poster_at"))
+        if len(at) > len(names) or None in map(poster_time, at):
+            sys.exit(f"{where}: poster_at = {f['poster_at']} — нужны секунды (95) или «1:35», не больше одного числа на каждое видео")
+        out.update(zip(names, map(poster_time, at)))
+    return out
+
+
 def video(name):
-    """Видео для сайта: {"src", "url", "poster"} или None. Не оригинал, а копия H.264 (video_plan): .mov с телефона играет не
+    """Видео для сайта: {"src", "url", "poster", "seconds", "size"} или None. Не оригинал, а копия H.264 (video_plan): .mov с телефона играет не
     каждый браузер, и внутри файла бывают координаты съёмки (-map_metadata -1 их стирает). Готовый mp4 (video_ready) — та же
-    картинка и звук без пережатия, только без скрытых меток. Заставка — кадр из видео."""
+    картинка и звук без пережатия, только без скрытых меток. Заставка — кадр на секунде `poster_at`, а без неё — самый
+    показательный около четверти фильма: в начале бывает титр или чёрный экран."""
     src = video_index.get(N(link_target(name)))
     if not src or not src.stat().st_size or unpublished(src.relative_to(paths.ROOT).as_posix()):  # 0 байт — media.py stub
         return None
     rel = N(src.relative_to(paths.ROOT).as_posix())
     key = hashlib.md5(rel.encode()).hexdigest()[:6] + "_" + re.sub(r"[^\w.-]", "_", no_address_name(N(src.stem)))[:80]
-    squeezed, poster = OUT / "media" / "v" / (key + ".mp4"), OUT / "media" / "v" / (key + ".jpg")
+    squeezed, at = OUT / "media" / "v" / (key + ".mp4"), poster_seconds().get(N(src.name))
+    # секунда — в имени: сменили её — это другая картинка, и прежняя не останется ни в выгрузке, ни в памяти браузера
+    poster = squeezed.with_name(key + (f"_at{at:g}.jpg" if at is not None else "_frame.jpg"))
     if rel in skipped_videos:
         return None
     marks = ["-map_metadata", "-1", "-map_chapters", "-1"]
@@ -375,12 +401,12 @@ def video(name):
     def is_fresh(*files):
         return all(x.exists() and x.stat().st_mtime >= src.stat().st_mtime for x in files)
 
-    def make(out, how):
+    def make(out, how, start=0):
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name("part_" + out.name)
-        r = subprocess.run([media.ffmpeg(), "-nostdin", "-loglevel", "error", "-y", "-i", str(src), *marks, *how, str(tmp)],
+        r = subprocess.run([media.ffmpeg(), "-nostdin", "-loglevel", "error", "-y", "-ss", f"{start:.2f}", "-i", str(src), *marks, *how, str(tmp)],
                            capture_output=True, text=True, errors="replace")
-        if r.returncode:
+        if r.returncode or not tmp.exists():
             tmp.unlink(missing_ok=True)
             return r.stderr[-1500:] or "ffmpeg не справился"
         tmp.replace(out)
@@ -388,29 +414,37 @@ def video(name):
 
     # Готовый файл — копией без пережатия и под своим именем: сжатую раньше копию того же видео (в выгрузке или в памяти
     # браузера) за неё не примем. Не скопировалось или вышло больше предела — пережимаем, как любое другое видео.
-    info = video_info(src) if src.suffix.lower() == ".mp4" or not is_fresh(squeezed, poster) else ""
+    info = video_info(src) if src.suffix.lower() == ".mp4" or not is_fresh(squeezed) else ""
     asis = squeezed.with_name(key + "_asis.mp4")
     copied_as_is = (video_ready(src, info)
                     and (is_fresh(asis) or not make(asis, ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart"]))
                     and asis.stat().st_size <= MAX_FILE)
     dst = asis if copied_as_is else squeezed
-    fresh = is_fresh(dst, poster)
+    fresh = is_fresh(dst)
     seconds = None if fresh else video_seconds(info)
     plan = None if fresh else video_plan(seconds) if seconds else (1280, 5000)  # длины в файле нет — размер проверим ниже
-    if not fresh and not plan and not copied_as_is:
+    if not fresh and not plan:
         skipped_videos[rel] = f"{seconds / 60:.0f} мин — и сжатым не уместится в {MAX_FILE >> 20} МБ (предел хостинга); нарежьте на части до 12 мин"
         return None
-    side, kbps = plan or (1280, 0)
-    fit = f"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
-    for out, how in ((dst, ["-map", "0:v:0", "-map", "0:a:0?", "-vf", fit, "-c:v", "libx264", "-crf", "25", "-maxrate", f"{kbps}k",
-                            "-bufsize", f"{kbps}k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"]),
-                     (poster, ["-vf", f"thumbnail=50,{fit}", "-frames:v", "1", "-q:v", "4"])):
-        if not fresh and not (out == dst and copied_as_is) and (err := make(out, how)):
-            raise SystemExit(f"видео не пережалось: {rel}\n{err}")
+
+    def fit(side):
+        return f"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+
+    if not fresh and (err := make(dst, ["-map", "0:v:0", "-map", "0:a:0?", "-vf", fit(plan[0]), "-c:v", "libx264", "-crf", "25", "-maxrate", f"{plan[1]}k",
+                                        "-bufsize", f"{plan[1]}k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"])):
+        raise SystemExit(f"видео не пережалось: {rel}\n{err}")
     if dst.stat().st_size > MAX_FILE:
         skipped_videos[rel] = f"и сжатым больше {MAX_FILE >> 20} МБ (предел хостинга); нарежьте короче"
         return None
-    v = {"src": N(src.name), "url": dst.relative_to(OUT).as_posix(), "poster": poster.relative_to(OUT).as_posix()}
+    seconds = video_seconds(video_info(dst))
+    if at is not None and seconds and at >= seconds:
+        raise SystemExit(f"poster_at = {at:g}: видео «{N(src.name)}» длится {seconds:.0f} с")
+    if not is_fresh(poster) and (err := make(poster, ["-vf", ("" if at is not None else "thumbnail=50,") + fit(1280), "-frames:v", "1", "-q:v", "4"],
+                                             at if at is not None else (seconds or 0) / 4)):
+        raise SystemExit(f"заставка видео не вышла: {rel}\n{err}")
+    with Image.open(poster) as im:  # заставка уже повёрнута как надо: размер кадра — по ней
+        size = im.size
+    v = {"src": N(src.name), "url": dst.relative_to(OUT).as_posix(), "poster": poster.relative_to(OUT).as_posix(), "seconds": seconds, "size": size}
     videos[v["url"]] = v
     return v
 
@@ -499,6 +533,7 @@ ig_open|Открыть в Инстаграме|Otwórz w Instagramie|Abrir en In
 fb_open|Открыть в Фейсбуке|Otwórz na Facebooku|Abrir en Facebook|Open in Facebook
 social_note|Профиль может быть закрыт, а сама соцсеть — недоступна (в России Инстаграм и Фейсбук заблокированы). Этот раздел видят только родные, вошедшие через Google.|Profil może być prywatny, a sam serwis niedostępny (w Rosji Instagram i Facebook są zablokowane). Tę część widzą tylko krewni zalogowani przez Google.|El perfil puede ser privado y la red social puede no estar disponible (en Rusia, Instagram y Facebook están bloqueados). Esta sección solo la ven los familiares que han entrado con Google.|The profile may be private, and the network itself may be unavailable (Instagram and Facebook are blocked in Russia). Only relatives who logged in with Google see this section.
 videos|Видео|Filmy|Vídeos|Videos
+photos_videos|Фото и видео|Zdjęcia i filmy|Fotos y vídeos|Photos and videos
 video_locked|Это видео открывается после входа|Ten film otwiera się po zalogowaniu|Este vídeo se abre después de entrar|This video opens after you log in
 video_login|Войти|Zaloguj się|Entrar|Log in
 video_failed|Видео не загрузилось — попробуйте ещё раз|Nie udało się wczytać filmu — spróbuj ponownie|El vídeo no se cargó; inténtelo de nuevo|The video did not load — try again
@@ -1167,6 +1202,21 @@ w_name_box|Скажите, кто в новой рамке: без этого о
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward
+lb_window|Просмотр фото и видео|Podgląd zdjęć i filmów|Visor de fotos y vídeos|Photo and video viewer
+vp_play|Смотреть|Odtwórz|Reproducir|Play
+vp_pause|Пауза|Pauza|Pausa|Pause
+vp_mute|Выключить звук|Wycisz|Silenciar|Mute
+vp_unmute|Включить звук|Włącz dźwięk|Activar el sonido|Unmute
+vp_volume|Громкость|Głośność|Volumen|Volume
+vp_speed|Скорость: {0}|Prędkość: {0}|Velocidad: {0}|Speed: {0}
+vp_full|На весь экран|Pełny ekran|Pantalla completa|Full screen
+vp_full_off|Выйти из полного экрана|Zamknij pełny ekran|Salir de pantalla completa|Exit full screen
+vp_pip|Маленькое окно поверх других|Małe okno na wierzchu|Ventana pequeña encima|Small window on top
+vp_seek|Перемотка|Przewijanie|Avance y retroceso|Seek
+vp_time|{0} из {1}|{0} z {1}|{0} de {1}|{0} of {1}
+vp_resume|Продолжить с {0}|Kontynuuj od {0}|Continuar desde {0}|Resume from {0}
+vp_resumed|Продолжаем с {0}|Od {0}|Desde {0}|Resumed from {0}
+vp_restart|С начала|Od początku|Desde el principio|From the start
 """
 I18N = {code: {} for code, _ in LANGS}
 for row in I18N_ROWS.strip().splitlines():
@@ -1323,6 +1373,13 @@ ICONS = {
     "home": "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
     "place": "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z",
     "play": "M8 5v14l11-7z",
+    # кнопки плеера (web/src/app/Player.tsx)
+    "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+    "sound": "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+    "sound_off": "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z",
+    "full": "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
+    "full_off": "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
+    "pip": "M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z",
     # «Вернуть дерево на экран»
     "center": "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z",
     # режим заметок (web/src/app/notes): панель справа, «＋» у данных, разбор фото
