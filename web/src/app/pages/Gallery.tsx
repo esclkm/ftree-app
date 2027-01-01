@@ -2,7 +2,7 @@
 // События (/gallery/events, альбомы времени и событий); каждый альбом и дом — своя страница. Альбом — по десятилетиям
 // (/gallery/<slug>). Поиск (?q=) — по названию и описанию альбома, людям, месту и подписям снимков; во вкладке «Дома» — по
 // дому и городу.
-import {useCallback, useEffect, useMemo} from 'react'
+import {useCallback, useEffect, useMemo, useState} from 'react'
 import {matchesName, queryWords} from '../../nameSearch'
 import {Link, NavLink, useParams, useSearchParams} from 'react-router'
 import type {GalleryFile} from '../../data/schema.gen'
@@ -21,9 +21,11 @@ import type {NotePhoto} from '../notes/model'
 import {PhotoPin} from '../notes/Pin'
 import {NoteScope} from '../notes/scope'
 import {PhotoTimeline} from '../PhotoTimeline'
+import {Videos} from '../Videos'
 
 type Album = GalleryFile['albums'][number]
 type Photo = Album['photos'][number]
+type Video = NonNullable<Album['videos']>[number]
 
 function useGallery() {
   const {ix} = useIndex()
@@ -54,7 +56,7 @@ function usePeriod() {
   const [sp, setSp] = useSearchParams()
   const from = Number(sp.get('from')) || undefined, to = Number(sp.get('to')) || undefined
   const on = from !== undefined || to !== undefined
-  const has = useCallback((p: Photo) => !on || (!!p.year && p.year >= (from ?? 0) && p.year <= (to ?? 9990) + 9), [on, from, to])
+  const has = useCallback((p: {year?: number}) => !on || (!!p.year && p.year >= (from ?? 0) && p.year <= (to ?? 9990) + 9), [on, from, to])
   const set = (f?: number, t?: number) => {
     const next = new URLSearchParams(sp)
     for (const [k, v] of [['from', f], ['to', t]] as const) { if (v === undefined) next.delete(k); else next.set(k, String(v)) }
@@ -64,10 +66,10 @@ function usePeriod() {
 }
 type Period = ReturnType<typeof usePeriod>
 
-/** Выбор годов: «с 1920-х по 1940-е»; десятилетия — от самого старого снимка до самого нового */
-function PeriodPicker({period, photos}: {period: Period; photos: Photo[]}) {
+/** Выбор годов: «с 1920-х по 1940-е»; десятилетия — от самого старого снимка (или события с видео) до самого нового */
+function PeriodPicker({period, items}: {period: Period; items: {year?: number}[]}) {
   const t = useT()
-  const ys = photos.flatMap(p => (p.year ? [p.year] : []))
+  const ys = items.flatMap(p => (p.year ? [p.year] : []))
   if (!ys.length) return null
   const {from, to, on, set} = period
   // выбранное на общей странице может выходить за годы этого альбома — оно всё равно в списке
@@ -98,16 +100,18 @@ export function SearchBox({q, set, ph}: {q: string; set: (v: string) => void; ph
     {q && <button className="icon-btn" aria-label="×" onClick={() => set('')}>×</button>}</div>
 }
 
-/** Снимки альбома под запрос: совпало название, описание, место или люди альбома — все снимки; иначе — те, в чьей подписи
- *  (вместе с названием альбома: «Вербичи церковь») есть все слова */
-function albumHits(a: Album, words: string[], ix: Lookup | undefined, lang: ReturnType<typeof useLang>, ps: Photo[]) {
-  if (!words.length) return ps
+type Hits = {ps: Photo[]; vs: Video[]}
+/** Снимки и видео альбома под запрос: совпало название, описание, место или люди альбома — все; иначе — те, в чьей подписи
+ *  (вместе с названием альбома: «Вербичи церковь») есть все слова. Год видео — год события альбома. */
+function albumHits(a: Album, words: string[], ix: Lookup | undefined, lang: ReturnType<typeof useLang>, has: Period['has']): Hits {
+  const ps = a.photos.filter(has), vs = has(a) ? a.videos ?? [] : []
+  if (!words.length) return {ps, vs}
   const own = [...Object.values(a.names), ...Object.values(a.about ?? {}),
     ...(a.place && ix?.places.get(a.place) ? Object.values(ix.places.get(a.place)!.names) : []),
     ...(a.people ?? []).flatMap(id => (ix?.people.get(id) ? Object.values(ix.people.get(id)!.names) : []))].map(x => plain(String(x)))
-  if (matchesName(own, words)) return ps
-  return ps.filter(p => { const l = trIn(p, lang)
-    return matchesName([...own, ...[p.desc, l.desc, p.year_txt, l.whose, l.section, p.year ? String(p.year) : ''].map(x => plain(x ?? ''))], words) })
+  if (matchesName(own, words)) return {ps, vs}
+  return {vs: vs.filter(v => matchesName([...own, ...Object.values(v.caption ?? {}).map(String), a.year ? String(a.year) : ''], words)), ps: ps.filter(p => { const l = trIn(p, lang)
+    return matchesName([...own, ...[p.desc, l.desc, p.year_txt, l.whose, l.section, p.year ? String(p.year) : ''].map(x => plain(x ?? ''))], words) })}
 }
 
 type Tab = 'places' | 'houses' | 'events'
@@ -134,27 +138,36 @@ export function GalleryIndex({tab = 'places'}: {tab?: Tab}) {
   if (!q.data) return <Status state="loading" />
   const kind = tab === 'places' ? 'place' : 'theme'
   const all = q.data.albums.filter(a => a.kind === kind)
-  const shown = all.map(a => ({a, ps: albumHits(a, search.words, ix, lang, a.photos.filter(period.has))})).filter(x => x.ps.length > 0)
+  const shown = all.map(a => ({a, ...albumHits(a, search.words, ix, lang, period.has)})).filter(x => x.ps.length + x.vs.length > 0)
   return <>
     {head}
     <p className="note">{t('gal_intro')}</p>
-    <PeriodPicker period={period} photos={all.flatMap(a => a.photos)} />
+    <PeriodPicker period={period} items={all.flatMap(a => (a.videos ? [a, ...a.photos] : a.photos))} />
     {!shown.length && <p className="note">{t(search.words.length ? 'search_none' : 'gal_none_in_period')}</p>}
     {shown.length > 0 && <section className="card">
-      <div className="albums">{shown.map(({a, ps}) => <AlbumTile key={a.slug} a={a} ps={ps} ix={ix} to={href.album(a.slug) + period.query} on={period.on || search.words.length > 0} lang={lang} />)}</div>
+      <div className="albums">{shown.map(({a, ps, vs}) => <AlbumTile key={a.slug} a={a} ps={ps} vs={vs} ix={ix} to={href.album(a.slug) + period.query} on={period.on || search.words.length > 0} lang={lang} />)}</div>
     </section>}
   </>
 }
 
-function AlbumTile({a, ps, ix, to, on, lang}: {a: Album; ps: Photo[]; ix?: Lookup; to: string; on: boolean; lang: ReturnType<typeof useLang>}) {
+/** Обложка из заставки видео. Закрытую посетителю без входа не отдают (403) — тогда вместо битой картинки поле со значком. */
+function VideoCover({src}: {src?: string}) {
+  const [ok, setOk] = useState(!!src)
+  return <div className="cover-video">{ok && <img loading="lazy" src={src} alt="" onError={() => setOk(false)} />}<Icon name="play" /></div>
+}
+
+function AlbumTile({a, ps, vs, ix, to, on, lang}: {a: Album; ps: Photo[]; vs: Video[]; ix?: Lookup; to: string; on: boolean; lang: ReturnType<typeof useLang>}) {
   const t = useT()
-  const ys = ps.flatMap(p => (p.year ? [p.year] : []))
+  const ys = [...(vs.length ? [a] : []), ...ps].flatMap(p => (p.year ? [p.year] : []))
+  const first = Math.min(...ys), last = Math.max(...ys)
+  const count = [a.photos.length > 0 && (on ? t('gal_in_period', ps.length, a.photos.length) : t('gal_photos_n', a.photos.length)),
+    vs.length > 0 && t('gal_videos_n', vs.length), ys.length > 0 && (first === last && !a.photos.length ? first : `${first}–${last}`)]
   return <Link className="album" to={to}>
-    <figure className="cover">{ps[0] && <img loading="lazy" src={ps[0].thumb} alt="" />}
+    <figure className="cover">{ps[0] ? <img loading="lazy" src={ps[0].thumb} alt="" /> : vs[0] && <VideoCover src={vs[0].thumb} />}
       {ix && a.people && <Faces ids={a.people} ix={ix} />}</figure>
     <div><b>{nameIn(a.names, lang)}</b>
       {a.about && <span className="album-about"><Md text={nameIn(a.about, lang)} /></span>}
-      <span>{on ? t('gal_in_period', ps.length, a.photos.length) : t('gal_photos_n', a.photos.length)}{ys.length ? ` · ${Math.min(...ys)}–${Math.max(...ys)}` : ''}</span></div>
+      <span>{count.filter(Boolean).join(' · ')}</span></div>
   </Link>
 }
 
@@ -177,15 +190,17 @@ export function AlbumPage() {
   if (!q.data) return <Status state="loading" />
   if (!a) return <Status state="not_found" />
   const place = a.place ? ix?.places.get(a.place) : undefined
+  const about = [a.videos && a.year, a.photos.length > 0 && t('gal_photos_n', a.photos.length), a.videos && t('gal_videos_n', a.videos.length)].filter(Boolean)
   return <NoteScope subject={{type: 'album', id: a.slug, name: t('nw_album', a.names.ru), path: `/gallery/${a.slug}`}}>
     <section className="hero card"><span className="avatar ph P"><Icon name="pics" /></span>
-      <div className="hero-text"><h1>{nameIn(a.names, lang)}</h1><div className="life big">{t('gal_photos_n', a.photos.length)}</div>
+      <div className="hero-text"><h1>{nameIn(a.names, lang)}</h1><div className="life big">{about.join(' · ')}</div>
         {ix && a.people && <Faces ids={a.people} ix={ix} max={6} />}</div>
       {place && <Link className="btn tonal" to={href.place(place.slug)}><Icon name="place" />{t('gal_place_page')}</Link>}
     </section>
     {a.about && <section className="card prose"><p><Md text={nameIn(a.about, lang)} /></p></section>}
-    <PeriodPicker period={period} photos={a.photos} />
-    {period.on && !groups.length && <p className="note">{t('gal_none_in_period')}</p>}
+    <Videos media={a.videos} />
+    <PeriodPicker period={period} items={a.photos} />
+    {period.on && a.photos.length > 0 && !groups.length && <p className="note">{t('gal_none_in_period')}</p>}
     {pl && <PlaceAbout pl={pl} />}
     {groups.length > 0 && <section className="card flat">
       <PhotoTimeline photos={groups.flatMap(([, ps]) => ps)} tags={a.kind === 'place'} where={t('nw_album', a.names.ru)}

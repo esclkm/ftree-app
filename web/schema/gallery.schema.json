@@ -51,6 +51,17 @@
             "$ref": "common.schema.json#/$defs/Id"
           }
         },
+        "year": {
+          "description": "Год события (tree/albums.toml, year) — чтобы отбор по годам не терял альбом с видео без снимков.",
+          "type": "integer"
+        },
+        "videos": {
+          "description": "Семейное видео события (tree/albums.toml, videos). Закрытое (private) без входа не отдаётся — ни файл, ни заставка.",
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Media"
+          }
+        },
         "photos": {
           "type": "array",
           "items": {

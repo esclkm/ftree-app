@@ -119,7 +119,8 @@ class Extras:
         """Фото мест и времени по альбомам: [{"slug", "names": {ru, en, pl}, "kind": place|theme, "place": cr_id или
         None, "photos": [{"url", "thumb", "year", "year_txt", "desc", "whose", "exact", "note", "source", "rights",
         "link", "section", "era", "addr": cr_id точного места (дом, вуз) или None, "like": «≈ не наше» — {"real", "ours":
-        названия на языках, "km", "ours_place": cr_id} или None}]}] — строки как в описях, их чистит выгрузка"""
+        названия на языках, "km", "ours_place": cr_id} или None}], "year": год события или None, "videos": [(адрес, по
+        паролю?)]}] — строки как в описях, их чистит выгрузка"""
         return []
 
     def who(self):
@@ -612,6 +613,8 @@ class Export:
         albums = [_drop_empty({"slug": a["slug"], "names": {k: clean(v) for k, v in a["names"].items()}, "kind": a["kind"],
                                "place": a["place"], "people": self.place_folk(a["place"]) if a["place"] else a.get("people") or None,
                                "about": {k: self.text(v) for k, v in a["about"].items()} if a.get("about") else None,
+                               "year": a.get("year"),
+                               "videos": [self.media_item(url, private) for url, private in a.get("videos") or []] or None,
                                "photos": [self.photo(r) for r in a["photos"]]}, keep=("photos",))
                   for a in self.extras.gallery()]
         return {"schema": "gallery/1", "albums": albums}
