@@ -88,9 +88,9 @@ class SiteAlbumVideo(unittest.TestCase):
         return {**env, "FTREE_ROOT": str(cls.root), "FTREE_ENV_FILE": str(cls.root.parent / "no-env"), "FFMPEG": FFMPEG}
 
     @classmethod
-    def export(cls, albums, out=None):
+    def export(cls, albums, out=None, *args):
         (cls.tree / "albums.toml").write_text(albums, encoding="utf-8")
-        return subprocess.run([str(TOOLS / "py"), str(TOOLS / "scripts" / "site_export.py")], cwd=cls.root,
+        return subprocess.run([str(TOOLS / "py"), str(TOOLS / "scripts" / "site_export.py"), *args], cwd=cls.root,
                               env={**cls.env(), "FTREE_SITE_EXPORT": str(out or cls.out)}, capture_output=True, text=True)
 
     def copy_of(self, slug):
@@ -196,6 +196,27 @@ class SiteAlbumVideo(unittest.TestCase):
                 r = self.export(albums, self.tmp / "broken")
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn(said, r.stderr)
+                if "нет." not in albums:  # год и закрытый скан проверяем и без медиа
+                    r = self.export(albums, self.tmp / "broken", "--data")
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(said, r.stderr)
+
+    def test_data_only_needs_no_media(self):
+        """Чистая копия коммита (GitHub, проверка перед push): медиа нет или на его месте пустышки — данные собираются."""
+        for name in ("нет.mp4", "нет.jpg"):
+            self.addCleanup((self.folder / name).unlink, missing_ok=True)
+        albums = ('[[album]]\nslug = "x"\nru = "Икс"\nyear = 1985\nvideos = ["нет.mp4"]\nshots = ["нет.jpg"]\n'
+                  f'[[album]]\nslug = "y"\nru = "Игрек"\nshots = ["{SHOT}", "нет.jpg"]\n')
+        for stubs in (False, True):
+            with self.subTest(stubs=stubs):
+                if stubs:
+                    for name in ("нет.mp4", "нет.jpg"):
+                        (self.folder / name).touch()
+                out = self.tmp / f"data-{stubs}"
+                r = self.export(albums, out, "--data")
+                self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+                got = json.loads((out / "data" / "gallery.json").read_text(encoding="utf-8"))["albums"]
+                self.assertEqual([(a["slug"], len(a["photos"])) for a in got], [("y", 1)], "пустого альбома нет, остальное на месте")
 
 
 if __name__ == "__main__":
