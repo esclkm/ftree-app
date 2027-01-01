@@ -146,7 +146,7 @@ class SiteAlbumVideo(unittest.TestCase):
         folder.mkdir(parents=True)
         name = self.copy_of("prazdnik").name.replace("_asis.mp4", "")
         ff("-i", self.folder / FILM, "-vf", "scale=640:-2", "-c:v", "libx264", folder / f"{name}.mp4")
-        shutil.copy(self.out / "media" / "v" / f"{name}.jpg", folder)
+        shutil.copy(self.out / self.albums["prazdnik"]["videos"][0]["thumb"][1:], folder)
         for turn in range(2):  # второй раз — копия уже есть, заново её не делаем
             r = self.export(ALBUMS, out)
             self.assertEqual(r.returncode, 0, r.stderr[-1500:])
@@ -154,6 +154,42 @@ class SiteAlbumVideo(unittest.TestCase):
             self.assertEqual(packets(copy), packets(self.folder / FILM), "старой сжатой копии больше нет")
             made = copy.stat().st_mtime_ns if turn == 0 else made
         self.assertEqual(copy.stat().st_mtime_ns, made)
+
+    def test_length_and_frame_size(self):
+        v = self.albums["prazdnik"]["videos"][0]
+        self.assertEqual((round(v["seconds"]), v["width"], v["height"]), (1, 960, 540))
+
+    def test_poster_frame(self):
+        """Красный титр 11 с (больше 50 кадров, из которых выбирает ffmpeg), дальше синее. Сама — синий кадр, по poster_at — названный; новая секунда — новый файл заставки,
+        а видео заново не делается. Альбом главнее карточки; непонятная или лишняя секунда останавливает выгрузку."""
+        name, out, card = "Титр_1990.mov", self.tmp / "poster", self.tree / "sources" / "Титр.md"
+        ff("-f", "lavfi", "-i", "color=red:size=160x90:rate=5:duration=11", "-f", "lavfi", "-i", "color=blue:size=160x90:rate=5:duration=40",
+           "-filter_complex", "concat=n=2", "-c:v", "libx264", self.folder / name)
+        self.addCleanup((self.folder / name).unlink)
+        self.addCleanup(card.unlink)
+        code = f"import json, site_export as b; v = b.video({name!r}); print(json.dumps([v['url'], v['poster']]))"
+
+        def run(album="", source=""):
+            card.write_text(SOURCE.replace("vid-002-aaa-002", "vid-003-aaa-003").replace(OPENED, name).replace("media_open", source + "media_open"), encoding="utf-8")
+            (self.tree / "albums.toml").write_text(f'[[album]]\nslug = "t"\nru = "Титр"\nyear = 1990\nvideos = ["{name}"]\n{album}', encoding="utf-8")
+            return subprocess.run([str(TOOLS / "py"), "-c", code], cwd=TOOLS / "scripts", env={**self.env(), "FTREE_SITE_EXPORT": str(out)},
+                                  capture_output=True, text=True)
+        posters, made = set(), set()
+        for album, source, want in (("", "", "blue"), ("poster_at = 0.5", "", "red"), ('poster_at = "0:15"', "poster_at: 1\n", "blue"), ("", "poster_at: 1\n", "red")):
+            with self.subTest(album=album, source=source):
+                r = run(album, source)
+                self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+                url, poster = json.loads(r.stdout.splitlines()[-1])
+                with Image.open(out / poster) as im:
+                    red, _, blue = im.convert("RGB").getpixel((80, 45))
+                self.assertEqual("red" if red > blue else "blue", want)
+                posters.add(poster)
+                made.add((out / url).stat().st_mtime_ns)
+        self.assertEqual((len(posters), len(made)), (4, 1))
+        for album in ('poster_at = "потом"', "poster_at = [1, 2]", "poster_at = 99"):
+            r = run(album)
+            self.assertNotEqual(r.returncode, 0, album)
+            self.assertIn("poster_at = ", r.stderr)
 
     def test_too_big_copy_is_squeezed_as_before(self):
         """Копия без пережатия вдруг больше предела — вместо неё сжатая, и она в пределе."""

@@ -4,6 +4,7 @@
 import type {ReactNode} from 'react'
 import type {GalleryFile} from '../data/schema.gen'
 import {nameIn, trIn, useLang, useT} from './i18n'
+import type {Shot} from './Lightbox'
 import {PhotoGrid, shotOf} from './pages/Gallery'
 
 type Photo = GalleryFile['albums'][number]['photos'][number]
@@ -51,18 +52,18 @@ export function TagLegend({photos}: {photos: Photo[]}) {
 }
 
 /** Лента: срезы готовые (slices) или по эпохам из photos; perSlice — сколько снимков показать в срезе (остальные —
- *  по ссылке «все фото» снаружи). Окно просмотра листает все показанные снимки подряд. */
-export function PhotoTimeline({photos, slices: own, where, tags = true, ours, perSlice}: {photos: Photo[]; slices?: Slice[]; where?: string
-  tags?: boolean; ours?: (p: Photo) => string | undefined; perSlice?: number}) {
+ *  по ссылке «все фото» снаружи). Окно просмотра листает все показанные снимки подряд, а перед ними — lead (видео альбома). */
+export function PhotoTimeline({photos, slices: own, where, tags = true, ours, perSlice, lead = []}: {photos: Photo[]; slices?: Slice[]; where?: string
+  tags?: boolean; ours?: (p: Photo) => string | undefined; perSlice?: number; lead?: Shot[]}) {
   const t = useT(), lang = useLang()
   const slices = (own ?? eraSlices(photos, lang, t('gal_noyear'), d => t('gal_decade', d)))
     .map(s => ({...s, photos: perSlice ? s.photos.slice(0, perSlice) : s.photos}))
   const flat = slices.flatMap(s => s.photos)
-  const shots = flat.map(p => {
+  const shots = [...lead, ...flat.map(p => {
     const s = shotOf(trIn(p, lang)), o = ours?.(p)
     return o ? {...s, caption: [o, s.caption].filter(Boolean).join(' · ')} : s
-  })
-  const from = slices.map((_, i) => slices.slice(0, i).reduce((n, s) => n + s.photos.length, 0))
+  })]
+  const from = slices.map((_, i) => slices.slice(0, i).reduce((n, s) => n + s.photos.length, lead.length))
   return <>
     {tags && <TagLegend photos={flat} />}
     {slices.map((s, i) => <div key={s.key} className="ph-era">

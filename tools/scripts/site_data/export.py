@@ -411,6 +411,7 @@ class Export:
         """Снимок для сайта; на общем фото — кто где (рамки лиц), только люди, что есть на сайте."""
         if v := self.extras.video(url):
             return _drop_empty({"url": url, "kind": "video", "private": private, "thumb": "/" + v["poster"],
+                                "seconds": v["seconds"], "width": v["size"][0], "height": v["size"][1],
                                 "caption": self.video_caption(v["src"])}, keep=("private",))
         faces = [{"person": pid, "region": box, "body": body} for pid, box, body in self.extras.photo_faces(url)
                  if pid in self.tree.people]

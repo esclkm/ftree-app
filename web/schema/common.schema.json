@@ -294,6 +294,20 @@
           "type": "string",
           "pattern": "^/"
         },
+        "seconds": {
+          "description": "Длина видео в секундах — подпись «6:23» на заставке.",
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "description": "Ширина кадра видео: место под заставку известно до её загрузки.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
         "kind": {
           "enum": [
             "photo",
