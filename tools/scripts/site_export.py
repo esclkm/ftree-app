@@ -367,14 +367,13 @@ def video(name):
         return None
     rel = N(src.relative_to(paths.ROOT).as_posix())
     key = hashlib.md5(rel.encode()).hexdigest()[:6] + "_" + re.sub(r"[^\w.-]", "_", no_address_name(N(src.stem)))[:80]
-    dst, poster = OUT / "media" / "v" / (key + ".mp4"), OUT / "media" / "v" / (key + ".jpg")
+    squeezed, poster = OUT / "media" / "v" / (key + ".mp4"), OUT / "media" / "v" / (key + ".jpg")
     if rel in skipped_videos:
         return None
-    fresh = all(x.exists() and x.stat().st_mtime >= src.stat().st_mtime for x in (dst, poster))
-    info = "" if fresh else video_info(src)
-    seconds = video_seconds(info)
-    plan = None if fresh else video_plan(seconds) if seconds else (1280, 5000)  # длины в файле нет — размер проверим ниже
     marks = ["-map_metadata", "-1", "-map_chapters", "-1"]
+
+    def is_fresh(*files):
+        return all(x.exists() and x.stat().st_mtime >= src.stat().st_mtime for x in files)
 
     def make(out, how):
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -387,11 +386,18 @@ def video(name):
         tmp.replace(out)
         return None
 
-    # не скопировалось или копия вдруг больше предела — пережимаем, как любое другое видео
-    copied_as_is = not fresh and video_ready(src, info) and not make(
-        dst, ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart"]) and dst.stat().st_size <= MAX_FILE
+    # Готовый файл — копией без пережатия и под своим именем: сжатую раньше копию того же видео (в выгрузке или в памяти
+    # браузера) за неё не примем. Не скопировалось или вышло больше предела — пережимаем, как любое другое видео.
+    info = video_info(src) if src.suffix.lower() == ".mp4" or not is_fresh(squeezed, poster) else ""
+    asis = squeezed.with_name(key + "_asis.mp4")
+    copied_as_is = (video_ready(src, info)
+                    and (is_fresh(asis) or not make(asis, ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart"]))
+                    and asis.stat().st_size <= MAX_FILE)
+    dst = asis if copied_as_is else squeezed
+    fresh = is_fresh(dst, poster)
+    seconds = None if fresh else video_seconds(info)
+    plan = None if fresh else video_plan(seconds) if seconds else (1280, 5000)  # длины в файле нет — размер проверим ниже
     if not fresh and not plan and not copied_as_is:
-        dst.unlink(missing_ok=True)
         skipped_videos[rel] = f"{seconds / 60:.0f} мин — и сжатым не уместится в {MAX_FILE >> 20} МБ (предел хостинга); нарежьте на части до 12 мин"
         return None
     side, kbps = plan or (1280, 0)

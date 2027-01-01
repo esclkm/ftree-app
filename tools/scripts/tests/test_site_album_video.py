@@ -139,6 +139,22 @@ class SiteAlbumVideo(unittest.TestCase):
             self.assertIn(mark, (self.folder / FILM).read_bytes())
             self.assertNotIn(mark, data)
 
+    def test_squeezed_copy_of_ready_mp4_is_replaced(self):
+        """В выгрузке лежит свежая по дате копия, сжатая до 640 точек старой версией, — на сайт идёт копия без пережатия."""
+        out = self.tmp / "old"
+        folder = out / "media" / "v"
+        folder.mkdir(parents=True)
+        name = self.copy_of("prazdnik").name.replace("_asis.mp4", "")
+        ff("-i", self.folder / FILM, "-vf", "scale=640:-2", "-c:v", "libx264", folder / f"{name}.mp4")
+        shutil.copy(self.out / "media" / "v" / f"{name}.jpg", folder)
+        for turn in range(2):  # второй раз — копия уже есть, заново её не делаем
+            r = self.export(ALBUMS, out)
+            self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+            (copy,) = [f for f in folder.glob("*.mp4") if f.name.startswith(name)]
+            self.assertEqual(packets(copy), packets(self.folder / FILM), "старой сжатой копии больше нет")
+            made = copy.stat().st_mtime_ns if turn == 0 else made
+        self.assertEqual(copy.stat().st_mtime_ns, made)
+
     def test_too_big_copy_is_squeezed_as_before(self):
         """Копия без пережатия вдруг больше предела — вместо неё сжатая, и она в пределе."""
         size = (self.folder / FILM).stat().st_size
