@@ -1962,18 +1962,28 @@ class SiteExtras(export.Extras):
                 if r.get("like") else None,  # «≈ не наше»; без имени по образцу — только «≈» в exact
                 "path": r["path"]}  # исходный файл — по его имени ищется перевод подписи (translations/<язык>/photos/)
 
+    @staticmethod
+    def no_album_file(a, what, name):
+        """Файла из albums.toml нет. Полная выгрузка останавливается: в имени опечатка. Только данные (--data) собирают и без
+        медиа — на GitHub и перед push, на чистой копии коммита: там файла и не должно быть, пропускаем."""
+        said = f"albums.toml: альбом {a['slug']}: нет {what} «{name}» — нужно точное имя файла"
+        if not DATA_ONLY:
+            sys.exit(said)
+        print(said + " (только данные — пропущено)")
+
     def album_shots(self, a):
         """Семейные снимки альбома событий (albums.toml, shots) — записи, как у снимков галереи. Подпись и год — как у этих
         снимков в профилях (photo_info). Файлы проверяем здесь, а не при чтении albums.toml: проверкам карточек медиа не нужны."""
         import photo_info
-        out = []
-        for name in as_list((a.get("info") or {}).get("shots")):
-            n = N(link_target(name))
-            if not (u := photo(name)):
-                sys.exit(f"albums.toml: альбом {a['slug']}: нет снимка «{n}» (shots — точное имя файла)")
-            if "/" + N(u) in self.private:
+        out, names = [], [N(link_target(x)) for x in as_list((a.get("info") or {}).get("shots"))]
+        closed = closed_scans() if names else ()
+        for n in names:
+            if n in closed:  # по имени — видно и без самого файла
                 sys.exit(f"albums.toml: альбом {a['slug']}: «{n}» — скан документа живого, он закрыт паролем и в альбом не идёт")
-            p = media_index.get(n) or file_by_name[n]
+            p = media_index.get(n) or file_by_name.get(n)
+            if not p or not p.stat().st_size or not photo(n):  # 0 байт — пустышка media.py stub
+                self.no_album_file(a, "снимка", n)
+                continue
             if any(r["path"] == p for r in (*a["photos"], *out)):  # уже взят по files или folders
                 continue
             inf = photo_info.info(n, p) or {}
@@ -1989,7 +1999,7 @@ class SiteExtras(export.Extras):
         names = as_list(ti.get("videos"))
         for name in names:
             if N(link_target(name)) not in video_index:
-                sys.exit(f"albums.toml: альбом {a['slug']}: нет видео «{N(link_target(name))}» (videos — точное имя файла)")
+                self.no_album_file(a, "видео", N(link_target(name)))
         if names and not year(ti.get("year")):
             sys.exit(f"albums.toml: альбом {a['slug']}: у альбома с видео нужен год события (year = 1985)")
         return self._videos(names)
