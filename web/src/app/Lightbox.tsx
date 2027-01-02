@@ -26,7 +26,7 @@ export function LightboxProvider({children}: {children: ReactNode}) {
 }
 
 /** Пока окно открыто, Tab ходит только по нему; закрыли — выбрана снова та плитка, с которой открывали */
-function useFocusInside() {
+export function useFocusInside() {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const before = document.activeElement

@@ -14,7 +14,8 @@ import {nameIn, useLang, useT} from './i18n'
 import {type Lookup, useLinks} from './useIndex'
 
 const SHORT = 5
-const DOUBTFUL = new Set<string | undefined>(['no', 'unlikely', 'possible'])
+/** Родство под сомнением: такую родню в датах и сравнениях не показываем */
+export const DOUBTFUL = new Set<string | undefined>(['no', 'unlikely', 'possible'])
 
 /** Форма слова при числе: 1 год, 2 года, 5 лет; у языков с двумя формами третья — та же, что вторая */
 export function plural(lang: Lang, n: number): 'one' | 'few' | 'many' {

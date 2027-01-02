@@ -12,6 +12,7 @@
   Без детей не предполагаем: о многих известно только рождение, они могли умереть в детстве.
   Живых (нет смерти и нет 90 лет) это не касается;
 - свадьба: год из факта или события (card); нет — «не позже» рождения первого общего ребёнка (child); нет и его — none;
+- возраст на снимке с лицом (photos[].age) — только от года рождения из карточки и всегда промежутком «от — до», см. _age;
 - в тексте события нет того, что было позже него: куски с более поздним годом вырезаются (then).
 Где был и куда переезжал — whereabouts.py.
 Личное: всё проходит через ту же очистку, что файлы людей (Export.text), закрытые паролем снимки сюда не попадают вовсе.
@@ -28,6 +29,7 @@ from .privacy import social_only
 from .whereabouts import Whereabouts
 
 GENERATION, OLD = 25, 90
+WIDE, WIDE_GUESS = 10, 20   # возраст известен хуже, чем «от и до» в столько лет, — лица не сравниваем; второе — если год оценила программа
 SPREAD, USUAL, PARENT_AGE = 10, 60, 14
 FILE = "time.json"
 
@@ -153,6 +155,12 @@ def _born_by_kin(p, people, known):
         y, i = kin[len(kin) // 2]
         out.append((y, "sibling", i))
     return out
+
+
+def ages(people):
+    """{cr_id: возрасты [от, до] на снимках с лицом} — в index.json, чтобы страница знала, есть ли что сравнивать, без time.json"""
+    found = {p["id"]: sorted({tuple(x["age"]) for x in p.get("photos", []) if "age" in x}) for p in people}
+    return {i: [list(a) for a in rows] for i, rows in found.items() if rows}
 
 
 class TimeMachine:
@@ -372,10 +380,28 @@ class TimeMachine:
                 out["until"] = max((born or min(seen)) + OLD, last, out.get("likely", 0))
         if not born and seen:
             out["seen"] = [min(seen), max(seen)]
-        photos = [{"url": u, **(w.fields() if w else {}), **({"box": box} if box else {})}
-                  for u, w, box in self.ex.extras.portraits(p.id)]
+        photos = [self._photo(p, x) for x in self.ex.extras.portraits(p.id)]
         return {**out, **{k: v for k, v in (("places", places), ("moves", moves), ("events", events), ("photos", photos),
                                                  ("shots", self._shots(p, exact))) if v}}
+
+    def _photo(self, p, x):
+        w = x.when
+        age = self._age(p, w.lo, w.hi, WIDE_GUESS if w.guess else WIDE) if w else None
+        return {"url": x.url, **(w.fields() if w else {}), **{k: v for k, v in (("age", age), ("whole", x.whole), ("box", x.box)) if v}}
+
+    def _age(self, p, first, last, wide):
+        """Сколько ему на снимке, снятом с года first по год last: [от, до]; сравнивать нельзя — None. Год рождения — только из
+        карточки, «до 1900» и «после 1900» не годятся. Годы до рождения, после смерти и ещё не наступившие из промежутка вычитаем: «1960-е»
+        у рождённого в 1964 — от 0 до 5 лет; не осталось ничего — снимок не о нём. Промежуток шире wide лет ничего не говорит о лице."""
+        if not first or not last:   # год открыт с одной стороны («до 1965») — сколько ему лет, не сказать
+            return None
+        if not (p.born and p.born.first) or p.born.kind not in ("", "ABT", "CAL", "EST", "BET"):
+            return None
+        first, last = max(first, p.born.first_year), min(last, _died(p) or self.today, self.today)
+        if first > last:
+            return None
+        age = [max(first - p.born.last_year, 0), last - p.born.first_year]
+        return age if age[1] - age[0] <= wide else None
 
     def _shots(self, p, died):
         """Снимки с ним целиком, только из его жизни: место съёмки в наши дни и похороны — не о том, каким он был."""

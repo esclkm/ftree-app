@@ -95,7 +95,7 @@ td.list { > span + span::before { content: ', '; } }
 .timeline.ll-list .date { flex-basis: 3em; }
 .plink .initials { font-weight: 700; letter-spacing: .02em; }
 .ll-list .ll-item { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; i { flex: none; width: 10px; height: 10px; border-radius: 50%; transform: translateY(1px); } }
-.hero-btns { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.hero-btns { display: flex; flex-direction: column; gap: 8px; align-items: stretch; button.btn { border: 0; cursor: pointer; font-family: inherit; line-height: inherit; } }
 @media (max-width: 700px) { .hero-btns { flex-direction: row; flex-wrap: wrap; } }
 .ll-input { width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid var(--outline); border-radius: 12px; font: inherit; background: var(--card); }
 main:has(.ll-card) { max-width: min(1500px, 100%); }  // шкале лет — пошире остальных страниц

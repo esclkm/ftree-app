@@ -185,6 +185,7 @@
       "required": ["url", "year"],
       "additionalProperties": false
     },
+    "Span": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
     "TimePhoto": {
       "type": "object",
       "properties": {
@@ -194,6 +195,11 @@
         "from": {"description": "Год не точный: снято не раньше. Вместе с to; нет одного — с этой стороны неизвестно («до 1965»).", "$ref": "#/$defs/Year"},
         "to": {"description": "Год не точный: снято не позже.", "$ref": "#/$defs/Year"},
         "guess": {"description": "Год нигде не записан — оценила программа: по возрасту людей, по той же съёмке, по виду снимка.", "const": true},
+        "age": {
+          "description": "Сколько ему на снимке, от и до, по годам; только от года рождения из карточки. Нет — возраст неизвестен или известен слишком грубо.",
+          "$ref": "#/$defs/Span"
+        },
+        "whole": {"description": "url — вырезанное лицо; здесь снимок, из которого оно вырезано.", "type": "string", "pattern": "^/"},
         "box": {
           "description": "Лицо этого человека: доли снимка [x1, y1, x2, y2].",
           "type": "array",

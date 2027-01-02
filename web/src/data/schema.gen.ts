@@ -27,6 +27,11 @@ export type Year = number;
  * Дата, как в карточке (GEDCOM 7): 1935-05-12, ABT 1935, BET 1941 AND 1945 …
  */
 export type When = string;
+/**
+ * @minItems 2
+ * @maxItems 2
+ */
+export type Span = [number, number];
 
 export interface SiteData {
   index: SiteIndex;
@@ -107,6 +112,10 @@ export interface SiteIndex {
      * Откуда уровень kinship: card — поставлен в карточке, facts — оценён по фактам и источникам.
      */
     kinship_by?: "card" | "facts";
+    /**
+     * Сколько лет человеку на снимках, где видно лицо: [[от, до]]. По ним страница решает, есть ли с кем сравнить лицо в одном возрасте; сами снимки — в time.json.
+     */
+    ages?: [number, number][];
     /**
      * Имя неизвестно («Unknown …»): в дереве есть, в списках и поиске — нет.
      */
@@ -1672,6 +1681,11 @@ export interface TimePhoto {
    * Год нигде не записан — оценила программа: по возрасту людей, по той же съёмке, по виду снимка.
    */
   guess?: true;
+  age?: Span;
+  /**
+   * url — вырезанное лицо; здесь снимок, из которого оно вырезано.
+   */
+  whole?: string;
   /**
    * Лицо этого человека: доли снимка [x1, y1, x2, y2].
    *

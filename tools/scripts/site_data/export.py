@@ -18,6 +18,7 @@ import hashlib
 import json
 import math
 import re
+from collections import namedtuple
 
 import dates
 from cards import other_names
@@ -72,6 +73,11 @@ def date_json(g):
         out["os"] = g.os.ru()
         out["ru"] = dates.GDate(g.kind, g.a, g.b, g.phrase).ru()
     return out
+
+
+# Снимок с лицом человека: адрес, когда снято (_photo_dates.When или None), рамка лица в долях или None и адрес целого снимка, если url —
+# вырезанное из него лицо
+Portrait = namedtuple("Portrait", "url when box whole", defaults=(None,))
 
 
 class Extras:
@@ -223,8 +229,8 @@ class Extras:
         return None
 
     def portraits(self, pid):
-        """Снимки, где видно лицо человека, для «Машины времени»: [(адрес, когда снято — _photo_dates.When или None, рамка лица в долях
-        или None)]. Закрытых паролем, могил, документов и лиц, дорисованных программой, здесь нет"""
+        """Снимки, где видно лицо человека, для «Машины времени» и «Лиц в одном возрасте»: [Portrait]. Рамки нет — на снимке
+        он один (портрет или вырезанное лицо). Закрытых паролем, могил, документов и лиц, дорисованных программой, здесь нет"""
         return []
 
     def shots(self, pid):
@@ -684,7 +690,8 @@ class Export:
         return [{"key": k, "slug": slugify(latin(k, "en")), "names": {"ru": k, "en": latin(k, "en"), "pl": latin(k, "pl")},
                  "people": count[k]} for k in order]
 
-    def index(self):
+    def index(self, ages=None):
+        """ages — {cr_id: возрасты на снимках с лицом} из time.json: по ним страница решает, есть ли что сравнивать"""
         t = self.tree
         start = next((p.id for p in t.people.values() if p.fm.get("gedcom_id") == HOME_GEDCOM), next(iter(t.people)))
         kin = kinship_levels(t)
@@ -697,7 +704,7 @@ class Export:
                                     "parents": p.father + p.mother, "spouses": p.spouses, "children": p.children,
                                     "avatar": (a[0] if (a := self.extras.avatar(p.id)) and not a[1] else None),
                                     "stats": self.extras.stats(p.id), **(self.extras.card(p.id) or {}),
-                                    "kinship": kin[p.id][0], "kinship_by": kin[p.id][1],
+                                    "kinship": kin[p.id][0], "kinship_by": kin[p.id][1], "ages": (ages or {}).get(p.id),
                                     "unknown": bool(UNKNOWN.match(p.name)) or None},
                                    keep=("life", "parents", "spouses", "children"))
                        for p in t.people.values()],
@@ -716,7 +723,8 @@ class Export:
 
     def files(self):
         """→ {путь от data/: объект}"""
-        out = {"index.json": self.index()}
+        time = time_machine.TimeMachine(self).collect() if time_machine.enabled() else None
+        out = {"index.json": self.index(time and time_machine.ages(time["people"]))}
         if ui := self.extras.ui():
             out["ui.json"] = {"schema": "ui/1", **ui}
         out["dates.json"] = family_dates.collect(self.tree, self.life)
@@ -728,8 +736,8 @@ class Export:
         if progress := self.extras.progress(self.tree):
             out["progress.json"] = progress
         out |= {f"people/{p.id}.json": self.person(p) for p in self.tree.people.values()}
-        if time_machine.enabled():
-            out[time_machine.FILE] = time_machine.TimeMachine(self).collect()
+        if time:
+            out[time_machine.FILE] = time
         out |= {f"places/{p.id}.json": self.place(p) for p in self.tree.places.values()}
         out |= {f"sources/{s.id}.json": self.source(s) for s in self.tree.sources.values()}
         out[profiles.FILE] = profiles.collect(self.tree)[0]  # только владельцу и привязанным: адрес — в social_files (site_export.py)
