@@ -79,6 +79,10 @@ class Range(unittest.TestCase):
             y = photo_info.year("Анна.jpg", inf)
             self.assertEqual(photo_info.year_range("Анна.jpg", y, inf), want, text)
 
+    def test_joined_word_in_name(self):
+        """«до1965» в имени файла — слитно, но это не сам 1965 год."""
+        self.assertEqual(photo_info.year_range("Иван_до1965.jpg", 1965, NOTHING), (None, 1965))
+
     def test_date_in_name(self):
         self.assertEqual(photo_info.year_range("Анна_1985-08-02_у-реки.jpg", 1985, NOTHING), (1985, 1985))
 

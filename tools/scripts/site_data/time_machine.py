@@ -372,18 +372,18 @@ class TimeMachine:
                 out["until"] = max((born or min(seen)) + OLD, last, out.get("likely", 0))
         if not born and seen:
             out["seen"] = [min(seen), max(seen)]
-        photos = [{"url": u, **({"year": y} if y else {}), **({"approx": True} if y and rough else {}), **({"box": box} if box else {})}
-                  for u, y, rough, box in self.ex.extras.portraits(p.id)]
+        photos = [{"url": u, **(w.fields() if w else {}), **({"box": box} if box else {})}
+                  for u, w, box in self.ex.extras.portraits(p.id)]
         return {**out, **{k: v for k, v in (("places", places), ("moves", moves), ("events", events), ("photos", photos),
                                                  ("shots", self._shots(p, exact))) if v}}
 
     def _shots(self, p, died):
         """Снимки с ним целиком, только из его жизни: место съёмки в наши дни и похороны — не о том, каким он был."""
         out = []
-        for url, year, rough, maybe in self.ex.extras.shots(p.id):
-            if year >= (_born_card(p) or 0) and (not died or year <= died):
-                about = then(self.ex.text((self.ex.extras.photo_info(url) or {}).get("caption", "")), year + 5 if rough else year)
-                out.append({"url": url, "year": year, **({"approx": True} if rough else {}), **({"unsure": True} if maybe else {}),
+        for url, w, maybe in self.ex.extras.shots(p.id):
+            if (w.hi or w.year) >= (_born_card(p) or 0) and (not died or (w.lo or w.year) <= died):
+                about = then(self.ex.text((self.ex.extras.photo_info(url) or {}).get("caption", "")), w.hi or w.year)
+                out.append({"url": url, **w.fields(), **({"unsure": True} if maybe else {}),
                             **({"text": _brief(about)} if about else {})})
         return out
 

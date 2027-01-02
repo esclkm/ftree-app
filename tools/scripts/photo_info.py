@@ -300,7 +300,7 @@ def year_range(name: str, y: int, inf: dict | None = None) -> tuple[int | None, 
             last = ten // 100 * 100 + int(m[1]) if m[1] else ten
             return ten, max(last, ten) + 9
         return y - ROUGH, y + ROUGH
-    if re.search(rf"(?<!\w)(?:до|не поз(?:же|днее)|(?<!не )раньше)\s+{y}(?!\d)", text, re.I):
+    if re.search(rf"(?<!\w)(?:до|не поз(?:же|днее)|(?<!не )раньше)\s*{y}(?!\d)", text, re.I):
         return None, y
     if re.search(rf"(?<!\w)(?:после|не раньше|с)\s+{y}(?!\d)", text, re.I):
         return y, None

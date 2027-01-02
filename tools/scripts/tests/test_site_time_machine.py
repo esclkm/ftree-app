@@ -14,6 +14,7 @@ import cards  # noqa: E402
 import dates  # noqa: E402
 import paths  # noqa: E402
 from cards.model import Fact, Person, Place, State, Tree  # noqa: E402
+from _photo_dates import AGES, RECORD, When  # noqa: E402
 from site_data import export, time_machine  # noqa: E402
 from site_data.time_machine import _brief, then  # noqa: E402
 
@@ -205,7 +206,7 @@ class Portraits(unittest.TestCase):
         d = {"f": {"media": [f"[[{n}]]" for n in media], **card_fields}}
         with mock.patch.dict(site_export.by_id, {"a": d}), \
                 mock.patch.object(site_export, "photo", lambda m: f"media/{m.strip('[]')}" if m else None):
-            return ex.portraits("a")
+            return [(u, w and w.label, box) for u, w, box in ex.portraits("a")]
 
     def test_private_photo_never_gets_in(self):
         """Закрыт паролем — нет ни снимка, ни его адреса; закрыт оригинал — нет и вырезанного из него лица."""
@@ -214,9 +215,9 @@ class Portraits(unittest.TestCase):
         self.assertEqual(self.urls([names[1]], private=[names[1]], avatar="[[лицо.jpg]]", avatar_from=f"[[{names[1]}]]"), [])
 
     def test_year_and_box(self):
-        self.assertEqual(self.urls(["Иван-Ясенев_портрет_1931.jpg"]), [("/media/Иван-Ясенев_портрет_1931.jpg", 1931, False, None)])
+        self.assertEqual(self.urls(["Иван-Ясенев_портрет_1931.jpg"]), [("/media/Иван-Ясенев_портрет_1931.jpg", "1931", None)])
         group = "Ясеневы_застолье_1950-е.jpg"
-        self.assertEqual(self.urls([group], faces={group: [("a", [.1, .1, .2, .2], 0)]}), [(f"/media/{group}", 1955, True, [.1, .1, .2, .2])])
+        self.assertEqual(self.urls([group], faces={group: [("a", [.1, .1, .2, .2], 0)]}), [(f"/media/{group}", "1950-е", [.1, .1, .2, .2])])
 
     def shots(self, media, private=()):
         import site_export
@@ -224,19 +225,21 @@ class Portraits(unittest.TestCase):
         ex.private = {f"/media/{n}" for n in private}
         d = {"f": {"media": [f"[[{n}]]" for n in media]}}
         with mock.patch.dict(site_export.by_id, {"a": d}), mock.patch.object(site_export, "photo", lambda m: f"media/{m.strip('[]')}" if m else None):
-            return ex.shots("a")
+            return [(u, w.label, maybe) for u, w, maybe in ex.shots("a")]
 
     def test_whole_shots(self):
         """Снимок с годом берём и без отмеченного лица; «вероятно» — с пометкой; закрытый, могила, документ и без года — никогда."""
         names = ["Иван-Ясенев_на-море_1968-09.jpg", "Иван-Ясенев-вероятно_у-дома_1950-е.jpg", "Иван-Ясенев_в-саду_1970.jpg", "Иван-Ясенев_могила_1990.jpg", "Иван-Ясенев_в-саду.jpg",
                  "Иван-Ясенев_фото-удостоверение_1984.jpg"]
-        self.assertEqual(self.shots(names, private=[names[2]]), [("/media/" + names[1], 1955, True, True), ("/media/" + names[0], 1968, False, False)])
+        self.assertEqual(self.shots(names, private=[names[2]]), [("/media/" + names[1], "1950-е", True), ("/media/" + names[0], "1968", False)])
 
     def test_shots_only_from_his_life(self):
         class Extras(export.Extras):
             def shots(self, pid):
-                return [("/media/a.jpg", 1890, False, False), ("/media/b.jpg", 1930, True, True), ("/media/c.jpg", 2026, False, False)]
-        self.assertEqual(Folk(Extras()).add("a", "1900", "1970").time("a")["shots"], [{"url": "/media/b.jpg", "year": 1930, "approx": True, "unsure": True}])
+                return [("/media/a.jpg", When(1890, 1890, 1890, RECORD), False), ("/media/b.jpg", When(1930, 1936, 1933, AGES), True),
+                        ("/media/c.jpg", When(2026, 2026, 2026, RECORD), False)]
+        self.assertEqual(Folk(Extras()).add("a", "1900", "1970").time("a")["shots"],
+                         [{"url": "/media/b.jpg", "year": 1933, "from": 1930, "to": 1936, "approx": True, "guess": True, "unsure": True}])
 
     def test_not_his_face(self):
         group = "Ясеневы_застолье_1950.jpg"
@@ -254,7 +257,7 @@ class Portraits(unittest.TestCase):
 
     def test_cut_out_face_replaces_the_photo(self):
         n = "Иван-Ясенев_портрет_1931.jpg"
-        self.assertEqual(self.urls([n], avatar="[[лицо.jpg]]", avatar_from=f"[[{n}]]"), [("/media/лицо.jpg", 1931, False, None)])
+        self.assertEqual(self.urls([n], avatar="[[лицо.jpg]]", avatar_from=f"[[{n}]]"), [("/media/лицо.jpg", "1931", None)])
 
 
 class Switch(unittest.TestCase):

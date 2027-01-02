@@ -37,6 +37,7 @@ from PIL import Image, ImageFile, ImageOps
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _photo_dates  # noqa: E402 — когда сделан снимок
 import media  # noqa: E402 — виды файлов (VIDEO_EXT) и где ffmpeg
 import photo_groups  # noqa: E402 — снимки одной съёмки и одного события — подряд
 import destinations  # noqa: E402 — куда выкладывать (ftree.toml, [[site.target]])
@@ -620,6 +621,10 @@ gal_note|Под вопросом|Wątpliwości|Dudas|Open question
 photo_from|Откуда подпись|Skąd podpis|Origen del pie de foto|Caption from
 photo_legend|🟢 сказано прямо · 🟡 понято из разговора, не наверняка · ❓ не сказано|🟢 powiedziane wprost · 🟡 wynika z rozmowy, niepewne · ❓ nie powiedziano|🟢 dicho directamente · 🟡 deducido de la conversación, no seguro · ❓ no se dijo|🟢 said directly · 🟡 inferred from the conversation, not certain · ❓ not said
 gal_photos_n|{0} фото|{0} zdjęć|{0} fotos|{0} photos
+ph_taken|Когда снято|Kiedy zrobiono|Cuándo se tomó|When taken
+ph_guess|примерно: по возрасту людей, соседним кадрам или виду снимка|w przybliżeniu: według wieku osób, sąsiednich ujęć lub wyglądu zdjęcia|aproximado: por la edad de las personas, otras tomas o el aspecto de la foto|approximate: judged by people's ages, other shots or the look of the photo
+ph_until|до {0}|do {0}|hasta {0}|until {0}
+ph_after|после {0}|po {0}|después de {0}|after {0}
 gal_decade|{0}-е|lata {0}.|años {0}|{0}s
 gal_videos_n|Видео: {0}|Filmy: {0}|Vídeos: {0}|Videos: {0}
 gal_noyear|Год неизвестен|Rok nieznany|Año desconocido|Year unknown
@@ -1101,6 +1106,7 @@ tm_fate|судьба в эти годы неизвестна|losy w tych latach 
 tm_likely_m|предположительно ещё жив: точной записи нет|przypuszczalnie jeszcze żył: brak pewnego zapisu|probablemente aún vivía: no hay registro seguro|presumably still alive: no firm record
 tm_likely_f|предположительно ещё жива: точной записи нет|przypuszczalnie jeszcze żyła: brak pewnego zapisu|probablemente aún vivía: no hay registro seguro|presumably still alive: no firm record
 tm_photo_year|снимок {0} года|zdjęcie z {0} roku|foto de {0}|photo from {0}
+tm_photo_years|снимок: {0}|zdjęcie: {0}|foto: {0}|photo: {0}
 tm_photo_undated|год снимка неизвестен|rok zdjęcia nieznany|año de la foto desconocido|photo year unknown
 tm_not_here|За эти годы о человеке ничего сказать нельзя — выберите другие|O tych latach nic nie można powiedzieć — wybierz inne|No se puede decir nada de estos años; elija otros|Nothing can be said about these years — pick others
 tm_basis_card|Год рождения в источнике примерный|Rok urodzenia w źródle jest przybliżony|El año de nacimiento en la fuente es aproximado|The birth year in the source is approximate
@@ -2057,9 +2063,9 @@ class SiteExtras(export.Extras):
             if any(r["path"] == p for r in (*a["photos"], *out)):  # уже взят по files или folders
                 continue
             inf = photo_info.info(n, p) or {}
-            y = photo_info.year(n, inf)
+            w = _photo_dates.when(n)
             r = photo_record(p, {}, a)
-            out.append({**r, "year": y or year(a["info"].get("year")), "year_txt": f"{'ок. ' if photo_info.year_is_rough(n, y, inf) else ''}{y}" if y else "",
+            out.append({**r, "year": w.year if w else year(a["info"].get("year")), "year_txt": w.label if w else "",
                         "desc": inf.get("caption") or r["desc"], "era_place": None})
         return out
 
@@ -2224,7 +2230,7 @@ class SiteExtras(export.Extras):
 
     def media(self, pid, by_year=True):
         """Фото человека. by_year — по году снимка, от ранних к поздним, чтобы возраст на снимках не прыгал
-        (photo_info.year: опись «Где и когда», имя файла, «около …»); без года — в конце, в порядке карточки. Одна съёмка и одно событие — подряд
+        (_photo_dates.when: слово владельца, опись «Где и когда», имя файла, оценка); без года — в конце, в порядке карточки. Одна съёмка и одно событие — подряд
         (photo_groups.toml): снимок без года тогда стоит со своими."""
         ms = as_list(by_id[pid]["f"].get("media"))
         return self._photos(ms, by_year) + self._videos(ms)
@@ -2268,6 +2274,12 @@ class SiteExtras(export.Extras):
             self._faces = {"/" + u: rows for f, rows in photo_faces.for_site().items() if (u := photo(f))}
         return self._faces.get(url, [])
 
+    def photo_when(self, url):
+        """Когда снято — если это решено или оценено (photo_dates.tsv): записанное в описи и так видно в её строке."""
+        self.photo_info(url)
+        w = _photo_dates.when(self._shot_names[url]) if url in self._shot_names else None
+        return None if not w or w.basis == _photo_dates.RECORD and not w.why else w   # why — записано не у этого файла, а у другого того же кадра
+
     def photo_info(self, url):
         if not hasattr(self, "_info"):  # опись, выгрузка дерева, метки jpg — для снимков из карточек людей (photo_info.py)
             import photo_info
@@ -2278,6 +2290,7 @@ class SiteExtras(export.Extras):
                         n = N(link_target(m))
                         names.setdefault("/" + u, (n, media_index.get(n)))
             got = photo_info.tags([p for _, p in names.values() if p])
+            self._shot_names = {u: n for u, (n, _) in names.items()}
             self._info = {u: photo_info.info(n, p, got.get(Path(N(str(p))), []) if p else [])
                           for u, (n, p) in names.items()}
         return self._info.get(url)
@@ -2330,7 +2343,6 @@ class SiteExtras(export.Extras):
         return era_at(self.place_stem[place_id], y)[0]
 
     def portraits(self, pid):
-        import photo_info
         f = by_id[pid]["f"]
         out = {}
         for m in as_list(f.get("media")):
@@ -2339,24 +2351,21 @@ class SiteExtras(export.Extras):
                 continue
             box = next((b for i, b, _ in self.photo_faces("/" + u) if i == pid), None)
             if box or (PORTRAIT.search(name) and not self.photo_faces("/" + u)):  # без рамки — только одиночный портрет
-                y = photo_info.year(name)
-                out[name] = ("/" + u, y, photo_info.year_is_rough(name, y), box)
+                out[name] = ("/" + u, _photo_dates.when(name), box)
         # лицо, вырезанное для кружка (avatar.py), — вместо снимка, из которого вырезано: год тот же
         origin = N(link_target(f.get("avatar_from") or ""))
         a = self.avatar(pid)
         if f.get("avatar") and origin and a and not a[1] and not NOT_A_FACE.search(origin + a[0]):
-            y = photo_info.year(origin)
-            out[origin] = (a[0], y, photo_info.year_is_rough(origin, y), None)
+            out[origin] = (a[0], _photo_dates.when(origin), None)
         cut = a and a[0]   # среди снимков без года первым — выбранное для кружка лицо
-        return sorted(out.values(), key=lambda x: (x[1] is None, x[1] or 0, x[0] != cut, x[0]))
+        return sorted(out.values(), key=lambda x: (x[1] is None, x[1].year if x[1] else 0, x[0] != cut, x[0]))
 
     def shots(self, pid):
-        import photo_info
         out = []
         for name in dict.fromkeys(N(link_target(m)) for m in as_list(by_id[pid]["f"].get("media"))):
-            if not NOT_A_SHOT.search(name) and (u := photo(name)) and "/" + N(u) not in self.private and (y := photo_info.year(name)):
-                out.append(("/" + u, y, photo_info.year_is_rough(name, y), bool(MAYBE.search(name))))
-        return sorted(out, key=lambda x: (x[1], x[0]))
+            if not NOT_A_SHOT.search(name) and (u := photo(name)) and "/" + N(u) not in self.private and (w := _photo_dates.when(name)):
+                out.append(("/" + u, w, bool(MAYBE.search(name))))
+        return sorted(out, key=lambda x: (x[1].year, x[0]))
 
     def stats(self, pid):
         return by_id[pid]["st"]

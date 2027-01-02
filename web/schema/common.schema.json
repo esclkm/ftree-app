@@ -281,6 +281,34 @@
       ],
       "additionalProperties": false
     },
+    "Taken": {
+      "type": "object",
+      "properties": {
+        "year": {
+          "description": "Одно число, для порядка; у промежутка — середина.",
+          "type": "integer"
+        },
+        "from": {
+          "description": "Год не точный: не раньше.",
+          "type": "integer"
+        },
+        "to": {
+          "description": "Год не точный: не позже.",
+          "type": "integer"
+        },
+        "approx": {
+          "const": true
+        },
+        "guess": {
+          "description": "Нигде не записано — оценила программа.",
+          "const": true
+        }
+      },
+      "required": [
+        "year"
+      ],
+      "additionalProperties": false
+    },
     "Media": {
       "description": "Фото, видео, скан, аудио или PDF. Закрытый (private) файл без входа не отдаётся — показываем заглушку, а не битую ссылку.",
       "type": "object",
@@ -316,6 +344,10 @@
             "audio",
             "pdf"
           ]
+        },
+        "taken": {
+          "description": "Когда снято, если это сказал владелец дерева или оценила программа (rodo photo-dates). Записанное в описи — в details.",
+          "$ref": "#/$defs/Taken"
         },
         "caption": {
           "$ref": "#/$defs/LangText"

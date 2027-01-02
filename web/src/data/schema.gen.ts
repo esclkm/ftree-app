@@ -640,6 +640,7 @@ export interface Media {
   width?: number;
   height?: number;
   kind: "photo" | "video" | "scan" | "audio" | "pdf";
+  taken?: Taken;
   caption?: LangText;
   /**
    * Всё остальное, что известно о снимке (photo_info.py): колонки строки описи 00_ОПИСЬ («Кто», «Где и когда»…), подписи из выгрузки дерева и метки внутри jpg. Значение — Markdown со ссылками [подпись](person:номер).
@@ -682,6 +683,25 @@ export interface Media {
      */
     body?: [number, number, number, number];
   }[];
+}
+export interface Taken {
+  /**
+   * Одно число, для порядка; у промежутка — середина.
+   */
+  year: number;
+  /**
+   * Год не точный: не раньше.
+   */
+  from?: number;
+  /**
+   * Год не точный: не позже.
+   */
+  to?: number;
+  approx?: true;
+  /**
+   * Нигде не записано — оценила программа.
+   */
+  guess?: true;
 }
 export interface Document {
   title: string;
@@ -1621,9 +1641,15 @@ export interface TimeShot {
   url: string;
   year: Year;
   /**
-   * Год примерный: плюс-минус пять лет.
+   * Год примерный: между from и to.
    */
   approx?: true;
+  from?: Year;
+  to?: Year;
+  /**
+   * Год нигде не записан — оценила программа: по возрасту людей, по той же съёмке, по виду снимка.
+   */
+  guess?: true;
   /**
    * Он ли на снимке — под вопросом.
    */
@@ -1640,6 +1666,12 @@ export interface TimePhoto {
    * Год примерный: «1960-е», «ок. 1965».
    */
   approx?: true;
+  from?: Year;
+  to?: Year;
+  /**
+   * Год нигде не записан — оценила программа: по возрасту людей, по той же съёмке, по виду снимка.
+   */
+  guess?: true;
   /**
    * Лицо этого человека: доли снимка [x1, y1, x2, y2].
    *

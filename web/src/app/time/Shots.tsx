@@ -7,6 +7,7 @@ import {useT} from '../i18n'
 import {useLightbox} from '../Lightbox'
 import {Md} from '../Md'
 import {PhotoGrid} from '../pages/Gallery'
+import {shotYear} from '../shotYear'
 import type {Lookup} from '../useIndex'
 import {shotsIn, type Years} from './time'
 
@@ -17,7 +18,7 @@ const PAD = 5, VIEWS = 6, FIRST = 12
 export function Shots({people, w, name, onPerson, inside}: {people: TimePerson[]; w: Years; name: (id: Id) => string; onPerson?: (id: Id) => void; inside?: boolean}) {
   const t = useT(), open = useLightbox(), [all, setAll] = useState(false), rows = shotsIn(people, w)
   if (!rows.length || (!inside && rows[0].near > 0)) return null
-  const year = (x: typeof rows[number]) => (x.shot.approx ? '≈ ' : '') + x.shot.year
+  const year = (x: typeof rows[number]) => shotYear(x.shot, t)
   const big = rows.map(x => ({src: x.shot.url, caption: <>{year(x)} · {x.ids.map(name).join(', ')}{x.shot.unsure && ` (${t('tm_shot_maybe')})`}{x.shot.text && <> · <Md text={x.shot.text} /></>}</>}))
   const title = t(rows[0].near > 0 ? 'tm_shots_near' : 'tm_shots')
   const list = <><ul className="tm-shots">{(all ? rows : rows.slice(0, FIRST)).map((x, i) => <li key={x.shot.url}>

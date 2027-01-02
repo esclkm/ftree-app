@@ -45,6 +45,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import _photo_dates
 import _photo_decided as decided
 import paths
 import photo_faces
@@ -455,7 +456,7 @@ def collect(where: dict[str, Path], owners: dict[str, set[str]], ids: dict[str, 
                 continue
         out.append({"id": pid, "file": name, "path": f, "twins": others_of, "title": text["what"], "collection": row["collection"] if row else "",
                     "who": cell(row, "кто"), "when": text["when"], "where": text["where"], "question": question, "ask": ask, "both": joined(row, entry), "people": people, "others": others,
-                    "year": photo_info.year(name),
+                    "year": _photo_dates.year(name),
                     "state": "done" if done else "todo" if faceless or (doubt and not people) else "guess" if doubt or guess else "place"})
     if detect:
         save(reg)

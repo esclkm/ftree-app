@@ -157,6 +157,16 @@ class Watching(unittest.TestCase):
         self.assertEqual(self.answers(), {"renamed.jpg": "known"})
         self.assertEqual((pw.waiting(pw.load()), self.told), ([], []))
 
+    def test_new_without_a_year_waits_through_batches(self):
+        """Новый снимок без года — в сводке и в status; следующая пачка его не вытесняет; с годом в имени — не ждёт."""
+        self.put("other", "other.jpg")
+        pw.cmd_run()
+        self.assertIn("новые фото без года: 1", pw.note())
+        self.put("third", "third_1965.jpg")
+        pw.cmd_run()
+        self.assertEqual([Path(f).name for f in pw.undated(pw.load())], ["other.jpg"])
+        self.assertIn("Новые без года: 1", self.quiet(pw.cmd_status))
+
     def test_quiet_when_nothing_repeats(self):
         """Новое, точная копия и нечитаемый файл — без уведомления; нечитаемый не мешает остальным."""
         self.put("other", "other.jpg")
