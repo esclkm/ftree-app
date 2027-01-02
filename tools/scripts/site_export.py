@@ -43,7 +43,7 @@ import destinations  # noqa: E402 — куда выкладывать (ftree.tom
 import paths  # noqa: E402
 import dates  # noqa: E402
 import cards  # noqa: E402
-from cards import notes  # noqa: E402
+from cards import notes, other_names  # noqa: E402
 import tr_store  # noqa: E402 — переводы мест, фактов и фото
 from cards.places import text_of as place_text_of  # noqa: E402
 from cards.notes import N, as_list, link_target, year  # noqa: E402,F401 — ими пользуются и другие скрипты (import site_export as b)
@@ -94,7 +94,7 @@ no_address, no_address_name, no_address_html = _privacy.text, _privacy.file_name
 for d in people.values():
     d["id"] = d["f"]["cr_id"]
     d["name"] = str(d["f"].get("name") or d["stem"])
-    d.update(person_names(d["name"], as_list(d["f"].get("aliases"))))
+    d.update(person_names(d["name"], as_list(d["f"].get("aliases")), other_names.site(d["name"], d["f"])))
 for d in places.values():
     d["id"] = d["f"]["cr_id"]
     d.update(place_names(no_address(str(d["f"].get("name") or d["stem"]))))
@@ -473,6 +473,19 @@ born_f|Родилась|Urodziła się|Nació|Born
 died_m|Умер|Zmarł|Falleció|Died
 died_f|Умерла|Zmarła|Falleció|Died
 occupation|Занятие|Zajęcie|Ocupación|Occupation
+other_names|Другие имена|Inne imiona|Otros nombres|Other names
+on_russian|по-русски|po rosyjsku|en ruso|in Russian
+on_latin|латиницей|alfabetem łacińskim|en alfabeto latino|in Latin script
+on_passport|в паспорте|w paszporcie|en el pasaporte|in the passport
+on_polish|по-польски|po polsku|en polaco|in Polish
+on_spanish|по-испански|po hiszpańsku|en español|in Spanish
+on_belarusian|по-белорусски|po białorusku|en bielorruso|in Belarusian
+on_english|по-английски|po angielsku|en inglés|in English
+on_married|фамилия по мужу|nazwisko po mężu|apellido de casada|married name
+on_former|прежняя запись|poprzedni zapis|escritura anterior|earlier spelling
+on_maiden|девичья фамилия|nazwisko panieńskie|apellido de soltera|maiden name
+on_home|дома|w domu|en casa|at home
+on_spelling|другое написание|inna pisownia|otra escritura|other spelling
 about|Сведения|Dane|Datos|Details
 family|Семья|Rodzina|Familia|Family
 father|Отец|Ojciec|Padre|Father

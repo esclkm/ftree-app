@@ -13,9 +13,9 @@ export function PersonSearch({people, placeholder, onPick, autoFocus, onWords, w
 }) {
   const [text, setText] = useState('')
   const [cur, setCur] = useState(0)
-  // одна строка для поиска на человека: все записи имени и годы
+  // одна строка для поиска на человека: все записи имени, другие имена и годы
   // слова запроса — в любом порядке («Ясенев Иван» = «Иван Ясенев»), см. nameSearch.ts
-  const index = useMemo(() => people.map(p => ({p, names: [p.data.ru, p.data.en, p.data.pl, p.data.es].filter(Boolean) as string[]})), [people])
+  const index = useMemo(() => people.map(p => ({p, names: [p.data.ru, p.data.en, p.data.pl, p.data.es, ...(p.data.also ?? [])].filter(Boolean) as string[]})), [people])
   const words = queryWords(text)
   const found = index.filter(x => matchesName([...x.names, x.p.data.life], words))
     .map(x => ({p: x.p, r: nameRank(x.names, words)})).sort((a, b) => a.r - b.r)  // начало имени или фамилии — выше

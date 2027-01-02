@@ -46,6 +46,23 @@
             "type": "string"
           }
         },
+        "other": {
+          "description": "Все имена, кроме главного, с видом — как «Other names» на FamilySearch (cards/other_names.py, shown).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": ["latin", "passport", "polish", "spanish", "belarusian", "english", "married", "former", "maiden", "home", "spelling"]
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "name"],
+            "additionalProperties": false
+          }
+        },
         "surname_inferred": {
           "description": "Фамилия выведена, а не взята из документа.",
           "type": "boolean"

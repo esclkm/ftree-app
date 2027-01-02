@@ -32,7 +32,7 @@ import re
 import sys
 from datetime import date
 
-from cards import kinship
+from cards import kinship, other_names
 from cards.tree import load
 from myheritage_update import split_name, write_ged
 from paths import TREE_DATA, tree_conf
@@ -197,7 +197,7 @@ def write(T, take, skip, branch, head):
         p = T.people[pid]
         given, surname = split_name(p.name) or (p.name, "")
         L += [f"0 {xref[pid]} INDI", f"1 NAME {given} /{surname}/", f"2 GIVN {given}", f"2 SURN {surname}"]
-        for a in (a for a in p.fm.get("aliases") or [] if alias_ok(a, given_names)):
+        for a in dict.fromkeys(a for a in [*other_names.forms(p.name, p.fm), *(p.fm.get("aliases") or [])] if alias_ok(a, given_names)):
             ga = split_name(a)
             if ga and f"{ga[0]} {ga[1]}" != f"{given} {surname}":
                 L += [f"1 NAME {ga[0]} /{ga[1]}/", "2 TYPE aka"]

@@ -20,6 +20,7 @@ import math
 import re
 
 import dates
+from cards import other_names
 from cards.notes import as_list, link_target
 from cards.houses import states_in, years_of
 from cards.kinship import ROOT as HOME_GEDCOM, levels as kinship_levels
@@ -256,7 +257,8 @@ class Export:
                                [p.name for p in tree.places.values() if p.fm.get("address_public")])
         self.text = Text(tree, self.privacy, self.extras.media_url, self.extras.note)
         clean = self.text.clean
-        self.person_names = {p.id: self.extras.names(p.id) or person_names(p.name, as_list(p.fm.get("aliases")))
+        self.person_names = {p.id: self.extras.names(p.id) or person_names(
+                                 p.name, as_list(p.fm.get("aliases")), other_names.site(p.name, p.fm))
                              for p in tree.people.values()}
         # название латиницей — побуквенно; описательное («хата Прокопа до войны») — переводом из карточки: name_pl, name_es, name_en
         self.place_names = {p.id: {**place_names(clean(p.name)), **{k[5:]: clean(str(p.fm[k])) for k in ("name_en", "name_pl", "name_es")
@@ -325,6 +327,7 @@ class Export:
             "names": _drop_empty({"display": self.person_names[p.id],
                                   "home": [clean(x) for x in as_list(f.get("home_names"))],
                                   "aliases": [clean(x) for x in as_list(f.get("aliases"))],
+                                  "other": [{"type": k, "name": clean(x)} for k, x in other_names.shown(p.name, f, self.person_names[p.id]["ru"])],
                                   "surname_inferred": bool(f.get("surname_inferred")) or None}),
             "sex": p.sex,
             "born": _drop_empty({"date": date_json(p.born), "place": p.birth_place}),
@@ -683,7 +686,8 @@ class Export:
         return {
             "schema": "index/1", "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "start": start,
-            "people": [_drop_empty({"id": p.id, "slug": self.slugs[p.id], "names": self.person_names[p.id], "sex": p.sex,
+            "people": [_drop_empty({"id": p.id, "slug": self.slugs[p.id], "names": self.person_names[p.id],
+                                    "also": [self.text.clean(x) for _, x in other_names.shown(p.name, p.fm, self.person_names[p.id]["ru"])], "sex": p.sex,
                                     "life": self.life[p.id], "lineage": [str(x) for x in as_list(p.fm.get("lineage"))],
                                     "parents": p.father + p.mother, "spouses": p.spouses, "children": p.children,
                                     "avatar": (a[0] if (a := self.extras.avatar(p.id)) and not a[1] else None),

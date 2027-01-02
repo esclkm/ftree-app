@@ -7,7 +7,7 @@ import {useCallback, useEffect, useMemo, useState} from 'react'
 import {Link, Navigate, useParams, useSearchParams} from 'react-router'
 import type {WhoFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
-import {matchesName, queryWords} from '../../nameSearch'
+import {allNames, matchesName, queryWords} from '../../nameSearch'
 import {useSenderQuery, useWhoQuery} from '../api'
 import {nameIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
@@ -53,7 +53,7 @@ function useFilter(photos: WhoPhoto[] | undefined, ix: Lookup | undefined, galle
   return {f, q, c, set, shown, query: sp.toString() ? `?${sp.toString()}` : ''}
 }
 const textOf = (p: WhoPhoto, ix: Lookup | undefined): string[] => [...[p.title, p.who, p.when, p.where].map(plainText),
-  ...[...p.people.map(x => x.person), ...(p.others ?? [])].flatMap(id => { const x = id && ix?.people.get(id); return x ? Object.values(x.names) : [] })]
+  ...[...p.people.map(x => x.person), ...(p.others ?? [])].flatMap(id => { const x = id && ix?.people.get(id); return x ? allNames(x) : [] })]
 
 export function WhoList() {
   const t = useT(), href = useLinks(), {photos, done, colls, ix, isError} = useWho(), answers = useAppSelector(s => s.who)

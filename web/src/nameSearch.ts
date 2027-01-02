@@ -9,6 +9,9 @@
 export const fold = (s: string): string =>
   s.toLowerCase().replace(/ё/g, 'е').replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '')
 
+/** Все записи имени человека из data/index.json: на языках сайта и другие имена (домашние, прежние, по мужу) */
+export const allNames = (p: {names: object; also?: string[]}): string[] => [...Object.values(p.names) as string[], ...(p.also ?? [])]
+
 /** Слова запроса (пусто — запроса нет). */
 export const queryWords = (q: string): string[] => fold(q).split(/[\s,]+/).filter(Boolean)
 
@@ -38,8 +41,11 @@ export function swapLayout(word: string): string {
   return out === word ? '' : fold(out)
 }
 
+/** Скелеты слова: «ch» латиницей — это «ч» или, по-польски, «х» («Charak» — «Харак») */
+const bothWays = (word: string): string[] => [...new Set([skeleton(word), skeleton(word.toLowerCase().replace(/ch/g, 'h'))])]
+
 /** Скелеты всех слов имени — для сравнения с началом слова */
-const skeletons = (texts: readonly string[]): string[] => texts.flatMap(t => fold(t).split(/[\s(),–-]+/)).map(skeleton).filter(Boolean)
+const skeletons = (texts: readonly string[]): string[] => texts.flatMap(t => fold(t).split(/[\s(),–-]+/)).flatMap(bothWays).filter(Boolean)
 
 /** Слово запроса нашлось: прямо (внутри строки), в другой раскладке или по скелету — с начала слова имени.
  *  Скелет — только если в слове запроса хотя бы две согласные: иначе «ан» нашёл бы половину дерева. */
@@ -47,7 +53,7 @@ function wordFound(w: string, key: string, skels: () => string[]): boolean {
   if (key.includes(w)) return true
   const sw = swapLayout(w)
   if (sw && key.includes(sw)) return true
-  return [w, sw].some(x => { const s = x && skeleton(x); return !!s && s.length >= 2 && skels().some(n => n.startsWith(s)) })
+  return [w, sw].filter(Boolean).flatMap(bothWays).some(s => s.length >= 2 && skels().some(n => n.startsWith(s)))
 }
 
 /** Подходит ли человек: каждое слово запроса есть хоть в одной из его строк (записи имени, годы). */

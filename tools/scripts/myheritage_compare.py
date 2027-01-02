@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 import tree as T  # noqa: E402
+from cards import other_names  # noqa: E402
 from cards.tree import load  # noqa: E402
 from myheritage_plan import COUNTRY, LAT, norm, place_text, same_place, site_no  # noqa: E402
 
@@ -49,7 +50,7 @@ def key(s):
 
 
 def names_of(p):
-    out = [p.name] + list(p.fm.get("aliases") or [])
+    out = [p.name] + list(p.fm.get("aliases") or []) + other_names.forms(p.name, p.fm)
     if p.fm.get("maiden_name"):
         out.append(f"{p.name.split()[0]} {p.fm['maiden_name']}")
     return out

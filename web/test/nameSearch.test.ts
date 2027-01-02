@@ -1,6 +1,6 @@
 // Поиск по имени: слова в любом порядке, ё = е, надстрочные знаки не важны
 import {describe, expect, it} from 'vitest'
-import {matchesName, nameRank, queryWords} from '../src/nameSearch'
+import {allNames, matchesName, nameRank, queryWords} from '../src/nameSearch'
 
 const prokop = ['Прокоп Ясенев', 'Prokop Yasenev', 'Prokop Jasieniew', '1935–~1947']
 
@@ -36,7 +36,7 @@ describe('любой язык и запись', () => {
     expect(matchesName(hleb, queryWords('Hleb Karaško'))).toBe(true)
     expect(matchesName(['Клёна Борисова'], queryWords('Barysava Klyona'))).toBe(true)
     expect(matchesName(['Прокоп Ракитин'], queryWords('Prakop'))).toBe(true)
-    expect(matchesName(['Иван Харак'], queryWords('Charak'))).toBe(false)  // польское ch = х — пока не умеем
+    expect(matchesName(['Иван Харак'], queryWords('Charak'))).toBe(true)  // польское ch = х
     expect(matchesName(['Иван Харак'], queryWords('Kharak Ivan'))).toBe(true)
   })
   it('не та раскладка', () => {
@@ -48,4 +48,22 @@ describe('любой язык и запись', () => {
     expect(matchesName(rakitin, queryWords('Карашко'))).toBe(false)
     expect(nameRank(rakitin, queryWords('Hfrbnby'))).toBe(3)
   })
+})
+
+describe('другие имена (also)', () => {
+  const find = (p: {names: object; also?: string[]}, q: string) => matchesName(allNames(p), queryWords(q))
+  const ivan = {names: {ru: 'Иван Ясенев', en: 'Ivan Jasieniew', pl: 'Jan Jasieniew', es: 'Juan Jasieniew'},
+    also: ['Jasieniew', 'Ivanko Jasieniew', 'дед Ваня', 'Дубняк']}
+  it('любая запись находит того же человека', () => {
+    for (const q of ['Иван', 'Ivanko', 'Иванко', 'Juan', 'Jan', 'Ваня', 'Ясенев', 'Jasieniew', 'Дубняк', 'Dubniak', 'Иван Jasieniew'])
+      expect(find(ivan, q), q).toBe(true)
+    expect(find(ivan, 'Прокоп')).toBe(false)
+  })
+  it('польское ch — это х, в обе стороны', () => {
+    const agata = {names: {ru: 'Agata Chmara', en: 'Agata Chmara'}}
+    expect(find(agata, 'Хмара')).toBe(true)
+    expect(find({names: {ru: 'Агата Хмара'}}, 'Chmara')).toBe(true)
+    expect(find({names: {ru: 'Иван Чмара'}}, 'Chmara')).toBe(true)
+  })
+  it('польские буквы — и без значков', () => expect(find({names: {ru: 'Ewa Żółć'}}, 'Ewa Zolc')).toBe(true))
 })

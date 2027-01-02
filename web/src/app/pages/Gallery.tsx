@@ -3,7 +3,7 @@
 // (/gallery/<slug>). Поиск (?q=) — по названию и описанию альбома, людям, месту и подписям снимков; во вкладке «Дома» — по
 // дому и городу.
 import {useCallback, useEffect, useMemo} from 'react'
-import {matchesName, queryWords} from '../../nameSearch'
+import {allNames, matchesName, queryWords} from '../../nameSearch'
 import {Link, NavLink, useParams, useSearchParams} from 'react-router'
 import type {GalleryFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
@@ -108,7 +108,7 @@ function albumHits(a: Album, words: string[], ix: Lookup | undefined, lang: Retu
   if (!words.length) return {ps, vs}
   const own = [...Object.values(a.names), ...Object.values(a.about ?? {}),
     ...(a.place && ix?.places.get(a.place) ? Object.values(ix.places.get(a.place)!.names) : []),
-    ...(a.people ?? []).flatMap(id => (ix?.people.get(id) ? Object.values(ix.people.get(id)!.names) : []))].map(x => plain(String(x)))
+    ...(a.people ?? []).flatMap(id => (ix?.people.get(id) ? allNames(ix.people.get(id)!) : []))].map(x => plain(String(x)))
   if (matchesName(own, words)) return {ps, vs}
   return {vs: vs.filter(v => matchesName([...own, ...Object.values(v.caption ?? {}).map(String), a.year ? String(a.year) : ''], words)), ps: ps.filter(p => { const l = trIn(p, lang)
     return matchesName([...own, ...[p.desc, l.desc, p.year_txt, l.whose, l.section, p.year ? String(p.year) : ''].map(x => plain(x ?? ''))], words) })}

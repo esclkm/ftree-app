@@ -44,7 +44,7 @@
 |---|---|
 | `id` | `cr_id` |
 | `identifiers.gedcom_id` | `gedcom_id` без `@` |
-| `names.display.ru` / `home` / `aliases` | `name` / `home_names` / `aliases` |
+| `names.display.ru` / `home` / `aliases` | `name` (на других языках — из `other_names`) / `home_names` / `aliases` |
 | `sex` | `sex`: `male` → `M`, `female` → `F` |
 | `born`, `died` | `born` + `birth_place`, `died` + `death_place` |
 | `relationships` | `father_id`, `mother_id`, `spouse_id`, `children_id` (номера, не имена) |
