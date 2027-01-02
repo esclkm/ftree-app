@@ -12,6 +12,8 @@ export interface Names { ru: string; en: string; pl: string; es?: string }
 export interface Stats { bio: boolean; texts: number; facts: number; fam: number; web: number; tree: number; pics: number; langs: string[] }
 
 export interface TreePersonData extends Names {
+  /** другие имена — только для поиска: прежняя запись, домашние, фамилия по мужу */
+  also?: string[]
   gender: Sex; slug: string; life: string; avatar: string; url: string; st: Stats
   /** номер брака родителей, от которого ребёнок; 0 — один брак */
   mar: number

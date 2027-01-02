@@ -7,15 +7,19 @@
     - "латинское: Jasieniew"            # одно слово — только фамилия, имя берётся из name: «Иван Jasieniew»
     - "испанское: Juan Jasieniew"       # имя целиком — как записано
     - "паспортное: Ivan Yaseneu"        # только по документу
+    - "прежнее: Иван Jasieniew"         # как было в name до замены — целиком
 
 Латинское имя показывает сайт на польском, испанском и английском, а MyHeritage получает его вместо русской фамилии —
-там человек уже записан так. Домашние имена («дед Прокоп») — в `home_names`, прочие написания — в `aliases`.
+там человек уже записан так. Профиль показывает все имена с видом, поиск сайта находит по любому (shown).
+Домашние имена («дед Прокоп») — в `home_names`, прочие написания — в `aliases`.
 """
 import re
 
 from .notes import N, as_list
 
-KINDS = ("латинское", "паспортное", "польское", "испанское", "белорусское", "английское", "по мужу")
+KINDS = ("латинское", "паспортное", "польское", "испанское", "белорусское", "английское", "по мужу", "прежнее")
+# вид на сайте (надпись — on_<код> в I18N_ROWS site_export.py)
+CODES = dict(zip(KINDS, ("latin", "passport", "polish", "spanish", "belarusian", "english", "married", "former")))
 CYR, LAT = re.compile("[А-Яа-яЁёІіЎў]"), re.compile("[A-Za-zÀ-ž]")
 # какое имя показать на языке сайта: своё, потом общее латинское, паспортное и остальные
 SITE = {"en": ("английское", "латинское", "паспортное", "испанское", "польское"),
@@ -43,7 +47,7 @@ def problems(fm):
             out.append(f"other_names «{x}» — нужно \"вид: имя\" в кавычках")
         elif kind not in KINDS:
             out.append(f"other_names «{x}» — вид только: {', '.join(KINDS)}")
-        elif kind not in ("белорусское", "по мужу") and CYR.search(text):
+        elif kind not in ("белорусское", "по мужу", "прежнее") and CYR.search(text):
             out.append(f"other_names «{x}» — {kind} пишется латиницей")
         elif re.search(r"[()\[\]?\d]", text):
             out.append(f"other_names «{x}» — только само имя, без пояснений")
@@ -72,6 +76,26 @@ def pick(name, fm, kinds):
 def site(name, fm):
     """Имена для языков сайта: {"en": "Иван Jasieniew", …} — только те, что есть в карточке."""
     return {lang: n for lang, kinds in SITE.items() if (n := pick(name, fm, kinds))}
+
+
+def shown(name, fm, title=None):
+    """Все имена, кроме главного, для профиля и поиска сайта: [(код вида, имя)] — из other_names, девичья фамилия,
+    домашние, другие написания. Повторы и одно слово из самого имени («Иван» у Ивана Ясенева) пропускаем.
+    title — как человек подписан на сайте по-русски, если не как в name («Ivan Jasieniew» → «Иван Ясенев»): name тогда —
+    тоже другое написание."""
+    title = str(title or name)
+    rows = [(CODES[k], t) for k, t in read(fm)]
+    if fm.get("maiden_name"):
+        rows.append(("maiden", N(str(fm["maiden_name"]))))
+    rows += [(code, N(str(x))) for code, key in (("home", "home_names"), ("spelling", "aliases")) for x in as_list(fm.get(key))]
+    rows.append(("spelling", N(str(name))))
+    seen, out = {title.lower(), *title.lower().split()}, []
+    for code, t in rows:
+        t = " ".join(t.split())
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append((code, t))
+    return out
 
 
 def myheritage(name, fm):

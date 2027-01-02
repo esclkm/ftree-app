@@ -327,6 +327,7 @@ class Export:
             "names": _drop_empty({"display": self.person_names[p.id],
                                   "home": [clean(x) for x in as_list(f.get("home_names"))],
                                   "aliases": [clean(x) for x in as_list(f.get("aliases"))],
+                                  "other": [{"type": k, "name": clean(x)} for k, x in other_names.shown(p.name, f, self.person_names[p.id]["ru"])],
                                   "surname_inferred": bool(f.get("surname_inferred")) or None}),
             "sex": p.sex,
             "born": _drop_empty({"date": date_json(p.born), "place": p.birth_place}),
@@ -685,7 +686,8 @@ class Export:
         return {
             "schema": "index/1", "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "start": start,
-            "people": [_drop_empty({"id": p.id, "slug": self.slugs[p.id], "names": self.person_names[p.id], "sex": p.sex,
+            "people": [_drop_empty({"id": p.id, "slug": self.slugs[p.id], "names": self.person_names[p.id],
+                                    "also": [self.text.clean(x) for _, x in other_names.shown(p.name, p.fm, self.person_names[p.id]["ru"])], "sex": p.sex,
                                     "life": self.life[p.id], "lineage": [str(x) for x in as_list(p.fm.get("lineage"))],
                                     "parents": p.father + p.mother, "spouses": p.spouses, "children": p.children,
                                     "avatar": (a[0] if (a := self.extras.avatar(p.id)) and not a[1] else None),

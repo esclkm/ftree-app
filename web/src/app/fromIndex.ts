@@ -8,7 +8,7 @@ export function treeFromIndex(ix: SiteIndex): TreePerson[] {
   return ix.people.map(p => ({
     id: p.id,
     data: {
-      gender: p.sex, ru: p.names.ru, en: p.names.en ?? p.names.ru, pl: p.names.pl ?? p.names.en ?? p.names.ru, es: p.names.es,
+      gender: p.sex, ru: p.names.ru, en: p.names.en ?? p.names.ru, pl: p.names.pl ?? p.names.en ?? p.names.ru, es: p.names.es, also: p.also,
       slug: p.slug, life: p.life, avatar: p.avatar ?? '', url: `/people/${p.slug}`,
       st: (p.stats as Stats | undefined) ?? NO_STATS, mar: p.marriage ?? 0,
       ini: p.initials ? {ru: p.initials.ru, en: p.initials.en ?? p.initials.ru, pl: p.initials.pl ?? p.initials.ru, es: p.initials.es} : null,

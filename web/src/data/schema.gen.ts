@@ -56,6 +56,10 @@ export interface SiteIndex {
     id: Id;
     slug: Slug;
     names: LangText;
+    /**
+     * Другие имена (other_names, девичья, домашние, написания) — только для поиска.
+     */
+    also?: string[];
     sex: "M" | "F";
     /**
      * Годы для подписи: «1902–1986», «1921–?».
@@ -230,6 +234,24 @@ export interface PersonFile {
      * Другие написания: в документах, у родни за границей.
      */
     aliases?: string[];
+    /**
+     * Все имена, кроме главного, с видом — как «Other names» на FamilySearch (cards/other_names.py, shown).
+     */
+    other?: {
+      type:
+        | "latin"
+        | "passport"
+        | "polish"
+        | "spanish"
+        | "belarusian"
+        | "english"
+        | "married"
+        | "former"
+        | "maiden"
+        | "home"
+        | "spelling";
+      name: string;
+    }[];
     /**
      * Фамилия выведена, а не взята из документа.
      */

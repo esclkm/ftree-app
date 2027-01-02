@@ -3,7 +3,7 @@ import {useEffect, useMemo, useState} from 'react'
 import {Link} from 'react-router'
 import type {Stats} from '../../data'
 import {Icon} from '../../components/Icon'
-import {matchesName, queryWords} from '../../nameSearch'
+import {allNames, matchesName, queryWords} from '../../nameSearch'
 import {Badges} from '../Badges'
 import {FamilyDates} from '../FamilyDates'
 import {nameIn, titleIn, useLang, useT} from '../i18n'
@@ -54,7 +54,7 @@ export function People() {
   const groups = useMemo(() => {
     if (!ix) return []
     const words = queryWords(q)   // слова — в любом порядке: «Ясенев Иван» = «Иван Ясенев»
-    const shown = ix.index.people.filter(p => !p.unknown && (!words.length || matchesName(Object.values(p.names), words)))
+    const shown = ix.index.people.filter(p => !p.unknown && (!words.length || matchesName(allNames(p), words)))
     return ix.index.branches.map(b => ({b, ps: shown.filter(p => (p.lineage?.length ? p.lineage : ['Без ветки']).includes(b.key))
       .sort((x, y) => birth(x) - birth(y) || nameIn(x.names, lang).localeCompare(nameIn(y.names, lang)))})).filter(g => g.ps.length)
   }, [ix, q, lang])

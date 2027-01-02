@@ -473,6 +473,19 @@ born_f|Родилась|Urodziła się|Nació|Born
 died_m|Умер|Zmarł|Falleció|Died
 died_f|Умерла|Zmarła|Falleció|Died
 occupation|Занятие|Zajęcie|Ocupación|Occupation
+other_names|Другие имена|Inne imiona|Otros nombres|Other names
+on_russian|по-русски|po rosyjsku|en ruso|in Russian
+on_latin|латиницей|alfabetem łacińskim|en alfabeto latino|in Latin script
+on_passport|в паспорте|w paszporcie|en el pasaporte|in the passport
+on_polish|по-польски|po polsku|en polaco|in Polish
+on_spanish|по-испански|po hiszpańsku|en español|in Spanish
+on_belarusian|по-белорусски|po białorusku|en bielorruso|in Belarusian
+on_english|по-английски|po angielsku|en inglés|in English
+on_married|фамилия по мужу|nazwisko po mężu|apellido de casada|married name
+on_former|прежняя запись|poprzedni zapis|escritura anterior|earlier spelling
+on_maiden|девичья фамилия|nazwisko panieńskie|apellido de soltera|maiden name
+on_home|дома|w domu|en casa|at home
+on_spelling|другое написание|inna pisownia|otra escritura|other spelling
 about|Сведения|Dane|Datos|Details
 family|Семья|Rodzina|Familia|Family
 father|Отец|Ojciec|Padre|Father

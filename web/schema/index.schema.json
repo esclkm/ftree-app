@@ -30,6 +30,13 @@
           "names": {
             "$ref": "common.schema.json#/$defs/LangText"
           },
+          "also": {
+            "description": "Другие имена (other_names, девичья, домашние, написания) — только для поиска.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "sex": {
             "enum": [
               "M",

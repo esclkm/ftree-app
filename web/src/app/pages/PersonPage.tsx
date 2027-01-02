@@ -49,6 +49,8 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
   const siblings = [...new Set(parents.flatMap(id => ix.people.get(id)?.children ?? []))].filter(id => id !== p.id)
   const father = parents.filter(id => ix.people.get(id)?.sex === 'M'), mother = parents.filter(id => ix.people.get(id)?.sex === 'F')
   const male = p.sex === 'M'
+  // главное имя на этом языке уже в заголовке; на других языках первым — русское
+  const other = [...(lang === 'ru' ? [] : [{type: 'russian', name: p.names.display.ru}]), ...(p.names.other ?? [])].filter(x => x.name !== name)
 
   const family: [string, ReactNode[]][] = [
     ['father', father.map(id => <PersonLink key={id} id={id} ix={ix} face />)],
@@ -90,12 +92,14 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
     </section>
     <FixForm />
     <div className="grid2">
-      {(p.born || p.died || p.occupation) && <section className="card" data-note-where={t('nw_short')}>
+      {(p.born || p.died || p.occupation || other.length > 0) && <section className="card" data-note-where={t('nw_short')}>
         <h2><Icon name="person" />{t('about')}</h2>
         <table className="kv"><tbody>
           <LifeRow label={t(male ? 'born_m' : 'born_f')} what={t('nw_birth')} ev={p.born} ix={ix} />
           <LifeRow label={t(male ? 'died_m' : 'died_f')} what={t('nw_death')} ev={p.died} ix={ix} />
           {p.occupation && <tr><th>{t('occupation')}</th><td><Md text={(lang === 'ru' ? undefined : p.occupation_tr?.[lang]) || p.occupation} /><Pin kind="about" where={`${t('nw_short')} › ${t('nw_occupation')}`} text={p.occupation} /></td></tr>}
+          {other.length > 0 && <tr><th>{t('other_names')}</th><td><ul className="plain">{other.map(x =>
+            <li key={x.type + x.name}>{x.name} <span className="life">· {t(`on_${x.type}`)}</span></li>)}</ul></td></tr>}
         </tbody></table>
       </section>}
       {/* на компьютере семью показывает шкала ниже — таблица только на телефоне (и когда шкалу не построить) */}

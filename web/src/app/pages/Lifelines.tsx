@@ -6,7 +6,7 @@ import {shallowEqual} from 'react-redux'
 import {useSearchParams} from 'react-router'
 import type {GDate, LangText, PersonFile} from '../../data/schema.gen'
 import {Icon} from '../../components/Icon'
-import {matchesName, nameRank, queryWords} from '../../nameSearch'
+import {allNames, matchesName, nameRank, queryWords} from '../../nameSearch'
 import {api} from '../api'
 import {dateIn, nameIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
@@ -121,8 +121,8 @@ function Picker({ids, ix, onChange}: {ids: string[]; ix: Lookup; onChange: (ids:
     if (!s) return []
     // выше — у кого с запроса начинается имя или фамилия, потом — где он внутри слова
     const words = queryWords(s)   // слова — в любом порядке: «Ясенев Иван» = «Иван Ясенев»
-    return ix.index.people.filter(p => !p.unknown && !ids.includes(p.id) && matchesName(Object.values(p.names), words))
-      .map(p => ({p, r: nameRank(Object.values(p.names), words)})).sort((a, b) => a.r - b.r).slice(0, 8).map(x => x.p)
+    return ix.index.people.filter(p => !p.unknown && !ids.includes(p.id) && matchesName(allNames(p), words))
+      .map(p => ({p, r: nameRank(allNames(p), words)})).sort((a, b) => a.r - b.r).slice(0, 8).map(x => x.p)
   }, [q, ix, ids])
   const add = (p: IndexPerson) => { onChange([...ids, p.id]); setQ(''); setCur(0) }
   const kin = (pick: (p: IndexPerson) => string[]) => onChange([...ids, ...ids.flatMap(id => pick(ix.people.get(id)!))])

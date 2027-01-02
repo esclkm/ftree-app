@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_tree  # noqa: E402,F401  — дерево для тестов: вымышленный образец, не живое (tests/sample_tree.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import familio_sync  # noqa: E402
+import known  # noqa: E402
 import myheritage_plan as P  # noqa: E402
 import tree as T  # noqa: E402
 from cards import other_names as O  # noqa: E402
@@ -33,6 +34,25 @@ class Field(unittest.TestCase):
         for bad in ("Jasieniew", "латинское:", "немецкое: Hans", "латинское: Ясенев", "паспортное: Jasieniew (1990)",
                     {"латинское": "Jasieniew"}):
             self.assertEqual(len(O.problems({"other_names": [bad]})), 1, bad)
+
+
+    def test_shown(self):
+        fm = {"other_names": ["латинское: Jasieniew", "прежнее: Иван Jasieniew"], "maiden_name": "Дубняк",
+              "home_names": ["дед Ваня", "Иван Ясенев"], "aliases": ["Иван", "Иван Jasieniew", "Juan Jasieniew"]}
+        self.assertEqual(O.shown("Иван Ясенев", fm), [("latin", "Jasieniew"), ("former", "Иван Jasieniew"), ("maiden", "Дубняк"),
+                                                      ("home", "дед Ваня"), ("spelling", "Juan Jasieniew")])
+        self.assertEqual(O.forms("Иван Ясенев", fm), ["Иван Jasieniew"])
+        self.assertEqual(O.shown("Ivan Jasieniew", {"aliases": ["Иван Ясенев"]}, "Иван Ясенев"), [("spelling", "Ivan Jasieniew")])
+        self.assertEqual(O.problems(fm), [])
+
+    def test_labels_on_site(self):
+        """У каждого вида имени есть надпись на всех языках."""
+        text = (Path(__file__).resolve().parents[1] / "site_export.py").read_text(encoding="utf-8")
+        for code in [*O.CODES.values(), "maiden", "home", "spelling"]:
+            self.assertRegex(text, rf"(?m)^on_{code}(\|[^|\n]+){{4}}$")
+
+    def test_known_without_marks(self):
+        self.assertEqual(known.stems("Żółć Пётр"), known.stems("Zolc Петр"))
 
 
 class Site(unittest.TestCase):
