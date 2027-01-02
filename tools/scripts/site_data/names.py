@@ -61,12 +61,16 @@ def slugify(s):
     return re.sub(r"[^a-z0-9]+", "-", s.encode("ascii", "ignore").decode().lower()).strip("-") or "x"
 
 
-def person_names(name, aliases):
+def person_names(name, aliases, other=None):
     """Имя человека на языках сайта. По-русски — кириллицей, если такая форма есть в aliases
-    («Ivan Jasieniew» → «Иван Ясенев»); по-польски и по-английски — латиницей (испанский пока = английский)."""
+    («Ivan Jasieniew» → «Иван Ясенев»); по-польски и по-английски — латиницей (испанский, если нет своего, = английский).
+    other — имена из поля other_names по языкам (cards.other_names.site): «Иван Ясенев» + {"en": "Иван Jasieniew"}
+    → «Ivan Jasieniew», а не побуквенное «Ivan Yasenev»."""
     cyr = [a for a in map(str, aliases) if CYR.search(a) and not re.search("[A-Za-z]", a)]
     ru = cyr[0] if re.search("[A-Za-z]", name) and cyr else name
-    return {"ru": ru, "en": latin(name, "en"), "pl": latin(name, "pl")}
+    other = other or {}
+    return {"ru": ru, "en": latin(other.get("en", name), "en"), "pl": latin(other.get("pl", name), "pl"),
+            **({"es": latin(other["es"], "en")} if other.get("es") else {})}
 
 
 def place_names(name):

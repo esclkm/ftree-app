@@ -99,7 +99,7 @@ def key(s: str) -> str:
 
 def names(p) -> tuple[str, str]:
     """(имя, фамилия) — русское написание, если есть."""
-    cands = [re.sub(r"№\d+", "", a) for a in (p.fm.get("aliases") or []) if isinstance(a, str)] + [re.sub(r"№\d+", "", p.stem)]
+    cands = [re.sub(r"№\d+", "", a) for a in (p.fm.get("aliases") or []) if isinstance(a, str)] + ([p.name] if p.fm.get("other_names") else []) + [re.sub(r"№\d+", "", p.stem)]
     base = re.sub(r"\s*\(.*?\)\s*|№\d+", " ", p.stem).split()
     first = base[0] if base else ""
     for c in cands:

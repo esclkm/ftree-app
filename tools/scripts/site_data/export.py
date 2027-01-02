@@ -20,6 +20,7 @@ import math
 import re
 
 import dates
+from cards import other_names
 from cards.notes import as_list, link_target
 from cards.houses import states_in, years_of
 from cards.kinship import ROOT as HOME_GEDCOM, levels as kinship_levels
@@ -256,7 +257,8 @@ class Export:
                                [p.name for p in tree.places.values() if p.fm.get("address_public")])
         self.text = Text(tree, self.privacy, self.extras.media_url, self.extras.note)
         clean = self.text.clean
-        self.person_names = {p.id: self.extras.names(p.id) or person_names(p.name, as_list(p.fm.get("aliases")))
+        self.person_names = {p.id: self.extras.names(p.id) or person_names(
+                                 p.name, as_list(p.fm.get("aliases")), other_names.site(p.name, p.fm))
                              for p in tree.people.values()}
         # название латиницей — побуквенно; описательное («хата Прокопа до войны») — переводом из карточки: name_pl, name_es, name_en
         self.place_names = {p.id: {**place_names(clean(p.name)), **{k[5:]: clean(str(p.fm[k])) for k in ("name_en", "name_pl", "name_es")

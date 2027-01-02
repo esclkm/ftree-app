@@ -34,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cards  # noqa: E402
 import paths  # noqa: E402
+from cards import other_names  # noqa: E402
 from cards.notes import N, as_list, link_target, section  # noqa: E402
 from cards.places import states_of  # noqa: E402
 
@@ -115,9 +116,10 @@ def dkey(g):
 
 
 def names(p):
-    """Все имена человека: карточка, name, aliases, home_names."""
+    """Все имена человека: карточка, name, aliases, home_names, other_names."""
     return list(dict.fromkeys(N(str(x)) for x in [p.stem, p.name, *as_list(p.fm.get("aliases")),
-                                                    *as_list(p.fm.get("home_names"))] if str(x).strip()))
+                                                    *as_list(p.fm.get("home_names")),
+                                                    *other_names.forms(p.name, p.fm)] if str(x).strip()))
 
 
 def tokens(s):

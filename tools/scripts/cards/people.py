@@ -1,6 +1,6 @@
 """Карточки людей и связи между ними."""
 import dates
-from . import layout, possible
+from . import layout, other_names, possible
 from .facts import read_facts
 from .model import Person, Problem
 from .notes import N, card_path, as_list, link_target, read_note
@@ -39,6 +39,7 @@ def read_people(folder, place_by_name, source_by_name, sources, problems):
             problems.append(Problem(card, 1, f"sex «{f.get('sex')}» — только male или female"))
         if f.get("kinship") and str(f["kinship"]).strip() not in KINSHIP:
             problems.append(Problem(card, 1, f"kinship «{f['kinship']}» — только: {', '.join(KINSHIP)}"))
+        problems.extend(Problem(card, 1, m) for m in other_names.problems(f))
         src = []
         for s in as_list(f.get("sources")):
             sid = source_by_name.get(link_target(s))

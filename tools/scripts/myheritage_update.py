@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 import dates
 import living  # noqa: E402
+from cards import other_names  # noqa: E402
 
 OUT = paths.TREE_DATA / "myheritage_update.ged"
 # Люди, которых уже нет на сайте (двойники удалены руками), а старая выгрузка .ged их ещё помнит: «I25  кто, когда».
@@ -253,7 +254,7 @@ class Tree:
 
     def place_names(self, stem):
         fm = self.places.get(stem) or {}
-        return {norm(stem), norm(fm.get("name") or "")} | {norm(a) for a in as_list(fm.get("aliases"))}
+        return {norm(stem), *map(norm, [fm.get("name") or "", *other_names.forms(fm.get("name") or stem, fm)])} | {norm(a) for a in as_list(fm.get("aliases"))}
 
     def city_of(self, stem):
         """Кладбище, дом, улица — не место смерти: для DEAT берём город, в котором они стоят."""
@@ -535,7 +536,8 @@ def update_person(T, stem, rec, src_id, rep, new=False):
         return next((b for b in bl if b[0].split()[1] == tag), None)
 
     # имя
-    main = split_name(fm.get("name") or stem)
+    name = fm.get("name") or stem
+    main = split_name(other_names.myheritage(name, fm))   # на сайте — с латинской фамилией, русское имя — другим именем
     if new:
         if main:
             bl.append([f"1 NAME {main[0]} /{main[1]}/", f"2 GIVN {main[0]}"] + ([f"2 SURN {main[1]}"] if main[1] else []))
@@ -544,8 +546,8 @@ def update_person(T, stem, rec, src_id, rep, new=False):
         sex = {"male": "M", "female": "F"}.get(str(fm.get("sex") or "").lower(), "U")
         bl.append([f"1 SEX {sex}"])
     have_plain = {norm(" ".join(l[7:].replace("/", " ").split())) for b in bl for l in b if l.startswith("1 NAME ")}
-    alts = [] if fm.get("surname_inferred") else [fm.get("name") or stem]
-    alts += as_list(fm.get("aliases"))
+    alts = [] if fm.get("surname_inferred") else [name]
+    alts += other_names.forms(name, fm) + as_list(fm.get("aliases"))
     for a in alts:
         parts = split_name(a)
         if not parts:
@@ -889,7 +891,7 @@ def lint(src, quiet=False):
             continue
         fm = p["fm"]
         by = str(dates.year(fm.get("born")) or "")
-        names = [fm.get("name") or stem] + as_list(fm.get("aliases"))
+        names = [fm.get("name") or stem] + other_names.forms(fm.get("name") or stem, fm) + as_list(fm.get("aliases"))
         hits = sorted({x for n in names if key(n, by) for x in free_keys.get(key(n, by), [])})
         if hits:
             err.append(f"{stem}: на сайте уже есть {', '.join('@'+h+'@' for h in hits)} с тем же именем и годом — "

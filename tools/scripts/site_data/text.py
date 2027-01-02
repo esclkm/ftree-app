@@ -8,6 +8,7 @@
 """
 import re
 
+from cards import other_names
 from cards.notes import N
 from .privacy import no_contacts
 from .profiles import hide_known
@@ -27,6 +28,14 @@ class Text:
             for x in coll.values():
                 for n in names(x):
                     self.links.setdefault(n, (kind, x.id))
+        # Карточку переименовали в поле name («Иван Jasieniew» → «Иван Ясенев»), а файл и ссылки на него — прежние:
+        # в подписи ссылки — нынешнее имя. → {прежнее имя: нынешнее}
+        self.renamed = {}
+        for p in tree.people.values():
+            stem = p.stem.split(" (")[0]
+            if stem != p.name and stem in other_names.forms(p.name, p.fm):
+                self.renamed[stem] = self.renamed[p.stem] = p.name
+        self.old_name = re.compile("|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in sorted(self.renamed, key=len, reverse=True)) or r"(?!)")
 
     def clean(self, s):
         """Строка, которую увидит посетитель: без контактов и номеров домов."""
@@ -42,6 +51,7 @@ class Text:
                 return (f"![{label}]({url})" if m[0].startswith("!") else f"[{label}]({url})") if url else label
             if label.startswith("@I"):  # «[[Имя|@I25@]]» — подпись — номер MyHeritage: показываем имя
                 label = target
+            label = self.old_name.sub(lambda x: self.renamed[x[0]], label)
             hit = self.links.get(target) or self.note(m[1])
             return f"[{label}]({hit[0]}:{hit[1]})" if hit else label
         return self.clean(WIKI.sub(link, str(s)))

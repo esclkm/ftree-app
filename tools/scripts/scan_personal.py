@@ -285,6 +285,7 @@ URL_LIKE = re.compile(r"[/@]|\.(?:com|net|org|ar|pl|by|ru|ua|me|io|de)\b", re.I)
 @cache
 def dictionary() -> Dictionary:
     import cards
+    from cards import other_names
     tree = cards.load()
     allow = set(read_list(ALLOW_FILE))
     # «~слово» в scan_allow — общее только строчными (lower_only): из словаря дерева оно не выпадает
@@ -313,7 +314,7 @@ def dictionary() -> Dictionary:
         return x not in given and bool(s) and any(s.startswith(g) and len(s) - len(g) <= 2 for g in short)
 
     for p in tree.people.values():
-        for name in [p.name, p.stem, *map(str, p.fm.get("aliases") or [])]:
+        for name in [p.name, p.stem, *map(str, p.fm.get("aliases") or []), *other_names.forms(p.name, p.fm)]:
             # «Ясе[н?]ев» — догадка чтения в скобках: слово целиком, без неё («Ясеев»), а не «Ясе»
             name = re.sub(r"\[[^\]]*\]", "", N(name))
             main = [x for x in ordered_words(re.sub(r"\(.*?\)", " ", name)) if x[0].isupper()]

@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
+from cards import other_names  # noqa: E402
 from md_clean import strip_wikilinks  # noqa: E402
 
 N = lambda s: unicodedata.normalize("NFC", s)
@@ -64,6 +65,7 @@ def names_of(card, f):
     nm = (re.search(r'^name: *"?([^"\n]*)', f, re.M) or [None, ""])[1]
     if nm:
         out.add(nm)
+    out |= set(other_names.forms(nm or base, {"other_names": values(f, "other_names")}))
     # Кириллическая форма фамилии (Jasieniew → Ясенев) уже в aliases; одно имя без фамилии не ищем — слишком шумно,
     # кроме домашних имён из поля home_names («Прокопка», «Ганулька», «дед Прокоп») — их вписывают руками
     return {n for n in out if len(n.split()) >= 2} | set(values(f, "home_names"))

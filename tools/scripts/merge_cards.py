@@ -43,7 +43,7 @@ from cards.notes import N, as_list, link_target, read_note  # noqa: E402
 PEOPLE = paths.TREE / "people"
 BIOS = paths.TREE / "biographies"
 JOURNAL = paths.TREE / "_СЛИЯНИЯ.md"
-LISTS = ("sources", "media", "aliases", "tags", "children", "children_id", "merged_from", "lineage",
+LISTS = ("sources", "media", "aliases", "other_names", "tags", "children", "children_id", "merged_from", "lineage",
          "lineage_by_marriage")
 LINKS = (("father", "father_id"), ("mother", "mother_id"), ("spouse", "spouse_id"))
 # возможные связи и проверенное «нет»: имя и номер — парами, как father/father_id

@@ -43,7 +43,7 @@ import destinations  # noqa: E402 — куда выкладывать (ftree.tom
 import paths  # noqa: E402
 import dates  # noqa: E402
 import cards  # noqa: E402
-from cards import notes  # noqa: E402
+from cards import notes, other_names  # noqa: E402
 import tr_store  # noqa: E402 — переводы мест, фактов и фото
 from cards.places import text_of as place_text_of  # noqa: E402
 from cards.notes import N, as_list, link_target, year  # noqa: E402,F401 — ими пользуются и другие скрипты (import site_export as b)
@@ -94,7 +94,7 @@ no_address, no_address_name, no_address_html = _privacy.text, _privacy.file_name
 for d in people.values():
     d["id"] = d["f"]["cr_id"]
     d["name"] = str(d["f"].get("name") or d["stem"])
-    d.update(person_names(d["name"], as_list(d["f"].get("aliases"))))
+    d.update(person_names(d["name"], as_list(d["f"].get("aliases")), other_names.site(d["name"], d["f"])))
 for d in places.values():
     d["id"] = d["f"]["cr_id"]
     d.update(place_names(no_address(str(d["f"].get("name") or d["stem"]))))

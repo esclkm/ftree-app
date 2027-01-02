@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dates  # noqa: E402
 import living  # noqa: E402
 import paths  # noqa: E402
+from cards import other_names  # noqa: E402
 from cards.notes import link_target  # noqa: E402
 from cards.kinship import levels  # noqa: E402
 from cards.tree import load  # noqa: E402
@@ -169,6 +170,12 @@ def site_part(v):
     return norm(re.sub(r"\s*\(.*?\)", " ", v or ""))
 
 
+def card_name(p):
+    """(имя, фамилия) для сайта: имя карточки; есть латинское в other_names — оно («Иван Jasieniew»): так человек уже
+    записан на MyHeritage, и русская фамилия в карточке — не повод менять её там."""
+    return split_name(other_names.myheritage(p.name, getattr(p, "fm", {})))
+
+
 def same_name(nm, s):
     """Имя карточки уже есть на сайте? Сайт часто подробнее («Witold (Витольд) Jasieniew») — тогда не трогаем.
     Одно слово в карточке («Jasieniew») — фамилия рода: подходит, если оно есть среди имени или фамилии сайта."""
@@ -204,7 +211,7 @@ def one_word_name(p, tree, word):
     """Имя из одного слова (04.11.2026, решение Павла — создавать). Слово — фамилия, если так у его детей («Дубняк»
     → дочь «Анна Дубняк») или так в строке «Фамилия:» («Wierzbowski — по фамилии жены»): тогда имя пустое. Иначе слово —
     имя, а фамилия — из surname_inferred карточки («Jasieniew — по матери»), если она есть."""
-    kids = {(split_name(tree.people[c].name) or ("", ""))[1] for c in getattr(p, "children", []) if c in tree.people}
+    kids = {(card_name(tree.people[c]) or ("", ""))[1] for c in getattr(p, "children", []) if c in tree.people}
     said = next((f.text for f in getattr(p, "facts", []) if norm(f.label) == "фамилия"), "")
     if norm(word) in {norm(k) for k in kids if k} or norm(said).startswith(norm(word) + " "):
         return {"firstName": "", "lastName": word}
@@ -220,7 +227,7 @@ def site_names(p, tree):
     из поля карточки maiden_name или пусто (26.10.2026: «Мастер проверки» сайта нашёл 32 таких жены).
     Жене с девичьей фамилией в карточке («Анна Дубняк», муж «Иван Лесовский») — marriedName по мужу в женском
     роде: без него сайт сам ставит в скобки фамилию мужа как есть, «Анна Дубняк (Лесовский)» (03.11.2026, 18 жён)."""
-    nm = split_name(p.name)
+    nm = card_name(p)
     if not nm:
         return None
     out = {"firstName": nm[0], "lastName": nm[1]}
@@ -228,7 +235,7 @@ def site_names(p, tree):
         out = one_word_name(p, tree, nm[0]) or out
     if p.sex != "F":
         return out
-    husbands = list(dict.fromkeys((split_name(tree.people[s].name) or ("", ""))[1] for s in p.spouses if s in tree.people))
+    husbands = list(dict.fromkeys((card_name(tree.people[s]) or ("", ""))[1] for s in p.spouses if s in tree.people))
     husbands = [h for h in husbands if h]
     if not nm[1]:
         # жена с одним именем («Ewa», муж Witold Jasieniew, 04.11.2026): фамилия по мужу — после замужества,
@@ -388,7 +395,7 @@ def build(snap, tree):
         info["matched"] += 1
         living = is_living(p, est)
         patch, why, replace = {}, [], False      # replace — меняем то, что на сайте стоит другим (карточка главнее)
-        nm, names = split_name(p.name), site_names(p, tree)
+        nm, names = card_name(p), site_names(p, tree)
         if names and "marriedName" in names and norm(names["lastName"]) != norm(nm[1]):
             # жена с фамилией мужа: на сайте фамилия при рождении должна быть девичьей (или пустой), а не мужниной
             if not (norm(names["firstName"]) == site_part(s["firstName"]) and norm(names["lastName"]) == site_part(s["lastName"])
@@ -462,7 +469,7 @@ def build(snap, tree):
     kin = levels(tree)                             # новых — только с доказанным родством; «вероятно» и ниже ждут документа
     info["unproven"] = sum(1 for cid in family if cid not in ind_of and graph[cid] and kin.get(cid, ("?",))[0] != "proven")
     candidates = {cid for cid, p in cards.items()
-                  if cid not in ind_of and cid in family and kin.get(cid, ("?",))[0] == "proven" and not any(k == "kin" for k, _ in p.ruled_out) and split_name(p.name)}
+                  if cid not in ind_of and cid in family and kin.get(cid, ("?",))[0] == "proven" and not any(k == "kin" for k, _ in p.ruled_out) and card_name(p)}
     info["no_links"] = sum(1 for cid in cards if cid not in ind_of and not graph[cid])
     placed = set(ind_of)
     wave, left = 0, set(candidates)
@@ -493,7 +500,7 @@ def build(snap, tree):
         ready.sort(key=lambda r: (r[2] == "child", cards[r[0]].stem))   # сначала родители и супруги, потом дети
         for cid, anchor, rel, other in ready:
             p = cards[cid]
-            nm = split_name(p.name)
+            nm = card_name(p)
             living = is_living(p, est)
             patch = site_names(p, tree)
             if not living:
