@@ -48,6 +48,7 @@ EVERY = 15 * 60      # догоняющий проход, секунд
 WAIT = 5             # между замерами размера, пока файл копируется
 JOBS = 2
 LIMIT, LIMIT_EACH = 60, 4.5   # секунд на пачку: минута, а на большую — по 4,5 на снимок (40 снимков — 3 минуты)
+SHOWN = 10           # имён новых снимков без года в status
 DRAFT = 25           # столько перед пределом новый черновик уже не начинаем: только называем лучший снимок
 ANSWERS = {"merge": "можно свести", "old": "такое уже есть, прежнее лучше", "new": "такое уже есть, новое лучше",
            "repeat": "одно и то же, лучше отмеченное",
@@ -247,6 +248,23 @@ def open_groups(st: dict) -> list[dict]:
     return [g for g in st["groups"] if any(x in there for x in g["photos"]) and not any({pg.key(x) for x in g["photos"]} <= k for k in known)]
 
 
+def newcomers(st: dict) -> list[str]:
+    """Новые снимки всех пачек, пока у них нет года: следующая пачка прежних не вытесняет. Помним по картинке — имя могут сменить."""
+    where = {row[2]: f for f, row in st["index"].items()}
+    keys = st["newcomers"] if "newcomers" in st else [st["index"][f][2] for f in last_batch(st)["new"] if f in st["index"]]
+    return [where[k] for k in keys if k in where]
+
+
+def undated(st: dict) -> list[str]:
+    """Из них — без года. Документы и могилы не считаем: год съёмки им не нужен."""
+    if not (new := newcomers(st)):
+        return []
+    import _photo_dates
+    import avatar
+    return [f for f in new if not (avatar.GRAVE.search(f) or avatar.DOC.search(Path(f).name) and not avatar.DOC_PHOTO.search(f))
+            and not _photo_dates.when(f, paths.ROOT / f)]
+
+
 def say(rows: list[dict]) -> str:
     """«3 повтора, 1 можно свести»"""
     n = Counter(r["answer"] for r in rows)
@@ -293,6 +311,8 @@ def cmd_run() -> int:
             st["pending"] = [r for r in waiting(st) if frozenset(r["keys"]) not in again] + fresh_rows
             st |= {"ask": [], "error": ""}
             if rows:
+                left = undated(st) + [r["file"] for r in rows if r["answer"] == "fresh"]
+                st["newcomers"] = list(dict.fromkeys(st["index"][f][2] for f in left if f in st["index"]))
                 st["batch"] = {"at": f"{t0:%Y-%m-%d %H:%M}", "rows": rows}
                 WATCH.log(f"{batch_line(rows)}; {(datetime.datetime.now() - t0).seconds} с")
             WATCH.save(st)   # повторы записаны; события — отдельно: не нашлись или сломались — повторы уже на месте
@@ -429,6 +449,9 @@ def cmd_status(*how) -> int:
         for g in groups:
             print(f"\n— {g['level']}, {g['when'] or 'год неизвестен'}: {g['title']}{'' if g['decision'] != '?' else ' — под вопросом'}")
             print("\n".join([*(f"    {x}" for x in g["photos"]), *(f"    почему: {w}" for w in g["why"][:2])]))
+    if bare := undated(st):
+        print(f"\nНовые без года: {len(bare)} (навык photos; оценить — rodo photo-dates suggest --look, поставить самому — rodo photo-dates decide)")
+        print("\n".join(f"    {f}" for f in bare[:SHOWN]) + (f"\n    … и ещё {len(bare) - SHOWN}: rodo photo-dates list" if len(bare) > SHOWN else ""))
     return 0
 
 
@@ -452,6 +475,8 @@ def note() -> str | None:
         out.append(f"фото ждут решения — {say(rows)} (навык photo-same; rodo photo-watch status)")
     if groups := open_groups(st):
         out.append(f"фото — поставить рядом: предложений {len(groups)} (навык photo-groups; rodo photo-watch status)")
+    if bare := undated(st):
+        out.append(f"новые фото без года: {len(bare)} (rodo photo-dates list)")
     if st["error"]:
         out.append(f"сверка фото не вышла: {st['error']}")
     return "; ".join(out) or None

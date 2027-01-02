@@ -2,6 +2,7 @@
 // Правило одно на всё: ничего из более позднего, чем конец выбранных лет. Проверяют тесты (test/time.test.ts).
 import type {Id, TimeEvent, TimeFile, TimePair, TimePerson, TimePhoto, TimeShot} from '../../data/schema.gen'
 import type {Kinship} from '../../kin/graph'
+import type {Taken} from '../shotYear'
 
 /** Сколько лет на экране: чем дальше в прошлое, тем реже записи. Границы отрезков считаем от 1850: 1830–1849, 1850–1859, 1920–1924 */
 const EPOCH = 1850
@@ -85,14 +86,15 @@ export const isApprox = (p: TimePerson): boolean => !p.born || p.born.basis !== 
 
 // ---------- портрет ----------
 
-/** Сколько лет от снимка до выбранных лет. Год примерный («1960-е» — 1965) — плюс-минус пять */
-const gap = (x: {year?: number; approx?: true}, w: Years) => { const y = x.year!, a = x.approx ? 5 : 0; return Math.max(w.from - y - Math.max(a - 1, 0), y - a - w.to, 0) }
+/** Сколько лет от снимка до выбранных лет. Год не точный («1960-е», «≈ 1976–1980») — от ближнего края промежутка */
+const gap = (x: Taken, w: Years) => Math.max(w.from - (x.to ?? x.year!), (x.from ?? x.year!) - w.to, 0)
+const width = (x: Taken) => (x.to ?? 0) - (x.from ?? x.to ?? 0)
 /** Ближайший по году снимок; far — год дальше 10 лет, нужна подпись. Взрослое фото ребёнку не годится, детское взрослому — тоже. Нет снимка с годом — null, рисуем
  *  инициалы: на снимке без года человек может быть старше на полвека */
 export function portrait(p: TimePerson, w: Years): {photo: TimePhoto; far?: true} | null {
   const child = isChild(p, w)
   const [best] = (p.photos ?? []).filter(x => x.year !== undefined && (!p.born || child === x.year - p.born.year < ADULT))
-    .sort((a, b) => gap(a, w) - gap(b, w) || a.year! - b.year!)
+    .sort((a, b) => gap(a, w) - gap(b, w) || width(a) - width(b) || a.year! - b.year!)   // при равных — тот, чей год известен точнее
   return best ? {photo: best, ...(gap(best, w) > FAR && {far: true as const})} : null
 }
 /** Снимок без года — только внутри карточки и с подписью; есть портрет с годом или человек ещё ребёнок — не нужен */

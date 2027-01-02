@@ -210,6 +210,10 @@ class Extras:
         "origin"} — строки как в описи, со ссылками Obsidian; ничего нет — None"""
         return None
 
+    def photo_when(self, url):
+        """Когда снято, если это решено владельцем или оценено (_photo_dates.When); записано в описи или неизвестно — None"""
+        return None
+
     def stays(self, pid):
         """→ [(с, по, событие ev_…, cr_id места, государство тогда или None)]"""
         return []
@@ -219,12 +223,12 @@ class Extras:
         return None
 
     def portraits(self, pid):
-        """Снимки, где видно лицо человека, для «Машины времени»: [(адрес, год или None, год примерный?, рамка лица в долях или
-        None)]. Закрытых паролем, могил, документов и лиц, дорисованных программой, здесь нет"""
+        """Снимки, где видно лицо человека, для «Машины времени»: [(адрес, когда снято — _photo_dates.When или None, рамка лица в долях
+        или None)]. Закрытых паролем, могил, документов и лиц, дорисованных программой, здесь нет"""
         return []
 
     def shots(self, pid):
-        """Снимки с этим человеком целиком, с годом съёмки: [(адрес, год, год примерный?, он ли это — под вопросом?)]. Лицо может быть
+        """Снимки с этим человеком целиком, с годом съёмки: [(адрес, когда снято — _photo_dates.When, он ли это — под вопросом?)]. Лицо может быть
         не отмечено. Закрытых паролем, могил и документов здесь нет"""
         return []
 
@@ -421,7 +425,8 @@ class Export:
         about = None if private else self.extras.photo_info(url)  # подпись, строка описи, метки файла
         details = [{"col": c, "value": v} for c, v in ((self.text.clean(c), self.text(v)) for c, v in (about or {}).get("rows", []))
                    if c and v.strip()]
-        return _drop_empty({"url": url, "kind": "photo", "private": private, "faces": faces or None,
+        when = None if private else self.extras.photo_when(url)
+        return _drop_empty({"url": url, "kind": "photo", "private": private, "faces": faces or None, "taken": when.fields() if when else None,
                             "caption": {"ru": cap} if about and (cap := self.text(about["caption"]).strip()) else None,
                             "details": details or None, "origin": self.text.clean(about["origin"]) if about else None},
                            keep=("private",))

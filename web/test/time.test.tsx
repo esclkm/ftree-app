@@ -97,10 +97,16 @@ describe('портрет', () => {
     expect(portrait(p(1900, 1950), yearsAt(1936))?.far).toBeUndefined()
   })
   it('«1960-е» — это всё десятилетие, а не один 1965 год', () => {
-    const x: TimePerson = {id: 'x', ...born(1930), shots: [{url: '/media/a.jpg', year: 1965, approx: true}, {url: '/media/b.jpg', year: 1965}]}
+    const x: TimePerson = {id: 'x', ...born(1930), shots: [{url: '/media/a.jpg', year: 1964, from: 1960, to: 1969, approx: true}, {url: '/media/b.jpg', year: 1965}]}
     const got = (y: number) => shotsIn([x], yearsAt(y)).filter(s => s.near === 0).map(s => s.shot.url)
     expect([1955, 1956, 1966, 1970].map(got)).toEqual([[], ['/media/a.jpg'], ['/media/a.jpg'], []])
     expect(got(1961)).toEqual(['/media/a.jpg', '/media/b.jpg'])
+  })
+  it('промежуток: считаем от ближнего края; при равных ближе тот, чей год известен точнее', () => {
+    const wide = {url: '/media/w.jpg', year: 1938, from: 1930, to: 1946, approx: true as const, guess: true as const}, sharp = {url: '/media/s.jpg', year: 1937}
+    expect(portrait({id: 'x', ...born(1900), photos: [wide]}, yearsAt(1951))?.far).toBeUndefined()
+    expect(portrait({id: 'x', ...born(1900), photos: [wide]}, yearsAt(1961))?.far).toBe(true)
+    expect(portrait({id: 'x', ...born(1900), photos: [wide, sharp]}, yearsAt(1936))?.photo).toBe(sharp)
   })
   it('общий снимок — один раз, с обоими; нет снимков этих лет — ближайшие, но не дальше 10 лет', () => {
     const shot = (year: number) => ({url: `/media/${year}.jpg`, year}), two = ['a', 'b'].map((id): TimePerson => ({id, shots: [shot(1950), shot(1980)]}))

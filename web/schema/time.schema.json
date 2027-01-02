@@ -174,8 +174,11 @@
       "type": "object",
       "properties": {
         "url": {"type": "string", "pattern": "^/"},
-        "year": {"description": "Год съёмки; «1960-е» — середина, 1965.", "$ref": "#/$defs/Year"},
-        "approx": {"description": "Год примерный: плюс-минус пять лет.", "const": true},
+        "year": {"description": "Год съёмки; у промежутка — середина: «1960-е» — 1965. Для порядка.", "$ref": "#/$defs/Year"},
+        "approx": {"description": "Год примерный: между from и to.", "const": true},
+        "from": {"description": "Год не точный: снято не раньше. Вместе с to; нет одного — с этой стороны неизвестно («до 1965»).", "$ref": "#/$defs/Year"},
+        "to": {"description": "Год не точный: снято не позже.", "$ref": "#/$defs/Year"},
+        "guess": {"description": "Год нигде не записан — оценила программа: по возрасту людей, по той же съёмке, по виду снимка.", "const": true},
         "unsure": {"description": "Он ли на снимке — под вопросом.", "const": true},
         "text": {"description": "Подпись, по-русски (Markdown).", "type": "string"}
       },
@@ -188,6 +191,9 @@
         "url": {"type": "string", "pattern": "^/"},
         "year": {"description": "Год съёмки; нет — неизвестен.", "$ref": "#/$defs/Year"},
         "approx": {"description": "Год примерный: «1960-е», «ок. 1965».", "const": true},
+        "from": {"description": "Год не точный: снято не раньше. Вместе с to; нет одного — с этой стороны неизвестно («до 1965»).", "$ref": "#/$defs/Year"},
+        "to": {"description": "Год не точный: снято не позже.", "$ref": "#/$defs/Year"},
+        "guess": {"description": "Год нигде не записан — оценила программа: по возрасту людей, по той же съёмке, по виду снимка.", "const": true},
         "box": {
           "description": "Лицо этого человека: доли снимка [x1, y1, x2, y2].",
           "type": "array",

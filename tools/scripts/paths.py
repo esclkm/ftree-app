@@ -206,6 +206,7 @@ MH_WEB = TREE_DATA / "mh_web"                        # снимки нашего
 MH_OTHERS = MH_WEB / "others"                        # снимки чужих деревьев MyHeritage (в git не храним)
 FAMILIO_MATCH = TREE_DATA / "familio_match.json"
 PHOTO_DECIDED = TREE_DATA / "photo_same.tsv"         # что решили о парах похожих снимков (rodo photo-same decide)
+PHOTO_DATES = TREE_DATA / "photo_dates.tsv"         # когда сделан снимок: слово владельца и оценки, от и до (rodo photo-dates)
 PHOTO_ERAS = TREE_DATA / "photo_eras.tsv"            # «так и есть» — разобранные снимки проверки эпох (rodo check-photo-eras --ok)
 PERSON_SLUGS = TREE_DATA / "person_slugs.json"      # адреса страниц людей на сайте, однажды выданные (site_data.names)
 GRAMPS_ARCHIVE = TREE_DATA / "gramps_archive"       # выгрузка Gramps 26.09.2026 и её сборка — архив, не пересобирать

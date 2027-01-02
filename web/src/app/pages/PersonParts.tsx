@@ -11,6 +11,7 @@ import {dateIn, nameIn, titleIn, useLang, useT} from '../i18n'
 import {Md} from '../Md'
 import {PersonMap} from '../PersonMap'
 import {PhotoTimeline} from '../PhotoTimeline'
+import {shotYear} from '../shotYear'
 import {type Lookup, useLinks} from '../useIndex'
 import {PhotoPin, Pin} from '../notes/Pin'
 
@@ -117,7 +118,7 @@ export function Photos({p, ix}: {p: PersonFile; ix: Lookup}) {
 
 /** Снимки и видео из media карточки (человека, места, источника, заметки) одной сеткой с окном просмотра: подпись, кто где,
  *  всё о снимке. Видео — после снимков; одно видео без снимков — большой заставкой. cards — сетка рамками, как у мест.
- *  Порядок снимков — как пришёл из выгрузки: по году съёмки, от ранних к поздним (photo_info.year),
+ *  Порядок снимков — как пришёл из выгрузки: по году съёмки, от ранних к поздним (_photo_dates.when),
  *  снимки одной съёмки и одного события — подряд (photo_groups.toml). */
 export function MediaGallery({media, ix, title, cards}: {media: Media[] | undefined; ix: Lookup; title?: string; cards?: boolean}) {
   const t = useT(), lb = useLightbox(), lang = useLang(), text = useVideoText()
@@ -125,7 +126,7 @@ export function MediaGallery({media, ix, title, cards}: {media: Media[] | undefi
   if (!shown.length && !videos.length) return null
   // кто где на общем фото: рамки с именами (на сайте только те, кто есть в списке людей)
   const shots: Shot[] = [...shown.map(m => ({src: m.url, caption: m.caption ? <Md text={m.caption[lang] ?? m.caption.ru} /> : undefined,
-    info: m.details?.length || m.origin ? <PhotoAbout m={m} /> : undefined, faces: (m.faces ?? []).flatMap(f => {
+    info: m.details?.length || m.origin || m.taken ? <PhotoAbout m={m} /> : undefined, faces: (m.faces ?? []).flatMap(f => {
     const x = ix.people.get(f.person)
     return x ? [{name: `${nameIn(x.names, lang)}${x.life ? ` ${x.life}` : ''}`, box: f.region, body: f.body}] : []
   })})), ...videos.map(m => videoShot(m, text(m)))]
@@ -145,6 +146,7 @@ function PhotoAbout({m}: {m: Media}) {
   const t = useT()
   const marks = /[🟢🟡❓]/u.test([m.caption?.ru, ...(m.details ?? []).map(d => d.value)].join(' '))
   return <>
+    {m.taken && <div><b>{t('ph_taken')}:</b> {shotYear(m.taken, t)}{m.taken.guess && ` (${t('ph_guess')})`}</div>}
     {(m.details ?? []).map((d, k) => <div key={k}><b>{d.col}:</b> <Md text={d.value} /></div>)}
     {m.origin && <div className="src-line"><b>{t('photo_from')}:</b> {m.origin}</div>}
     {marks && <div className="src-line">{t('photo_legend')}</div>}

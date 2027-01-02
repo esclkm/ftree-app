@@ -40,6 +40,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _photo_dates  # noqa: E402
 import paths  # noqa: E402
 import photo_info  # noqa: E402
 
@@ -104,15 +105,15 @@ def current() -> list[dict]:
 
 
 def group_year(g: dict) -> int | None:
-    """Год, на котором группа стоит: из when, иначе самый ранний известный год её снимков."""
+    """Год, на котором группа стоит: из when, иначе самый ранний записанный год её снимков, иначе — оценка."""
     if m := re.search(r"\d{4}", str(g.get("when", ""))):
         return int(m[0])
-    return min((y for x in g["photos"] if (y := photo_info.year(x))), default=None)
+    return min((y for x in g["photos"] if (y := photo_info.year(x))), default=None) or min((y for x in g["photos"] if (y := _photo_dates.year(x))), default=None)
 
 
 # ---------- порядок на сайте ----------
 
-def arrange(items: list, name=lambda x: x, year=lambda x: photo_info.year(x), groups: list[dict] | None = None) -> list:
+def arrange(items: list, name=lambda x: x, year=lambda x: _photo_dates.year(x), groups: list[dict] | None = None) -> list:
     """Те же items по году, члены группы — подряд, на месте года группы; без года и без группы — в конце. Съёмка внутри
     события остаётся целой. Год самого снимка не меняется: он только встаёт к своим."""
     groups = [g for g in (current() if groups is None else groups) if g["decision"] in USED]

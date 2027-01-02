@@ -14,6 +14,7 @@ import {plural} from '../FamilyDates'
 import {nameIn, useLang, useT} from '../i18n'
 import {Status} from '../Layout'
 import {Md} from '../Md'
+import {shotYear} from '../shotYear'
 import {type Lookup, useIndex, useLinks} from '../useIndex'
 import {ageIn, branches, eventText, families, familyEvents, isApprox, lineage, mainSpouse, ongoing, personEvents, personOf, portrait, rootsOf,
   periods, type State, stateIn, type Told, undated, type Years} from './time'
@@ -186,7 +187,7 @@ function useFate() {
 
 function usePhotoNote() {
   const t = useT()
-  return (got: ReturnType<typeof portrait>): string | null => !got?.far ? null : t('tm_photo_year', (got.photo.approx ? '≈ ' : '') + got.photo.year)
+  return (got: ReturnType<typeof portrait>): string | null => !got || !got.far && !got.photo.guess ? null : t(got.photo.approx ? 'tm_photo_years' : 'tm_photo_year', shotYear(got.photo, t))
 }
 
 interface TileProps { p: TimePerson; state: State; w: Years; ix: Lookup; me: Id | null; on: boolean; here: boolean; onPick: (id: Id) => void }
