@@ -66,6 +66,8 @@ def N(s: str) -> str:
 
 def media_paths() -> dict[str, Path]:
     out = {}
+    if not MANIFEST.exists():          # новое дерево: снимков ещё не было
+        return out
     for line in MANIFEST.read_text(encoding="utf-8").splitlines():
         if line.strip():
             rel = json.loads(line)["path"]

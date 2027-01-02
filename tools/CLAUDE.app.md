@@ -101,6 +101,7 @@ rodo card-doctor --fix; rodo check-lifeline; rodo check-lifespan
 rodo check-bio; rodo check-dates; rodo documents check
 rodo myheritage-update lint; rodo check-search-plan; rodo check-family-logic
 rodo check-family-sync; rodo check-names; rodo check-fact-places
+rodo check-photo-eras   # отчёт: на фото люди из разных эпох или снимок не по годам жизни — чья-то отметка ошибочна
 rodo check-fact-dates   # отчёт: дата в линии жизни или событии без факта — решить по источнику
 rodo test
 ```
