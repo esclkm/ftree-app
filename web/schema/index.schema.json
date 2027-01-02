@@ -157,6 +157,11 @@
             "description": "Откуда уровень kinship: card — поставлен в карточке, facts — оценён по фактам и источникам.",
             "enum": ["card", "facts"]
           },
+          "ages": {
+            "description": "Сколько лет человеку на снимках, где видно лицо: [[от, до]]. По ним страница решает, есть ли с кем сравнить лицо в одном возрасте; сами снимки — в time.json.",
+            "type": "array",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2}
+          },
           "unknown": {
             "description": "Имя неизвестно («Unknown …»): в дереве есть, в списках и поиске — нет.",
             "type": "boolean"

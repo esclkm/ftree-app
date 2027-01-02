@@ -14,7 +14,7 @@ import cards  # noqa: E402
 import dates  # noqa: E402
 import paths  # noqa: E402
 from cards.model import Fact, Person, Place, State, Tree  # noqa: E402
-from _photo_dates import AGES, RECORD, When  # noqa: E402
+from _photo_dates import AGES, MANUAL, RECORD, When  # noqa: E402
 from site_data import export, time_machine  # noqa: E402
 from site_data.time_machine import _brief, then  # noqa: E402
 
@@ -198,7 +198,7 @@ class Events(unittest.TestCase):
 
 class Portraits(unittest.TestCase):
     """Что берётся из фото карточки (SiteExtras.portraits): только открытые снимки, где видно его лицо."""
-    def urls(self, media, private=(), faces=None, **card_fields):
+    def urls(self, media, private=(), faces=None, more=False, **card_fields):
         import site_export
         ex = site_export.SiteExtras()
         ex.private = {f"/media/{n}" for n in private}
@@ -206,7 +206,7 @@ class Portraits(unittest.TestCase):
         d = {"f": {"media": [f"[[{n}]]" for n in media], **card_fields}}
         with mock.patch.dict(site_export.by_id, {"a": d}), \
                 mock.patch.object(site_export, "photo", lambda m: f"media/{m.strip('[]')}" if m else None):
-            return [(u, w and w.label, box) for u, w, box in ex.portraits("a")]
+            return [x if more else (x.url, x.when and x.when.label, x.box) for x in ex.portraits("a")]
 
     def test_private_photo_never_gets_in(self):
         """Закрыт паролем — нет ни снимка, ни его адреса; закрыт оригинал — нет и вырезанного из него лица."""
@@ -258,6 +258,90 @@ class Portraits(unittest.TestCase):
     def test_cut_out_face_replaces_the_photo(self):
         n = "Иван-Ясенев_портрет_1931.jpg"
         self.assertEqual(self.urls([n], avatar="[[лицо.jpg]]", avatar_from=f"[[{n}]]"), [("/media/лицо.jpg", "1931", None)])
+
+
+    def test_cut_out_face_knows_its_photo(self):
+        n = "Иван-Ясенев_портрет_1930-е.jpg"
+        got, = self.urls([n], more=True, avatar="[[лицо.jpg]]", avatar_from=f"[[{n}]]")
+        self.assertEqual((got.url, got.whole, got.when.label), ("/media/лицо.jpg", "/media/" + n, "1930-е"))
+
+    def test_span_of_years(self):
+        for when, span in (("1931", (1931, 1931)), ("1930е", (1930, 1939)), ("около_1931", (1926, 1936))):
+            got, = self.urls([f"Иван-Ясенев_портрет_{when}.jpg"], more=True)
+            self.assertEqual(((got.when.lo, got.when.hi), got.whole), (span, None), when)
+
+    def test_before_a_year_is_open(self):
+        for words, span in (("до-1931", (None, 1931)), ("после-1931", (1931, None))):
+            got, = self.urls([f"Иван-Ясенев_портрет_{words.replace('-', '_')}.jpg"], more=True)
+            self.assertEqual((got.when.lo, got.when.hi), span, words)
+
+
+class AgeOnPhoto(unittest.TestCase):
+    """Возраст на снимке: [от, до] или нет. Человек родился в born, снято с года lo по год hi."""
+    def age(self, lo, hi=0, born="1964-05-02", died=None, basis=RECORD):
+        hi = lo if hi == 0 else hi
+        when = When(lo, hi, lo or hi, basis) if lo or hi else None
+        class Extras(export.Extras):
+            def portraits(self, pid):
+                return [export.Portrait("/media/a.jpg", when, None)] if pid == "a" else []
+        f = Folk(Extras()).add("dad", "1930")
+        photo, = f.add("a", born, died, parents=("dad",)).time("a")["photos"]
+        return photo.get("age")
+
+    def test_exact_year(self):
+        self.assertEqual(self.age(1994), [30, 30])
+        self.assertEqual(self.age(1964), [0, 0])
+
+    def test_decade_is_a_range_not_an_age(self):
+        self.assertEqual(self.age(1980, 1989), [16, 25])
+
+    def test_decade_of_birth_and_of_death(self):
+        """«1960-е» у рождённого в 1964 — не «минус 4 года», а от 0 до 5; после смерти лет не прибавляется."""
+        self.assertEqual(self.age(1960, 1969), [0, 5])
+        self.assertEqual(self.age(1990, 1999, died="1992"), [26, 28])
+
+    def test_before_birth_and_after_death(self):
+        self.assertIsNone(self.age(1963))
+        self.assertIsNone(self.age(1950, 1959))
+        self.assertEqual(self.age(1992, died="1992"), [28, 28])
+        self.assertIsNone(self.age(1993, died="1992"))
+
+    def test_future_part_of_decade(self):
+        self.assertEqual(self.age(2020, 2029), [56, TODAY - 1964])
+
+    def test_about_a_year(self):
+        """«Около 1985» — пять лет в обе стороны."""
+        self.assertEqual(self.age(1980, 1990), [16, 26])
+
+    def test_no_photo_year(self):
+        self.assertIsNone(self.age(None))
+
+    def test_open_side(self):
+        """«До 1994», «после 1994» — это не «снято в 1994»: возраст неизвестен."""
+        self.assertIsNone(self.age(None, 1994))
+        self.assertIsNone(self.age(1994, None))
+
+    def test_only_birth_year_from_card(self):
+        self.assertIsNone(self.age(1994, born=None))       # год по отцу есть, но это оценка
+        for born in ("BEF 1965", "AFT 1960"):
+            self.assertIsNone(self.age(1994, born=born), born)
+        self.assertEqual(self.age(1994, born="ABT 1964"), [30, 30])
+        self.assertEqual(self.age(1994, born="BET 1962 AND 1965"), [29, 32])
+
+    def test_too_wide(self):
+        self.assertEqual(self.age(1990, 2000), [26, 36])
+        self.assertIsNone(self.age(1990, 2001))
+
+    def test_guess_may_be_wider(self):
+        """Год оценила программа — до 20 лет; что сказал человек — по-прежнему до 10."""
+        self.assertEqual(self.age(1990, 2010, basis=AGES), [26, 46])
+        self.assertIsNone(self.age(1990, 2011, basis=AGES))
+        self.assertIsNone(self.age(1990, 2010, basis=MANUAL))
+
+    def test_ages_for_the_list(self):
+        rows = [{"id": "a", "photos": [{"url": "/1", "age": [30, 30]}, {"url": "/2", "age": [1, 1]}, {"url": "/3", "age": [30, 30]}, {"url": "/4"}]},
+                {"id": "b", "photos": [{"url": "/5"}]}, {"id": "c"}]
+        self.assertEqual(time_machine.ages(rows), {"a": [[1, 1], [30, 30]]})
 
 
 class Switch(unittest.TestCase):

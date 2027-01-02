@@ -14,6 +14,7 @@ import {Avatar, Biography, Documents, LifePhotos, Lifeline, Photos, Questions, R
 import {cleanSlug, type Lookup, useIndex, useLinks} from '../useIndex'
 import {Pin} from '../notes/Pin'
 import {Face} from '../Faces'
+import {SameAge} from '../faces/SameAge'
 import {Homes} from '../Houses'
 import {NoteScope} from '../notes/scope'
 import {FixForm} from '../notes/Send'
@@ -88,6 +89,7 @@ function Person({p, ix}: {p: PersonFile; ix: Lookup}) {
         <Link className="btn tonal" to={href.at(`/tree#${p.slug}`)}><Icon name="tree" /><span className="long">{t('show_tree')}</span><span className="short">{t('nav_tree')}</span></Link>
         <Link className="btn tonal" to={href.at(`/lifelines?p=${[p.id, ...parents, ...couples.map(c => (c.person1 === p.id ? c.person2 : c.person1))]
           .flatMap(id => { const x = ix.people.get(id); return x ? [x.slug] : [] }).join(',')}`)}><Icon name="event" /><span className="long">{t('ll_compare')}</span><span className="short">{t('nav_lifelines')}</span></Link>
+        <SameAge key={p.id} id={p.id} ix={ix} />
       </div>
     </section>
     <FixForm />

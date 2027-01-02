@@ -1221,6 +1221,25 @@ w_name_box|Скажите, кто в новой рамке: без этого о
 lb_close|Закрыть|Zamknij|Cerrar|Close
 lb_prev|Назад|Wstecz|Anterior|Back
 lb_next|Вперёд|Dalej|Siguiente|Forward
+sa_open|Сравнить лица в одном возрасте|Porównaj twarze w tym samym wieku|Comparar caras a la misma edad|Compare faces at the same age
+sa_short|Лица|Twarze|Caras|Faces
+sa_title|Лица в одном возрасте|Twarze w tym samym wieku|Caras a la misma edad|Faces at the same age
+sa_age|Возраст|Wiek|Edad|Age
+sa_younger|Моложе|Młodszy wiek|Más joven|Younger
+sa_older|Старше|Starszy wiek|Mayor|Older
+sa_note|Снимки, где человек старше или младше выбранного возраста не больше чем на 5 лет. Знак ≈ — год снимка или рождения примерный|Zdjęcia, na których osoba jest starsza lub młodsza od wybranego wieku najwyżej o 5 lat. Znak ≈ — rok zdjęcia lub urodzenia jest przybliżony|Fotos en las que la persona tiene como mucho 5 años más o menos que la edad elegida. El signo ≈ indica que el año de la foto o de nacimiento es aproximado|Photos where the person is at most 5 years older or younger than the chosen age. The ≈ sign means the year of the photo or of birth is approximate
+sa_no_photo|Снимка в этом возрасте нет|Brak zdjęcia w tym wieku|No hay foto a esta edad|No photo at this age
+sa_guess|Год определила программа|Rok określił program|El año lo estimó el programa|Year estimated by software
+sa_whole|Открыть снимок целиком: {0}|Otwórz całe zdjęcie: {0}|Abrir la foto completa: {0}|Open the whole photo: {0}
+sa_parents|Родители|Rodzice|Padres|Parents
+sa_siblings|Братья и сёстры|Rodzeństwo|Hermanos|Siblings
+sa_children|Дети|Dzieci|Hijos|Children
+sa_grandparents|Бабушки и дедушки|Dziadkowie|Abuelos|Grandparents
+sa_grandchildren|Внуки|Wnuki|Nietos|Grandchildren
+sa_aunts|Дяди и тёти|Wujkowie i ciotki|Tíos|Uncles and aunts
+sa_nephews|Племянники|Bratankowie i siostrzeńcy|Sobrinos|Nephews and nieces
+sa_cousins|Двоюродные братья и сёстры|Kuzyni|Primos|Cousins
+sa_far|Дальняя родня|Dalsi krewni|Parientes más lejanos|More distant relatives
 lb_window|Просмотр фото и видео|Podgląd zdjęć i filmów|Visor de fotos y vídeos|Photo and video viewer
 vp_play|Смотреть|Odtwórz|Reproducir|Play
 vp_pause|Пауза|Pauza|Pausa|Pause
@@ -2351,12 +2370,13 @@ class SiteExtras(export.Extras):
                 continue
             box = next((b for i, b, _ in self.photo_faces("/" + u) if i == pid), None)
             if box or (PORTRAIT.search(name) and not self.photo_faces("/" + u)):  # без рамки — только одиночный портрет
-                out[name] = ("/" + u, _photo_dates.when(name), box)
+                out[name] = export.Portrait("/" + u, _photo_dates.when(name), box)
         # лицо, вырезанное для кружка (avatar.py), — вместо снимка, из которого вырезано: год тот же
         origin = N(link_target(f.get("avatar_from") or ""))
         a = self.avatar(pid)
         if f.get("avatar") and origin and a and not a[1] and not NOT_A_FACE.search(origin + a[0]):
-            out[origin] = (a[0], _photo_dates.when(origin), None)
+            whole = photo(origin)
+            out[origin] = export.Portrait(a[0], _photo_dates.when(origin), None, "/" + whole if whole else None)
         cut = a and a[0]   # среди снимков без года первым — выбранное для кружка лицо
         return sorted(out.values(), key=lambda x: (x[1] is None, x[1].year if x[1] else 0, x[0] != cut, x[0]))
 
