@@ -69,6 +69,7 @@ check "каталог архивов (archives lint)" $PY $S/archives.py lint
 check "тесты скриптов"                    env -u FTREE_ROOT $PY -m unittest discover -s $S/tests -q
 report "ссылки (check_links) — только отчёт"   sh -c "$PY $S/check_links.py | tail -3"
 report "логика семьи по датам (check_family_logic) — только отчёт" $PY $S/check_family_logic.py --quiet
+report "люди разных эпох на фото (check_photo_eras) — только отчёт" $PY $S/check_photo_eras.py --quiet
 report "дата есть, факта нет (check_fact_dates) — только отчёт" sh -c "$PY $S/check_fact_dates.py | tail -1"
 report "аватар: фото есть, лица в кружке нет (avatar.py missing) — только отчёт" sh -c "$PY $S/avatar.py missing | tail -1"
 wait
